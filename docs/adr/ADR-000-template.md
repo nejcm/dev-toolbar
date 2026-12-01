@@ -1,7 +1,5 @@
 # ADR-000 — Template
 
-**Status:** Template — copy, do not edit in place.
-
 ## Context
 
 What forces are in play. What the constraint is, who it binds, and what makes the

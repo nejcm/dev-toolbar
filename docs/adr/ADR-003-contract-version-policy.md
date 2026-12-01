@@ -1,8 +1,7 @@
 # ADR-003 — `CONTRACT_VERSION` compatibility policy
 
-**Status:** Proposed. **The question is open** — this record exists to state it
-precisely, not to settle it. Nothing here is in force; what is in force is the
-precedent described under Context.
+The question is open — this record exists to state it precisely, not to settle it.
+Nothing here is in force; what is in force is the precedent described under Context.
 
 ## Context
 
@@ -103,6 +102,6 @@ Until this is settled:
 - Any extension that needs to *state* the version copies the equality assertion
   alongside the constant.
 
-Settling it means picking A, B or C, superseding this record, and — for A or B —
-writing the rule into `CONTRIBUTING.md` next to the commit convention, because the
-person who needs it is writing a PR description.
+Settling it means picking A, B or C, recording the choice as a new ADR and deleting
+this one, and — for A or B — writing the rule into `CONTRIBUTING.md` next to the commit
+convention, because the person who needs it is writing a PR description.

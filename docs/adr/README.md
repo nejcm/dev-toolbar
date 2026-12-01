@@ -14,16 +14,9 @@ consumers have written code against.
 ## Format
 
 One file per decision, `ADR-<NNN>-<kebab-name>.md`, numbered in order and never
-renumbered. [`ADR-000-template.md`](https://github.com/nejcm/dev-toolbar/blob/main/docs/adr/ADR-000-template.md) is the template — the
-Nygard sections: Status, Context, Decision, Consequences.
-
-`Status` is one of:
-
-| Status | Meaning |
-| --- | --- |
-| `Proposed` | Written down, not settled. The question is open and the ADR says what is undecided. |
-| `Accepted` | In force. The code does this. |
-| `Superseded by ADR-NNN` | Replaced. The file stays; superseded ADRs are never deleted, because the reasoning is why the replacement exists. |
+renumbered; a deleted number is not reused. [`ADR-000-template.md`](https://github.com/nejcm/dev-toolbar/blob/main/docs/adr/ADR-000-template.md)
+is the template — Context, Decision, Consequences. There is no status field: an ADR
+in this folder is in force, unless it says in its own text that the question is open.
 
 Rules that matter more than the format:
 
@@ -34,16 +27,18 @@ Rules that matter more than the format:
   it. A risk nobody wrote down is a risk nobody owns.
 - **A mermaid diagram is worth adding where it clarifies a flow**, and noise
   otherwise.
-- An ADR is a record of a decision at a point in time. Do not edit it to match what
-  the code does now; supersede it.
+- The code is the source of truth for *what* the package does; an ADR records *why*.
+  When the code moves on from an ADR, write a new ADR for the new decision, list the
+  old approach under its alternatives considered ("we did X, and dropped it because
+  ..."), and delete the old ADR. Git keeps it.
 
 ## The records
 
-| # | Title | Status |
-| --- | --- | --- |
-| [001](./ADR-001-extensions-are-plain-objects.md) | Extensions are plain objects passed in as a prop | Accepted |
-| [002](./ADR-002-light-dom.md) | The shell renders in the light DOM | Accepted |
-| [003](./ADR-003-contract-version-policy.md) | `CONTRACT_VERSION` compatibility policy | Proposed |
-| [004](./ADR-004-per-extension-bar-presentation.md) | Per-extension bar presentation | Accepted; superseded in part by ADR-006 |
-| [005](./ADR-005-docs-site-over-the-docs-tree.md) | Build the documentation site over the docs tree | Accepted |
-| [006](./ADR-006-viewer-settings.md) | Viewer settings | Accepted |
+| # | Title |
+| --- | --- |
+| [001](./ADR-001-extensions-are-plain-objects.md) | Extensions are plain objects passed in as a prop |
+| [002](./ADR-002-light-dom.md) | The shell renders in the light DOM |
+| [003](./ADR-003-contract-version-policy.md) | `CONTRACT_VERSION` compatibility policy (open question) |
+| [004](./ADR-004-per-extension-bar-presentation.md) | Per-extension bar presentation |
+| [005](./ADR-005-docs-site-over-the-docs-tree.md) | Build the documentation site over the docs tree |
+| [006](./ADR-006-viewer-settings.md) | Viewer settings |

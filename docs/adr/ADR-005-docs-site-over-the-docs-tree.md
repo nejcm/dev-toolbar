@@ -1,7 +1,5 @@
 # ADR-005 — Build the documentation site over the docs tree
 
-**Status:** Accepted.
-
 ## Context
 
 The reference already lives under `docs/`, one Markdown page per entry point,

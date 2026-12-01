@@ -1,8 +1,5 @@
 # ADR-002 — The shell renders in the light DOM
 
-**Status:** Accepted. Shipped in `0.1.0`. Reverses the Shadow DOM recommendation in
-the original product design.
-
 ## Context
 
 A developer toolbar is injected into somebody else's application and must not collide

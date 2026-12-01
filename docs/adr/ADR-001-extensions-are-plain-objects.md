@@ -1,7 +1,5 @@
 # ADR-001 — Extensions are plain objects passed in as a prop
 
-**Status:** Accepted. Shipped in `0.1.0` as `CONTRACT_VERSION` 1.
-
 ## Context
 
 The package is a shell: chrome plus hosting, with every actual feature — metrics,

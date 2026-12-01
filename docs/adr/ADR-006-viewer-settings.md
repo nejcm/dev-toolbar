@@ -1,12 +1,5 @@
 # ADR-006 — Viewer settings
 
-**Status:** Accepted. Core renders the Settings menu, the store persists its values,
-the seven preset-capable first-party extensions declare `presets`, and the playground
-proves it in a browser (`examples/playground/e2e/settings.spec.ts`). Supersedes in part
-[ADR-004](./ADR-004-per-extension-bar-presentation.md): its "`src/core/` is not
-touched" constraint, and its rejected "global `presentation` default" row, as far as
-the preset is concerned.
-
 ## Context
 
 Every way to change how the bar looks is an **Option**: a prop on `<DevToolbar>` or a
