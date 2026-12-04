@@ -1,7 +1,5 @@
 import { expect, test } from "./fixtures";
 
-// Recipe: .claude/skills/verify-dev-toolbar/features/shell.md
-
 test("mounts with the bridge, the full roster and an accessible bar", async ({ toolbar }) => {
   const s = await toolbar.read();
   expect(s.instanceId).toBe("playground");

@@ -6,7 +6,7 @@ Every way to change how the bar looks is an **Option**: a prop on `<DevToolbar>`
 factory option on an extension, set by the **Consumer** in code. The **Viewer** — the
 developer actually looking at the bar in a browser — cannot move it to the top, make it
 comfortable, show metrics as icons, or drop a chip they never read, without a code
-change and a rebuild. The terms are defined in [`CONTEXT.md`](https://github.com/nejcm/dev-toolbar/blob/main/CONTEXT.md).
+change and a rebuild. The terms are defined in [`CONTEXT.md`](https://github.com/nejcm/dev-toolbar/blob/079bb7f/CONTEXT.md).
 
 What makes this hard to reverse:
 

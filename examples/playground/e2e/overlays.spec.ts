@@ -1,7 +1,5 @@
 import { expect, test } from "./fixtures";
 
-// Recipe: .claude/skills/verify-dev-toolbar/features/overlays.md
-
 interface OverlaysState {
   on: string[];
   activeCount: number;

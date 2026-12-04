@@ -1,8 +1,7 @@
 # Browser tests
 
 Playwright specs that drive the playground in a real Chromium, one file per
-feature recipe in
-[`.claude/skills/verify-dev-toolbar/features/`](../../../.claude/skills/verify-dev-toolbar/features/README.md).
+feature.
 They exist so a change to `src/core`, `src/runtime` or `src/ext` is proven the
 way a user meets it — layout, stacking, real keys, a reload, `localStorage` —
 where vitest's jsdom cannot see, and so an agent can verify its own work with
@@ -48,8 +47,7 @@ a slow mirror and cancelled the run (see `.github/actions/setup-browser`).
   or `ControlOrMeta`: the toolbar resolves `Mod` from the page's own platform,
   and a device profile with a Windows user agent on a Mac host will disagree
   with what Playwright sends.
-- **Viewport 1280×800**, the same as the manual recipes, so numbers are
-  comparable. At that width part of the bar is already collapsed into `⋮`.
+- **Viewport 1280×800**, so numbers are comparable. At that width part of the bar is already collapsed into `⋮`.
 - **`bridge-http.spec.ts` runs last, alone.** The dev-server plugin holds one
   snapshot slot; a second open page makes its `connection.ambiguous` true. It
   is a separate project with `dependencies` on the main one and one worker.
@@ -69,8 +67,7 @@ a slow mirror and cancelled the run (see `.github/actions/setup-browser`).
 
 ## Adding a spec
 
-Start from the matching recipe file, or write one there first — the recipe is
-the maintained description of what a user sees. Assert on ids and order, never
+Assert on ids and order, never
 on a bar count or an exact chip list at one width: both move whenever the
 playground gains an extension. Use `expect.poll` around bridge reads that
 follow an action; extensions publish on their own polls (flags 400 ms,

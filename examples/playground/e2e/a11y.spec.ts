@@ -1,8 +1,6 @@
 import { Toolbar, expect, test } from "./fixtures";
 import type { Page } from "@playwright/test";
 
-// Recipe: .claude/skills/verify-dev-toolbar/features/a11y.md — "Deferred loading".
-
 interface A11yState {
   status: string;
   scans: number;

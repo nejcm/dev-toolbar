@@ -1,7 +1,5 @@
 import { expect, test } from "./fixtures";
 
-// Recipe: .claude/skills/verify-dev-toolbar/features/environment.md
-
 interface EnvField {
   id: string;
   masked: boolean;
