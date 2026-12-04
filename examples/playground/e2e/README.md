@@ -74,4 +74,6 @@ the maintained description of what a user sees. Assert on ids and order, never
 on a bar count or an exact chip list at one width: both move whenever the
 playground gains an extension. Use `expect.poll` around bridge reads that
 follow an action; extensions publish on their own polls (flags 400 ms,
-environment 500 ms).
+environment 500 ms). A selector that must name an extension pairs
+`data-dtb-ext-id` with `data-dtb-part` on the same element
+([why](../../../docs/architecture.md#42-data-dtb-part)).

@@ -2,7 +2,7 @@ import type { RenderOptions, RenderResult } from "@testing-library/react";
 import { useEffect, useLayoutEffect } from "react";
 import type { ReactNode } from "react";
 // Core values via the package's own specifier, types relatively — see
-// src/testing/index.ts's header (AGENTS.md).
+// src/testing/index.ts's header.
 import {
   DevToolbar,
   HEIGHT_VARIABLE,

@@ -46,5 +46,5 @@ commands. [`src/ext/README.md`](https://github.com/nejcm/dev-toolbar/blob/main/s
 | Document | What is in it |
 | --- | --- |
 | [Contributing guide](https://github.com/nejcm/dev-toolbar/blob/main/CONTRIBUTING.md) | Setup, the one command that matters, commits, PRs, releases |
-| [Agent instructions](https://github.com/nejcm/dev-toolbar/blob/main/AGENTS.md) | The repo map: which folder is which layer, and what may import what |
+| [Agent instructions](https://github.com/nejcm/dev-toolbar/blob/main/AGENTS.md) | Working rules for coding agents that no check enforces |
 | [Changelog](https://github.com/nejcm/dev-toolbar/blob/main/CHANGELOG.md) | Every release, including each place the extension contract moved |

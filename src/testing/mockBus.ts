@@ -2,7 +2,7 @@
  * A self-contained pub/sub bus with a hand-cranked clock.
  *
  * Deliberately *not* an import from `src/runtime/bus.ts`: `src/testing/` may
- * not import `src/runtime/` (AGENTS.md layering), so this restates the
+ * not import `src/runtime/` (`src/core/__tests__/boundary.test.ts`), so this restates the
  * contract instead, matched *by hand* to `BusLike<Events>` so `createMockBus()`
  * stays structurally assignable without either module importing the other.
  * `src/ext/metrics/__tests__/network.test.ts` asserts that assignability, so

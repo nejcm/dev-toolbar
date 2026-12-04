@@ -484,8 +484,8 @@ report that motivated it.
   [ADR-003](./docs/adr/ADR-003-contract-version-policy.md) before touching
   `CONTRACT_VERSION`.
 
-The full repo map — which folder is which layer and what may import what — is in
-[AGENTS.md](./AGENTS.md), the reasoning behind the boundaries is in
+What may import what is enforced by
+[src/core/\_\_tests\_\_/boundary.test.ts](./src/core/__tests__/boundary.test.ts), the reasoning behind the boundaries is in
 [docs/architecture.md](./docs/architecture.md), and
 [src/core/contract.ts](./src/core/contract.ts) is the source of truth for every type
 in the contract.

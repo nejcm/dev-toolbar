@@ -625,5 +625,5 @@ the reason above, and `publishConfig.provenance` is not set.)
   decisions are not that.
 - [src/core/contract.ts](./src/core/contract.ts) — the contract itself. Where it and
   any document disagree, the file is right.
-- [AGENTS.md](./AGENTS.md) — the same repo map, written for coding agents. It is the
-  single source; `CLAUDE.md` only points at it, so edit `AGENTS.md`.
+- [AGENTS.md](./AGENTS.md) — for coding agents: only the rules no check enforces.
+  `CLAUDE.md` imports it, so edit `AGENTS.md`.

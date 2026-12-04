@@ -119,7 +119,8 @@ core's, and what remained was a frame for extension authors, not an extension.
 
 The [diagnostics readers](#diagnostics-readers) are the second exception. They have two
 first-party users, one short of the bar, and they were approved through Plan A of
-`plans/deepen-roster-reader-and-runtime-api-conformance-v1.md` (tracked) rather than
+`plans/deepen-roster-reader-and-runtime-api-conformance-v1.md` (removed once implemented;
+last in the tree at `2abd3bf`) rather than
 asked for.
 The case is [architecture.md](./architecture.md#10-known-gaps-in-the-contract) §10's
 own: core hands its roster over unredacted, and *"a second reader that forgot to redact

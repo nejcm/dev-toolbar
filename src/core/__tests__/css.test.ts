@@ -8,7 +8,10 @@ const stylesheet = readFileSync(resolve(process.cwd(), "src/styles.css"), "utf8"
 
 describe("core stylesheet", () => {
   it("stays identical to the shipped styles.css", () => {
-    expect(CORE_CSS).toBe(stylesheet);
+    expect(
+      CORE_CSS,
+      "src/core/css.ts must be a byte-identical copy: edit src/styles.css, then paste it into CORE_CSS",
+    ).toBe(stylesheet);
   });
 
   it("places the panel close button at the logical inline end", () => {

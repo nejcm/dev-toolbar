@@ -97,7 +97,7 @@ let baseline: Baseline | null = null;
 /**
  * Core's measurer slot. The key is re-derived via `Symbol.for` rather than
  * imported, so this file can reach the slot without a relative value import
- * into `../core/*` (AGENTS.md) and without core publishing an export for it.
+ * into `../core/*` (see `src/testing/index.ts`) and without core publishing an export for it.
  *
  * Like `globalThis.ResizeObserver`, it's restored per install *cycle*, not per
  * install: one `Measurer` is registered when the stack becomes non-empty and
