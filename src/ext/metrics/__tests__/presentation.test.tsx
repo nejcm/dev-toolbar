@@ -662,7 +662,7 @@ describe("the accessible name and the described readout", () => {
     });
     const other = [
       ...document.querySelectorAll<HTMLElement>(
-        '[data-dtb-ext-id="metrics"] [data-dtb-part="trigger"]',
+        '[data-dtb-part="item"][data-dtb-ext-id="metrics"] [data-dtb-part="trigger"]',
       ),
     ].filter((node) => node !== first);
     expect(other.length, "a second toolbar did not mount").toBeGreaterThan(0);

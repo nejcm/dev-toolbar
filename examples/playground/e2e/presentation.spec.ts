@@ -105,7 +105,7 @@ async function triggerFacts(
   const out = new Map<string, TriggerFacts[]>();
   for (const id of ids) {
     const facts = await page
-      .locator(`[data-dtb-part="bar"] [data-dtb-ext-id="${id}"] [data-dtb-part="trigger"]`)
+      .locator(`[data-dtb-part="bar"] [data-dtb-part="item"][data-dtb-ext-id="${id}"] [data-dtb-part="trigger"]`)
       .evaluateAll((nodes) =>
         nodes.map((node) => {
           const clone = node.cloneNode(true) as HTMLElement;
