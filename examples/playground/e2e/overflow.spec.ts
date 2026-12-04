@@ -2,6 +2,8 @@ import { expect, test } from "./fixtures";
 import type { Toolbar } from "./fixtures";
 import type { Page, TestInfo } from "@playwright/test";
 
+// Recipe: .claude/skills/verify-dev-toolbar/features/overflow.md
+
 const barIds = (toolbar: Toolbar) => toolbar.read().then((s) => s.shell.bar.map((b) => b.id));
 
 test("collapses in priority order as the window narrows", async ({ toolbar, page }) => {

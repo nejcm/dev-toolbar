@@ -10,8 +10,9 @@ import { defineConfig } from "@playwright/test";
  *
  * The server is a second Vite instance on :5274, never the `bun run dev`
  * playground on :5273 — a different origin means a different `localStorage`,
- * so a suite run cannot disturb a toolbar someone is looking at, and never
- * drives an instance it did not start. `dist/` must exist: `bun run test:e2e` at the repo root
+ * so a suite run cannot disturb a toolbar someone is looking at, and the
+ * `verify-dev-toolbar` skill's rule about never driving an instance you did
+ * not start holds. `dist/` must exist: `bun run test:e2e` at the repo root
  * builds first; CI has already built it by the time this runs.
  */
 // Override with DTB_E2E_PORT when two suites must run on one machine (parallel

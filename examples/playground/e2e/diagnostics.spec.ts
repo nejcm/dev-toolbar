@@ -1,6 +1,8 @@
 import { expect, test } from "./fixtures";
 import type { Toolbar } from "./fixtures";
 
+// Recipe: .claude/skills/verify-dev-toolbar/features/diagnostics.md
+
 interface ConsoleCounts {
   status: string;
   errors: number | null;

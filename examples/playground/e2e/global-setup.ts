@@ -8,8 +8,9 @@ import { join, resolve } from "node:path";
  * exercises whatever `dist/` holds, not `src/`. Root `bun run test:e2e`
  * builds first; `bunx playwright test` in here does not, and an agent that
  * edits `src/` and runs the suite from this directory would get a green run
- * over the old build. A failure, not a warning, because nobody reads a
- * warning above 29 passing tests.
+ * over the old build. Mirror of the `src/ is newer than dist/` check in
+ * `.claude/skills/verify-dev-toolbar/doctor.sh`, promoted from a warning to a
+ * failure because nobody reads a warning above 29 passing tests.
  *
  * `DTB_E2E_SKIP_DIST_CHECK=1` bypasses it for a deliberate run against an
  * older build.

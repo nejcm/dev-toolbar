@@ -1,5 +1,7 @@
 import { expect, test } from "./fixtures";
 
+// Recipe: .claude/skills/verify-dev-toolbar/features/flags.md
+
 interface FlagRow {
   key: string;
   type: string;

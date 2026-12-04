@@ -1,5 +1,7 @@
 import { expect, test } from "./fixtures";
 
+// Recipe: .claude/skills/verify-dev-toolbar/features/command-menu.md
+
 interface MenuState {
   open: boolean;
   query: string;

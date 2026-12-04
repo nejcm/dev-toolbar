@@ -2,6 +2,8 @@ import { expect, test } from "./fixtures";
 import type { Page } from "@playwright/test";
 import type { Toolbar } from "./fixtures";
 
+// Recipe: .claude/skills/verify-dev-toolbar/features/presentation.md
+
 /**
  * The playground builds `metrics`, `flags` and `a11y` with a `presentation`
  * preset chosen by its own header toggle, `agent` with the icon half of the

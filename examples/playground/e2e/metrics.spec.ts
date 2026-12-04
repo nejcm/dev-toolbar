@@ -1,6 +1,8 @@
 import { expect, test } from "./fixtures";
 import type { Toolbar } from "./fixtures";
 
+// Recipe: .claude/skills/verify-dev-toolbar/features/metrics.md
+
 interface NetworkDiagnostics {
   totals: { started: number; completed: number; failed: number; aborted: number; slow: number };
   recent: { url: string; status: number | undefined; state: string }[];

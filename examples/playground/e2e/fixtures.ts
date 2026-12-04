@@ -42,7 +42,7 @@ export const STORE_PREFIX = "dtb:v1:playground:";
  * Reads and drives the toolbar through what it publishes itself:
  * `window.__DEV_TOOLBAR__.instances.playground`. Every *state* assertion goes
  * through here; selectors are for input and for the few things that are
- * genuinely pixels.
+ * genuinely pixels (see `.claude/skills/verify-dev-toolbar/features/README.md`).
  */
 export class Toolbar {
   constructor(readonly page: Page) {}

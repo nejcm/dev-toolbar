@@ -1,6 +1,8 @@
 import { expect, test } from "./fixtures";
 import type { Toolbar } from "./fixtures";
 
+// Recipe: .claude/skills/verify-dev-toolbar/features/settings.md
+
 const metricsItem = (toolbar: Toolbar) =>
   toolbar.page.locator('[data-dtb-part="item"][data-dtb-ext-id="metrics"]');
 
