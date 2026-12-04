@@ -1,4 +1,5 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { extensionRoster } from "../test-utils/extension-roster";
@@ -17,61 +18,63 @@ function walk(directory: string, match: RegExp): string[] {
 
 const rel = (path: string): string => relative(root, path);
 
-/** Selectors that use an unpaired `data-dtb-ext-id` compound as an ancestor of something else. */
-function unpairedExtIdSelectors(source: string): string[] {
-  const offenders: string[] = [];
-  for (const literal of source.matchAll(
-    /(["'`])((?:(?!\1)[^\\\n]|\\.)*data-dtb-ext-id=(?:(?!\1)[^\\\n]|\\.)*)\1/g,
-  )) {
-    const selector = literal[2] as string;
-    for (const complex of selector.split(",")) {
-      const ancestors = complex
-        .trim()
-        .split(/\s*[\s>+~]\s*(?![^[]*\])/)
-        .slice(0, -1);
-      if (
-        ancestors.some(
-          (part) => part.includes("data-dtb-ext-id=") && !part.includes("data-dtb-part="),
-        )
-      ) {
-        offenders.push(selector);
-        break;
-      }
-    }
-  }
-  return offenders;
+// An attribute-only compound followed by a combinator; compounds with a tag, class or `:is()` are out of scope.
+const UNPAIRED_ANCESTOR = /(?<![\w)}\]-])((?:\[[^\]\n]*\])+)(?=\s*[>+~]|\s+[[.#:*a-z])/gi;
+
+function unpairedExtIdAncestors(source: string): string[] {
+  return [...source.matchAll(UNPAIRED_ANCESTOR)]
+    .map((match) => match[1] as string)
+    .filter(
+      (compound) => compound.includes("data-dtb-ext-id") && !compound.includes("data-dtb-part"),
+    );
 }
 
+const isFile = (path: string): boolean => existsSync(path) && statSync(path).isFile();
+const withoutHtmlComments = (markdown: string): string => markdown.replace(/<!--[\s\S]*?-->/g, "");
+
+const KIT_PRESENTATION_IMPORT =
+  /import\s*\{[^}]*\bresolvePresentation\b[^}]*\}\s*from\s*"@nejcm\/dev-toolbar\/kit"/;
+
+// Each exception needs a reason that survives "why can't the consumer pass this in?".
+const ALLOWED_DEPENDENCIES: string[] = [];
+
 describe("repository conventions", () => {
-  it("colocates every test in a __tests__ directory", () => {
+  it("keeps every test file inside a __tests__ directory", () => {
     const stray = walk(resolve(root, "src"), /\.(test|spec)\.tsx?$/)
       .map(rel)
       .filter((file) => !file.split("/").includes("__tests__"));
-    expect(stray, "move these into a sibling __tests__/ directory").toEqual([]);
+    expect(stray, "move these into a __tests__/ directory next to what they cover").toEqual([]);
   });
 
-  it("gives every extension the standard files, a docs page and both index entries", () => {
-    const extIndex = readFileSync(resolve(root, "src/ext/README.md"), "utf8");
-    const docsIndex = readFileSync(resolve(root, "docs/ext/README.md"), "utf8");
+  it("gives every extension the standard files, a test, a docs page and both index entries", () => {
+    const extIndex = withoutHtmlComments(readFileSync(resolve(root, "src/ext/README.md"), "utf8"));
+    const docsIndex = withoutHtmlComments(
+      readFileSync(resolve(root, "docs/ext/README.md"), "utf8"),
+    );
+    const { onDisk, withStyles } = extensionRoster();
     const missing: string[] = [];
-    for (const name of extensionRoster().onDisk) {
-      for (const file of ["index.tsx", "runtime.ts", "types.ts", "README.md", "__tests__"]) {
-        if (!existsSync(resolve(root, "src/ext", name, file)))
-          missing.push(`src/ext/${name}/${file}`);
+    for (const name of onDisk) {
+      const dir = resolve(root, "src/ext", name);
+      const files = ["index.tsx", "runtime.ts", "types.ts", "README.md"];
+      if (withStyles.includes(name)) files.push("ui.tsx", "css.ts");
+      for (const file of files) {
+        if (!isFile(join(dir, file))) missing.push(`src/ext/${name}/${file}`);
       }
-      if (!existsSync(resolve(root, "docs/ext", `${name}.md`))) missing.push(`docs/ext/${name}.md`);
+      if (walk(join(dir, "__tests__"), /\.test\.tsx?$/).length === 0)
+        missing.push(`src/ext/${name}/__tests__/*.test.ts(x)`);
+      if (!isFile(resolve(root, "docs/ext", `${name}.md`))) missing.push(`docs/ext/${name}.md`);
       if (!extIndex.includes(`(./${name}/README.md)`)) missing.push(`src/ext/README.md -> ${name}`);
       if (!docsIndex.includes(`(./${name}.md)`)) missing.push(`docs/ext/README.md -> ${name}`);
     }
     expect(missing).toEqual([]);
   });
 
-  it("gives every extension the shared presentation option (ADR-004)", () => {
+  it("value-imports resolvePresentation from the kit in every extension (ADR-004)", () => {
     const without = extensionRoster().onDisk.filter(
       (name) =>
-        !readFileSync(resolve(root, "src/ext", name, "index.tsx"), "utf8").includes(
-          "resolvePresentation",
-        ),
+        !walk(resolve(root, "src/ext", name), /\.tsx?$/)
+          .filter((file) => !file.split("/").includes("__tests__"))
+          .some((file) => KIT_PRESENTATION_IMPORT.test(readFileSync(file, "utf8"))),
     );
     expect(
       without,
@@ -79,15 +82,17 @@ describe("repository conventions", () => {
     ).toEqual([]);
   });
 
-  it("ships zero runtime dependencies and only optional peers beyond React", () => {
+  it("ships no runtime or optional dependencies beyond the allowlist, and no required peers beyond React", () => {
     const pkg = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8")) as {
       dependencies?: Record<string, string>;
+      optionalDependencies?: Record<string, string>;
       peerDependencies?: Record<string, string>;
       peerDependenciesMeta?: Record<string, { optional?: boolean }>;
     };
+    const shipped = Object.keys({ ...pkg.dependencies, ...pkg.optionalDependencies });
     expect(
-      Object.keys(pkg.dependencies ?? {}),
-      "a runtime dependency must survive: why can't the consumer pass this in?",
+      shipped.filter((name) => !ALLOWED_DEPENDENCIES.includes(name)),
+      "add an exception to ALLOWED_DEPENDENCIES only with a reason that survives: why can't the consumer pass this in?",
     ).toEqual([]);
     const requiredPeers = Object.keys(pkg.peerDependencies ?? {}).filter(
       (name) => !pkg.peerDependenciesMeta?.[name]?.optional,
@@ -95,22 +100,32 @@ describe("repository conventions", () => {
     expect(requiredPeers.sort()).toEqual(["react", "react-dom"]);
   });
 
-  it("installs with bun only", () => {
-    const foreign = walk(
-      root,
-      /^(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|npm-shrinkwrap\.json)$/,
-    );
-    expect(foreign.map(rel), "use `bun install`; delete these lockfiles").toEqual([]);
+  it("commits no npm, yarn or pnpm lockfile", () => {
+    const foreign = execFileSync(
+      "git",
+      [
+        "ls-files",
+        "--",
+        "*package-lock.json",
+        "*yarn.lock",
+        "*pnpm-lock.yaml",
+        "*npm-shrinkwrap.json",
+      ],
+      { cwd: root, encoding: "utf8" },
+    )
+      .split("\n")
+      .filter(Boolean);
+    expect(foreign, "use `bun install`; delete these lockfiles").toEqual([]);
   });
 
-  it("pairs data-dtb-ext-id with data-dtb-part in any multi-part selector", () => {
+  it("never uses an unpaired data-dtb-ext-id attribute compound as an ancestor", () => {
     const files = [
       ...walk(resolve(root, "src"), /\.tsx?$/),
       ...walk(resolve(root, "examples/playground/e2e"), /\.ts$/),
     ].filter((file) => !file.endsWith("repo-conventions.test.ts"));
     const offenders = files.flatMap((file) =>
-      unpairedExtIdSelectors(readFileSync(file, "utf8")).map(
-        (selector) => `${rel(file)}: ${selector}`,
+      unpairedExtIdAncestors(readFileSync(file, "utf8")).map(
+        (compound) => `${rel(file)}: ${compound}`,
       ),
     );
     expect(
@@ -120,15 +135,22 @@ describe("repository conventions", () => {
     ).toEqual([]);
   });
 
-  it("detects an unpaired ancestor selector and allows paired ones", () => {
+  it("detects an unpaired ancestor compound and allows paired or final ones", () => {
     expect(
-      unpairedExtIdSelectors(`q('[data-dtb-ext-id="x"] [data-dtb-part="trigger"]')`),
+      unpairedExtIdAncestors(`q('[data-dtb-ext-id="x"] [data-dtb-part="trigger"]')`),
     ).toHaveLength(1);
-    expect(unpairedExtIdSelectors(`q("[data-dtb-ext-id='x'] > button")`)).toHaveLength(1);
+    expect(unpairedExtIdAncestors(`q("[data-dtb-ext-id='x'] > button")`)).toHaveLength(1);
     expect(
-      unpairedExtIdSelectors(`q('[data-dtb-part="panel"][data-dtb-ext-id="x"] button')`),
+      unpairedExtIdAncestors(
+        `q(\`[data-dtb-part="bar"]\n  [data-dtb-ext-id="x"]\n  [data-dtb-part="trigger"]\`)`,
+      ),
+    ).toHaveLength(1);
+    expect(
+      unpairedExtIdAncestors(`q('[data-dtb-part="panel"][data-dtb-ext-id="x"] button')`),
     ).toEqual([]);
-    expect(unpairedExtIdSelectors(`q('[data-dtb-ext-id="x"]')`)).toEqual([]);
-    expect(unpairedExtIdSelectors(`q('[data-dtb-ext-id="x"], [data-dtb-part="bar"]')`)).toEqual([]);
+    expect(unpairedExtIdAncestors(`q('[data-dtb-ext-id="x"]')`)).toEqual([]);
+    expect(unpairedExtIdAncestors(`q('[data-dtb-ext-id="a,b"], [data-dtb-part="bar"]')`)).toEqual(
+      [],
+    );
   });
 });
