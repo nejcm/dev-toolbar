@@ -100,7 +100,7 @@ export const KIT_CSS = String.raw`@layer dev-toolbar {
      that disagrees with the bar would need core to out-specify it in turn.
      And :not() puts the exclusion where the knowledge is: the kit knows
      action is a panel control, and core has no business knowing kit kinds
-     exist (AGENTS.md draws that boundary). Action is a panel control; a bar
+     exist (boundary.test.ts draws that boundary). Action is a panel control; a bar
      trigger is the extension's own element. See docs/kit.md, and
      kitBarTrigger.test.ts, which resolves this cascade. */
   [data-dev-toolbar] [data-dtb-kind="action"]:not([data-dtb-part="trigger"]) {

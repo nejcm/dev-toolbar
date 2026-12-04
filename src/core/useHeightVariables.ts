@@ -21,7 +21,7 @@ export const HEIGHT_VARIABLE = "--dev-toolbar-height";
  * Internal: not exported from any entry point. Exported only so
  * `src/testing/__tests__/heightVariable.test.ts` can assert the copy in
  * `src/testing/heightVariable.ts` still agrees with this one (that package may
- * not value-import a relative path into `core/`, per AGENTS.md).
+ * not value-import a relative path into `core/`; see `src/testing/index.ts`).
  */
 export const DEFAULT_INSTANCE_ID = "default";
 

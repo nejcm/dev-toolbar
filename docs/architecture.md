@@ -585,6 +585,12 @@ added are listed too; this table does not grow when an extension adds one.
 | `error-retry` | the chip's retry button | Absent in the `overlay` slot |
 | `inset` | `<DevToolbarInset>` | `data-dtb-position` |
 
+`data-dtb-ext-id` is a discriminator, not a unique id: `item`, `overflow-menu-item`,
+`overlay`, `panel` and `error-chip` carry the same value. Pair it with `data-dtb-part` on
+the same element — `[data-dtb-part="panel"][data-dtb-ext-id="x"]`. An unpaired ancestor
+such as `[data-dtb-ext-id="x"] [data-dtb-part="trigger"]` also matches the overflow
+menu's copy mid-collapse.
+
 Two attributes are not parts but treatments an extension opts into, both owned by
 core so every panel divides the same way. The extension keeps its own `data-dtb-part`
 on the same element for targeting.
@@ -927,7 +933,10 @@ published subpath. Add it to `package.json` `exports`, `tsup.config.ts` `entry`,
 the two hardcoded subpath lists in `src/core/__tests__/boundary.test.ts`. `dts.entry`
 is derived, `knip.json` already covers `src/ext/*/index.tsx`, and extensions need no
 Vitest alias or TypeScript path mapping. For a non-extension subpath such as `/kit`,
-use the six-file checklist in `AGENTS.md`. Never use a wildcard. Shared
+wire it in six places: `package.json` `exports`, `tsup.config.ts` `entry` (`dts.entry` is
+derived), `knip.json` `entry`, `vitest.config.ts` `resolve.alias`, `tsconfig.json`
+`paths`, and both hardcoded subpath lists in `src/core/__tests__/boundary.test.ts`.
+Never use a wildcard. Shared
 extension vocabulary and glue, including `useExtensionSurface`, lives in the published
 `@nejcm/dev-toolbar/kit` subpath. First-party extensions import that package specifier,
 which stays external in their CJS bundles and resolves to one kit instance; ESM keeps

@@ -159,7 +159,7 @@ through the runner's own `require` instead.
 
 **`createMemoryStorage()` / `createNullStorage()`.** Re-exported here for
 convenience; they are the same functions the package's root entry exports, in both
-the ESM and CJS builds (see *Conventions* in AGENTS.md for why `/testing` reaches
+the ESM and CJS builds (see [Boundary rationale](./architecture.md#2-boundary-rationale) for why `/testing` reaches
 core through `@nejcm/dev-toolbar` rather than a relative import). Reach for them
 directly when seeding storage before render or asserting against the adapter
 afterward.

@@ -152,7 +152,7 @@ const isMetricsOverflowRow = (element: Element): boolean =>
 
 /**
  * The `⋮` entry for one extension. `data-dtb-ext-id` is a discriminator, not
- * a unique id (AGENTS.md), so it's paired with `data-dtb-part` on the same
+ * a unique id (docs/architecture.md, parts table), so it's paired with `data-dtb-part` on the same
  * element — an extension can have a bar item and a menu entry at once
  * mid-collapse.
  */

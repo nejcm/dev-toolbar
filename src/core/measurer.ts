@@ -73,7 +73,7 @@ export const domMeasurer: Measurer = {
  * A well-known symbol on `globalThis` rather than an exported setter, on
  * purpose. The CJS build does not code-split, so a CommonJS consumer who
  * requires both `.` and `./testing` can end up with two inlined copies of this
- * module (AGENTS.md). `Symbol.for` keys the *global* symbol registry, so both
+ * module (docs/architecture.md §2). `Symbol.for` keys the *global* symbol registry, so both
  * copies read the same slot and one registration answers both. A module-level
  * `let` behind a setter would reach only the copy the caller imported and
  * leave the other silently measuring the real DOM — wrong numbers instead of a

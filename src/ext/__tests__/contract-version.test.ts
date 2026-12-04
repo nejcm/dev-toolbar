@@ -56,7 +56,7 @@ describe("every first-party extension declares core's contract version", () => {
 
   it("covers exactly the extensions package.json publishes", () => {
     // The other half: a directory never added to `exports` is unpublishable
-    // (AGENTS.md), and an export without a directory is broken.
+    // (docs/architecture.md §7), and an export without a directory is broken.
     expect(Object.keys(FACTORIES).sort()).toEqual(roster.published);
   });
 
