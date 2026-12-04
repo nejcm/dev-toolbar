@@ -66,6 +66,19 @@ describe("repository conventions", () => {
     expect(missing).toEqual([]);
   });
 
+  it("gives every extension the shared presentation option (ADR-004)", () => {
+    const without = extensionRoster().onDisk.filter(
+      (name) =>
+        !readFileSync(resolve(root, "src/ext", name, "index.tsx"), "utf8").includes(
+          "resolvePresentation",
+        ),
+    );
+    expect(
+      without,
+      "take a `presentation` option and normalise it with resolvePresentation from @nejcm/dev-toolbar/kit",
+    ).toEqual([]);
+  });
+
   it("ships zero runtime dependencies and only optional peers beyond React", () => {
     const pkg = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8")) as {
       dependencies?: Record<string, string>;
