@@ -1,7 +1,7 @@
 /**
  * Mirrors `DEFAULT_INSTANCE_ID` (`src/core/DevToolbar`) and
  * `instanceHeightVariable` (`src/core/useHeightVariables`), which
- * `src/testing` may not value-import (see AGENTS.md on `../core/*`). Both are
+ * `src/testing` may not value-import (`src/core/__tests__/boundary.test.ts`). Both are
  * stateless, so duplicating them is safe; `__tests__/heightVariable.test.ts`
  * asserts they stay in agreement.
  */

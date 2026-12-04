@@ -926,7 +926,7 @@ describe("network collector — instrumented client instead of a patch", () => {
   });
 
   // `./testing`'s `MockBus` restates `BusLike` rather than importing it
-  // (AGENTS.md forbids `./testing` from naming `./runtime`), so it can drift
+  // (`src/core/__tests__/boundary.test.ts` forbids `./testing` from naming `./runtime`), so it can drift
   // out of assignability. Asserted here rather than in `src/testing/__tests__`,
   // which the core boundary test forbids from naming `runtime` at all. The
   // type assertion alone isn't enough — a mock could ignore `options.signal`

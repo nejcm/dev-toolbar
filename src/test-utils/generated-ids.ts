@@ -14,7 +14,7 @@
  * `aria-describedby` pointing at an id nothing carries. `describedBy` and
  * `describedByIds` assert that separately; that assertion has the teeth.
  *
- * Nothing under `src/test-utils/` is a published entrypoint (AGENTS.md).
+ * Nothing under `src/test-utils/` is a published entrypoint (not in `package.json` `exports`).
  */
 
 /**

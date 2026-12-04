@@ -4,8 +4,8 @@
  * ignored it would typecheck while leaking every subscription past teardown.
  * These assertions hold it to the contract.
  *
- * Nothing here imports `../../runtime` — `src/testing` may not (AGENTS.md
- * layering). The type-level half of the parity check lives in
+ * Nothing here imports `../../runtime` — `src/testing` may not (`src/core/__tests__/boundary.test.ts`
+ * guards it). The type-level half of the parity check lives in
  * `src/ext/metrics/__tests__/network.test.ts`.
  */
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
