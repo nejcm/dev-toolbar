@@ -58,6 +58,14 @@ describe("toolbar store", () => {
     });
   });
 
+  it("keeps a closed panel closed after rehydrating", () => {
+    const { storage, store } = makeStore();
+    store.openPanel("metrics");
+    store.closePanel("metrics");
+
+    expect(createToolbarStore({ storage }).getSnapshot().activePanelId).toBeNull();
+  });
+
   it("clamps panel height", () => {
     expect(clampPanelHeight(10)).toBe(MIN_PANEL_HEIGHT);
     expect(clampPanelHeight(10_000)).toBe(MAX_PANEL_HEIGHT);
