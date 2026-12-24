@@ -115,7 +115,7 @@ export default defineConfig({
       label: "On this page",
     },
     footer: {
-      message: "Released under the MIT License.",
+      message: "Released under the MIT + NO CLAUDE License (MITNC-1.0).",
       copyright: "Copyright © nejcm",
     },
   },
