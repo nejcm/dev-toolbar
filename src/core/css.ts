@@ -1,7 +1,5 @@
 /**
- * Single source of truth for the core stylesheet: this constant is a
- * hand-maintained byte-identical copy of src/styles.css (shipped as the
- * ./styles.css subpath export) and a unit test fails if the two drift.
+ * A byte-identical copy of src/styles.css, edited by hand; css.test.ts fails if the two drift.
  */
 export const CORE_CSS = String.raw`/**
  * @nejcm/dev-toolbar core styles.

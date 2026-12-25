@@ -44,19 +44,13 @@ interface DevToolbarSettings {
 }
 
 export interface DevToolbarProps {
-  /** Rendered untouched, in a fragment. The bar itself portals to the body. */
   children?: ReactNode;
-  /** Source of truth for the extension list. */
   extensions?: readonly DevToolbarExtension[];
   /** `false` renders children only — no portal, no lifecycle. Default `true`. */
   enabled?: boolean;
   /**
-   * Namespaces persisted preferences. Default `"default"`.
-   *
-   * Read once, on mount; changing it later is ignored — remount (e.g. with a
-   * `key`) to move an instance to a different namespace. Joined unescaped
-   * with `:` into the storage key, so an id containing `:` can alias another
-   * instance's or extension's scope — safest as `[A-Za-z0-9_-]`.
+   * Namespaces persisted preferences. Default `"default"`; read once, on mount. Use
+   * `[A-Za-z0-9_-]`: `:` is not escaped, so it can alias another scope.
    */
   instanceId?: string;
   density?: ToolbarDensity;
@@ -75,11 +69,8 @@ export interface DevToolbarProps {
   onPositionChange?: (position: ToolbarPosition) => void;
   onPanelChange?: (activePanelId: string | null) => void;
   /**
-   * `undefined` → localStorage, `null` → persistence disabled.
-   *
-   * Read once, on mount, together with `instanceId`; the store, the context's
-   * `storage` and every extension's namespaced view all come from that single
-   * captured adapter. Changing it later is ignored — remount to swap adapters.
+   * `undefined` → localStorage, `null` → persistence disabled. Read once, on mount; remount to swap
+   * adapters.
    */
   storage?: ToolbarStorage | null;
   /** `false` skips runtime CSS injection; import `./styles.css` instead. */
@@ -87,42 +78,22 @@ export interface DevToolbarProps {
   /** Called after core logs a slot failure. */
   onExtensionError?: (error: Error, info: ExtensionErrorInfo) => void;
   /**
-   * CSP nonce for injected stylesheets. Required under a
-   * `style-src 'self' 'nonce-…'` policy, where an un-nonced `<style>` is
-   * dropped silently — the bar renders unstyled with nothing in the console
-   * but a CSP report.
-   *
-   * Stamped on core's sheet and forwarded to every slot as `styleNonce`, so
-   * first-party extensions pick it up without reading this prop. Applied only
-   * when a sheet is created: first-writer-wins, so changing the nonce later
-   * does not restyle an existing element. A factory `styleNonce` option, where
-   * present, wins over this prop. With `injectStyles={false}` the prop does
-   * nothing for core's sheet, because nothing is injected.
+   * CSP nonce for injected stylesheets, forwarded to every slot as `styleNonce`. Read when a sheet
+   * is created, so a later change has no effect; an extension's own `styleNonce` option wins.
    */
   styleNonce?: string;
   /**
-   * Class names merged onto core's own parts.
-   *
-   * Compared field by field, not by identity, so an object literal written
-   * inline in JSX is fine and does not defeat the memoisation of the context
-   * value or of the overlay host.
+   * Class names merged onto core's own parts. Compared field by field, so an inline object is fine.
    */
   classNames?: DevToolbarClassNames;
   /**
-   * e.g. `"Mod+Shift+."`. `null` disables the toggle shortcut. Ignored when
-   * the event is already `defaultPrevented`, mid-IME-composition, or an
-   * auto-repeat; the focused element does not matter.
+   * e.g. `"Mod+Shift+."`. `null` disables the toggle. Ignores events that are `defaultPrevented`,
+   * repeats or mid-IME-composition; focus does not matter.
    */
   shortcut?: string | null;
   /**
-   * Bind every aggregated command that declares a `shortcut`. Default `false`.
-   *
-   * Off by default because many existing `shortcut` strings are display-only
-   * hints — some describe a host's own listener, which would then fire twice.
-   * Bindings re-enumerate on each keydown, skip commands that declare `input`,
-   * yield to {@link shortcut} (the toggle), fire while the bar is hidden, and
-   * do not suppress while a text field has focus. First declaration wins; a
-   * later command with the same chord warns once.
+   * Bind every aggregated command that declares a `shortcut`. Default `false`, because a `shortcut`
+   * may only describe a listener the host already has. Precedence rules: docs/api.md.
    */
   bindCommandShortcuts?: boolean;
   /** Portal target. Defaults to `document.body`. */
@@ -170,11 +141,9 @@ function DevToolbarRoot({
   style,
 }: DevToolbarProps): ReactNode {
   const classNames = useStableClassNames(classNamesProp);
-  // Latest prop values are seeded in render and updated at commit time.
   const onExtensionErrorRef = useLatestRef(onExtensionError);
 
-  // Captured once, on mount, so the store and everything derived from it
-  // can never disagree about where preferences live. See prop docs above.
+  // Captured once, on mount, so everything derived from it agrees about where preferences live.
   const [{ raw: rawStorage, base: baseStorage, instance: instanceId }] = useState(() => {
     const raw = resolveStorage(storageProp);
     return { raw, base: createInstanceStorage(raw, instanceIdProp), instance: instanceIdProp };
@@ -189,11 +158,7 @@ function DevToolbarRoot({
     }),
   );
 
-  // The third argument is the *server* snapshot, and it is deliberately not
-  // `getSnapshot`: storage is a browser fact, so hydration's first client
-  // render has to see the same defaults the server did or every consumer
-  // reading `position`/`visible` during render mismatches. See
-  // `ToolbarStore.getServerSnapshot`.
+  // Not `getSnapshot`: hydration's first client render must see the defaults the server saw.
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getServerSnapshot);
 
   const extensionInput = useMemo(
@@ -276,9 +241,7 @@ function DevToolbarRoot({
     [store, positionProp, defaultPositionOption, density, colorScheme, setPosition],
   );
 
-  // Client-only mount: the bar is never part of server HTML, so nothing to
-  // hydrate or mismatch. Whether we've mounted can't be derived during
-  // render — the effect running at all is the signal.
+  // The bar is never part of server HTML, so there is nothing to mismatch.
   const [mounted, setMounted] = useState(false);
   // oxlint-disable-next-line react/set-state-in-effect
   useEffect(() => setMounted(true), []);
@@ -316,7 +279,6 @@ function DevToolbarRoot({
     extensions,
   });
 
-  // Publish the height variables on the document element.
   const shouldRender = enabled && mounted && effectiveVisible;
   const rootRef = useHeightVariables({
     enabled,

@@ -20,18 +20,8 @@ export interface OverlayHostProps {
 }
 
 /**
- * Renders every extension's `overlay` slot, once each, inside the toolbar root.
- * Overlays are never collapsed (they occupy no horizontal space) and have no
- * single-active invariant — each is the extension's own modal, and most render
- * `null` most of the time. They live inside the root so `--dtb-*` tokens,
- * color-scheme/density attributes and `@layer` scoping reach them, and so a
- * `position: fixed` overlay covers the viewport rather than just the bar.
- * `hidden` extensions render nothing, as elsewhere.
- *
- * Memoized on its props so an overlay slot doesn't re-invoke on every
- * panel-height drag frame or active-panel change, which none of them care about.
- * `styleNonce` is a stable string, so it costs nothing, but it is a prop and
- * belongs in the comparison.
+ * Inside the root so tokens and `@layer` scoping reach overlays. Memoized so a panel-height drag
+ * does not re-invoke every overlay slot.
  */
 function OverlayHostImpl({
   extensions,

@@ -2,7 +2,7 @@ import type { ToolbarStorage } from "./contract";
 
 export const STORAGE_PREFIX = "dtb:v1";
 
-/** Storage that swallows everything. Used when `storage={null}`. */
+/** Used when `storage={null}`. */
 export function createNullStorage(): ToolbarStorage {
   return {
     getItem: () => null,
@@ -11,7 +11,7 @@ export function createNullStorage(): ToolbarStorage {
   };
 }
 
-/** In-memory adapter. Handy in tests and non-browser hosts. */
+/** In-memory adapter, for tests and non-browser hosts. */
 export function createMemoryStorage(seed?: Record<string, string>): ToolbarStorage {
   const map = new Map<string, string>(Object.entries(seed ?? {}));
   return {
@@ -26,8 +26,7 @@ export function createMemoryStorage(seed?: Record<string, string>): ToolbarStora
 }
 
 /**
- * `localStorage` adapter that never throws — SSR, private mode and
- * quota-exceeded all degrade to a no-op rather than taking the app down.
+ * `localStorage` adapter that never throws: SSR, private mode and a full quota degrade to a no-op.
  */
 export function createLocalStorage(): ToolbarStorage {
   const read = (): Storage | null => {
@@ -65,7 +64,6 @@ export function createLocalStorage(): ToolbarStorage {
   };
 }
 
-/** Prefixes every key of `base`. Used for instance and per-extension scoping. */
 function createScopedStorage(base: ToolbarStorage, prefix: string): ToolbarStorage {
   const scope = (key: string) => `${prefix}${key}`;
   return {
@@ -75,12 +73,10 @@ function createScopedStorage(base: ToolbarStorage, prefix: string): ToolbarStora
   };
 }
 
-/** `dtb:v1:<instanceId>:` scope for core preferences. */
 export function createInstanceStorage(base: ToolbarStorage, instanceId: string): ToolbarStorage {
   return createScopedStorage(base, `${STORAGE_PREFIX}:${instanceId}:`);
 }
 
-/** `dtb:v1:<instanceId>:ext:<extensionId>:` scope handed to `start(api)`. */
 export function createExtensionStorage(
   base: ToolbarStorage,
   instanceId: string,
@@ -89,7 +85,7 @@ export function createExtensionStorage(
   return createScopedStorage(base, `${STORAGE_PREFIX}:${instanceId}:ext:${extensionId}:`);
 }
 
-/** Resolves the `storage` prop: `undefined` → localStorage, `null` → disabled. */
+/** `undefined` → localStorage, `null` → disabled. */
 export function resolveStorage(storage: ToolbarStorage | null | undefined): ToolbarStorage {
   if (storage === null) return createNullStorage();
   return storage ?? createLocalStorage();
@@ -101,8 +97,7 @@ export function readJson<T>(
   fallback: T,
   isValid: (value: unknown) => value is T,
 ): T {
-  // A custom adapter is consumer code: a throwing getItem must not take down
-  // store creation, which happens during render.
+  // A custom adapter is consumer code, and its throw must not take down a render.
   let raw: string | null;
   try {
     raw = storage.getItem(key);

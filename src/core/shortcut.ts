@@ -6,8 +6,7 @@ export interface ParsedShortcut {
   alt: boolean;
   shift: boolean;
   /**
-   * `Mod` = Cmd on Apple platforms, Ctrl elsewhere — exclusively. On a Mac
-   * `Mod+Shift+.` matches Cmd+Shift+. and *not* Ctrl+Shift+.
+   * Cmd on Apple platforms, Ctrl elsewhere, exclusively: on a Mac `Mod+K` does not match Ctrl+K.
    */
   mod: boolean;
 }
@@ -29,11 +28,7 @@ const CODES: Record<string, string> = {
   "`": "Backquote",
 };
 
-/**
- * Spelled-out names for keys that cannot survive `"a+b"` splitting or a trim.
- * `" "` is the `KeyboardEvent.key` a space bar reports, and `parseShortcut`
- * filters empty parts, so `"Mod+Space"` is the only way to write it.
- */
+/** Keys that cannot survive splitting on `+` and trimming, such as the space bar's `" "`. */
 const KEY_ALIASES: Record<string, string> = {
   space: " ",
   spacebar: " ",
@@ -58,24 +53,15 @@ export function resetShortcutWarnings(): void {
 function warnOnce(input: string, reason: string, hint?: string): void {
   if (warnedShortcuts.has(input)) return;
   warnedShortcuts.add(input);
-  // eslint-disable-next-line no-console
   console.warn(
     `[dev-toolbar] shortcut "${input}" ${reason}.` + (hint === undefined ? "" : ` ${hint}`),
   );
 }
 
 /**
- * Parses `"Mod+Shift+."`, `"Ctrl+Alt+K"`, … Returns null when unusable.
- *
- * Every token that is not a recognised modifier is treated as *the* key, so a
- * misspelled modifier (`"Ctrl+Shfit+K"`) would otherwise be silently swallowed
- * by the one that follows it and bind `Ctrl+K`. More than one non-modifier
- * token is therefore a typo by definition: the last one still wins (changing
- * that would be a behaviour break for anyone relying on it) but it warns, once
- * per distinct input string. A modifier-only input returns `null`, which
- * `DevToolbar` cannot distinguish from the documented `shortcut={null}`
- * opt-out — so that warns too. `hint` is appended as-is; pass the toggle
- * opt-out sentence only from that path, not from command chords.
+ * Warns on more than one non-modifier token, because a misspelled modifier (`"Ctrl+Shfit+K"`) would
+ * otherwise silently bind `Ctrl+K`. The last token still wins. `hint` is appended to the warning
+ * as-is.
  */
 export function parseShortcut(input: string, hint?: string): ParsedShortcut | null {
   const parts = input
@@ -141,10 +127,6 @@ export function parseShortcut(input: string, hint?: string): ParsedShortcut | nu
   return shortcut;
 }
 
-/**
- * True on macOS/iOS, where `Mod` means Meta (Cmd). Everywhere else `Mod` means
- * Ctrl.
- */
 export function isApplePlatform(): boolean {
   if (typeof navigator === "undefined") return false;
   const data = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData
@@ -154,12 +136,8 @@ export function isApplePlatform(): boolean {
 }
 
 /**
- * Matches by `key` or by physical `code`, because a shifted punctuation key
- * reports its shifted character (`Shift+.` is `">"` on a US layout).
- *
- * Modifier matching is exact in both directions: `Ctrl+K` does not match
- * `Ctrl+Meta+K`. `Mod` resolves to Meta on Apple platforms and Ctrl elsewhere,
- * exclusively — pass `apple` to override the detection (tests, embedded hosts).
+ * Matches `key` or physical `code`, because a shifted punctuation key reports its shifted character
+ * (`Shift+.` is `">"` on a US layout). Modifiers match exactly.
  */
 export function matchesShortcut(
   event: KeyboardEvent,

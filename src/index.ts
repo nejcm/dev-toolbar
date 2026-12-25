@@ -35,11 +35,8 @@ export type { DevToolbarInsetProps } from "./core/DevToolbarInset";
 export { useDevToolbar, useToolbarCommands } from "./core/context";
 export type { DevToolbarContextValue } from "./core/context";
 
-// `collectCommands`, `resolveExtensionCommands` and `collectDiagnostics` are
-// deliberately *not* exported: a root-level aggregator over a caller-assembled
-// array could never replicate the props + dynamic-registration merge that
-// `api.getCommands()`/`useToolbarCommands()` do internally.
-// `useDevToolbar().extensions` is the unfiltered list.
+// The aggregators are deliberately not exported: they only see the array they are handed. Use
+// `api.getCommands()`.
 export { invokeCommand, runCommand } from "./core/commands";
 export type { InvokeCommandOptions } from "./core/commands";
 
@@ -57,6 +54,5 @@ export { ITEM_SELECTOR } from "./core/measurer";
 export { DEFAULT_SHORTCUT } from "./core/shortcut";
 
 export { DEFAULT_PANEL_HEIGHT, MAX_PANEL_HEIGHT, MIN_PANEL_HEIGHT } from "./core/store";
-// Without this export, `ToolbarState` is reachable only via an indexed-access
-// type on `DevToolbarContextValue`. `ToolbarStore` itself stays unexported.
+// Otherwise reachable only through an indexed-access type on `DevToolbarContextValue`.
 export type { ToolbarState } from "./core/store";
