@@ -31,7 +31,7 @@ export default defineConfig({
   outputDir: "./e2e-results/output",
   fullyParallel: true,
   forbidOnly: isCI,
-  retries: isCI ? 1 : 0,
+  retries: 0,
   reporter: isCI
     ? [["list"], ["github"], ["html", { outputFolder: "e2e-results/report", open: "never" }]]
     : [["list"], ["html", { outputFolder: "e2e-results/report", open: "never" }]],
