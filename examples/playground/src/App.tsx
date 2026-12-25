@@ -661,7 +661,7 @@ export function App() {
             overflow unit — and still works there.
           </li>
           <li>
-            The <code>tailwind</code> chip is styled entirely by Tailwind CDN
+            The <code>tailwind</code> chip is styled entirely by Tailwind
             classes — the light-DOM regression test.
           </li>
           <li>
