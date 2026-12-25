@@ -29,8 +29,9 @@ ten milliseconds: if the tree is mis-formatted you find out immediately rather
 than after `tsc` has run. If it passes locally it passes in CI, and a PR that
 fails it will not merge. CI does not run it verbatim, though: it splits the
 work across three parallel jobs — `package` (`verify:static`, then the two
-packaging fixtures, which pack the `dist/` it just built), `unit`
-(`test:coverage`) and `browser` (the playground's Playwright suite).
+packaging fixtures, which pack the `dist/` it just built, then the playground's
+typecheck and plugin test), `unit` (`test:coverage`) and `browser` (the
+playground's Playwright suite).
 `verify:static` stops short of `vitest run` because `unit` runs the same suite
 instrumented, so the suite runs once across CI instead of twice, and no lane
 can delay another.
