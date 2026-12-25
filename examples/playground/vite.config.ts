@@ -14,6 +14,9 @@ export default defineConfig({
   optimizeDeps: {
     // The linked package's dist changes whenever the root build runs.
     exclude: ["@nejcm/dev-toolbar"],
+    // Loaded on demand from the excluded package, so Vite's scan misses it. Found late, it
+    // triggers a re-bundle that breaks pages still loading (`504 Outdated Optimize Dep`).
+    include: ["axe-core"],
   },
   server: {
     port: 5273,
