@@ -14,7 +14,7 @@ import { TanStackShell, TanStackShellCard } from "./tanstackDemo";
 import { CanvasStage, HeroFigure, MediaGallery, VideoEmbed } from "./mediaDemo";
 import { ArticleDemo } from "./articleDemo";
 
-/** Position/visibility are *store* state, not props — moving the bar after mount goes through `useDevToolbar()`. */
+/** Position and visibility are store state, not props. */
 function ShellControls() {
   const toolbar = useDevToolbar();
   return (
@@ -43,10 +43,9 @@ function ShellControls() {
   );
 }
 
-/** Kept at module scope so "Allocate" actually retains, rather than being collected. */
+/** At module scope, so "Allocate" actually retains. */
 const ballast: number[][] = [];
 
-/** Drives the real metrics extension — without requests/blocking/memory pressure, every chip sits at its resting value. */
 function LoadControls() {
   const [held, setHeld] = useState(0);
 
@@ -124,13 +123,7 @@ function LoadControls() {
   );
 }
 
-/**
- * Drives `/ext/diagnostics`' console tail (§1B). Every button here logs
- * something the tail must handle: a credential-carrying object, a repeated
- * message that has to group rather than fill the ring, a real uncaught throw
- * and a real unhandled rejection. Nothing here is swallowed — each line still
- * reaches the browser's own console, which is the point of the patch.
- */
+/** Every button logs something the diagnostics console tail must handle. */
 function ConsoleControls() {
   return (
     <section className="pg-card">
@@ -184,8 +177,7 @@ function ConsoleControls() {
           className="pg-button"
           data-testid="console-throw"
           onClick={() => {
-            // Thrown out of a timer, so it reaches window.onerror rather than
-            // React's error boundary.
+            // From a timer, so it reaches window.onerror and not React's error boundary.
             setTimeout(() => {
               throw new Error("playground: uncaught from a timer");
             }, 0);
@@ -216,7 +208,6 @@ function ConsoleControls() {
   );
 }
 
-/** What the app resolves for each flag via `override ?? base` — an override in the toolbar must show up here. */
 function FlagReadout() {
   const [, force] = useState(0);
   useEffect(() => {
@@ -318,7 +309,7 @@ function FlagReadout() {
   );
 }
 
-/** Drives the real environment extension — its `context` getter picks up these mutations on its next poll. */
+/** The environment extension's `context` getter picks these up on its next poll. */
 function EnvironmentControls() {
   const [, force] = useState(0);
   const flip = (mutate: () => void) => {
@@ -383,9 +374,8 @@ function EnvironmentControls() {
 }
 
 /**
- * Content the overlays have something to say about: a 12-col/1100px/24px-gutter grid matching
- * `overlays({ grid })`, nested wrappers for "Layout boxes", an odd tab order for "Focus order",
- * and unnamed controls the focus overlay should flag red.
+ * Fixtures for the overlays: a 12-column grid matching `overlays({ grid })`, an odd tab order and
+ * unnamed controls.
  */
 function OverlayPlayground() {
   const [clicks, setClicks] = useState(0);
@@ -410,7 +400,7 @@ function OverlayPlayground() {
         >
           Click-through test: {clicks}
         </button>
-        {/* Deliberately unnamed: icon-only with aria-hidden content, no accessible name. */}
+        {/* Deliberately unnamed. */}
         <button type="button" className="pg-button" data-testid="overlay-unnamed">
           <span aria-hidden="true">★</span>
         </button>
@@ -456,14 +446,8 @@ function OverlayPlayground() {
 }
 
 /**
- * Markup with real, deliberate accessibility violations, so `/ext/a11y` has something to find
- * and something to highlight: an image with no alternative text, a control with no accessible
- * name, and text that fails contrast against the card. The `region` rule is switched off in
- * `extensions.tsx`, so this card contributes these three and nothing else — a page scan also
- * counts the *Drive the overlays* card's focus-order fixtures (`button-name`, `label`,
- * `tabindex`), and it only sees the contrast failure while this card is scrolled into view.
- *
- * The counter proves the highlight takes no pointer events, the same way the overlays card does.
+ * Real, deliberate violations for `/ext/a11y` to find. The rules a scan reports are asserted by
+ * name in e2e.
  */
 function A11yPlayground() {
   const [clicks, setClicks] = useState(0);
@@ -515,10 +499,7 @@ function A11yPlayground() {
   );
 }
 
-/**
- * Content whose appearance is entirely token-driven. Nothing here talks to the extension — the
- * tokens are the app's own, declared in `playground.css`, and the toolbar edits them where they live.
- */
+/** The tokens are the app's own, declared in `playground.css`. */
 function ThemePlayground() {
   const [tokens, setTokens] = useState<[string, string][]>([]);
 
@@ -605,11 +586,7 @@ export function App() {
   const [inset, setInset] = useState(true);
   const [density, setDensity] = useState<ToolbarDensity>("compact");
   const [enabled, setEnabled] = useState(true);
-  /**
-   * Which `presentation` the icon-bearing extensions are built with.
-   * Defaults to `"default"` so the resting playground passes no
-   * `presentation` and every chip keeps its existing width.
-   */
+  /** `"default"`, so the resting playground passes no `presentation`. */
   const [barPresentation, setBarPresentation] = useState<BarPresentationMode>("default");
 
   useEffect(() => {
@@ -825,9 +802,7 @@ export function App() {
   return (
     <EmbedDemoProvider>
       <DevToolbar
-        // A factory option can't change on a running extension — core keeps
-        // the first object's `start()` and warns. `key` forces a remount
-        // instead, the supported way to change a factory option at runtime.
+        // A factory option can't change on a running extension, so `key` forces a remount.
         key={barPresentation}
         extensions={playgroundExtensionsFor(barPresentation)}
         enabled={enabled}

@@ -34,16 +34,8 @@ import {
 import type { Severity } from "@nejcm/dev-toolbar/kit";
 
 /**
- * A third-party extension built entirely from `@nejcm/dev-toolbar/kit`. [kit-demo]
- *
- * It ships **no stylesheet of its own** — every element it renders is a kit control or
- * carries a `data-dtb-kind` the shared sheet already styles, which is the whole claim
- * the kit makes. Read it as the worked example for docs/kit.md: tier A owns the
- * polling, the persistence and the filtering, tier B owns the look, tier C owns the
- * markup.
- *
- * What it measures is deliberately dull — page facts anyone can verify by resizing the
- * window — so nothing here is about the measurement.
+ * A third-party extension built entirely from `@nejcm/dev-toolbar/kit`, with no stylesheet of its
+ * own. The worked example for docs/kit.md.
  */
 
 type Fact = {
@@ -92,16 +84,12 @@ const EMPTY_SNAPSHOT: KitDemoSnapshot = {
   history: [],
 };
 
-/**
- * The non-React half. A third-party extension keeps this separate for the same reason
- * the first-party ones do: slot functions must be cheap, so they return a component
- * that subscribes to this store rather than doing work themselves.
- */
+/** Kept apart from the React half because slot functions must be cheap. */
 class KitDemoRuntime {
   readonly store: ThrottledStore<KitDemoSnapshot>;
   private storage: Pick<ToolbarStorage, "getItem" | "setItem"> | undefined;
   private settings: KitDemoSettings = DEFAULT_SETTINGS;
-  /** Null-prototype, straight out of `parseRecord`, so a persisted `__proto__` is data. */
+  /** Null-prototype, so a persisted `__proto__` is data. */
   private pinned: Record<string, true> = parseRecord(null, isTrue);
   private history: readonly number[] = [];
 
@@ -109,7 +97,7 @@ class KitDemoRuntime {
     this.store = createThrottledStore<KitDemoSnapshot>(EMPTY_SNAPSHOT, { intervalMs: 250 });
   }
 
-  /** `readJson` and `parseRecord`/`parseList` never throw, so a corrupt key degrades rather than crashing the panel. */
+  /** `readJson` and `parseRecord` never throw, so a corrupt key degrades. */
   hydrate(storage: ToolbarStorage): void {
     this.storage = storage;
     this.settings = readJson(storage, "settings", DEFAULT_SETTINGS, isSettings);
@@ -215,7 +203,6 @@ class KitDemoRuntime {
     });
   }
 
-  /** What the Copy button writes. Plain text, because that is what a bug report takes. */
   snapshotText(): string {
     const snapshot = this.store.peek();
     return [
@@ -234,9 +221,6 @@ export interface KitDemoOptions {
   styleNonce?: string;
 }
 
-/**
- * Built once, at module scope by the caller — the object identity is the lifecycle.
- */
 export function kitDemo(options: KitDemoOptions = {}): DevToolbarExtension {
   const {
     id = "kit-demo",
@@ -281,7 +265,7 @@ export function kitDemo(options: KitDemoOptions = {}): DevToolbarExtension {
     start(api: ExtensionRuntimeApi) {
       runtime.hydrate(api.storage);
       runtime.sample();
-      // The 250ms floor, the non-finite guard and the teardown all live in the kit.
+      // The 250ms floor, the non-finite guard and the teardown live in the kit.
       return createPoller(() => runtime.sample(), {
         intervalMs: pollMs,
         fallbackMs: 1000,
@@ -297,10 +281,7 @@ interface SurfaceProps {
   styleNonce?: string;
 }
 
-/**
- * The compact slot. `ensureKitStyles` is passed straight to `useExtensionSurface`
- * because there is no extension sheet to inject alongside it.
- */
+/** `ensureKitStyles` alone, because there is no extension sheet. */
 function KitDemoChip({
   runtime,
   isPanelOpen,
@@ -332,11 +313,8 @@ function KitDemoChip({
 function KitDemoPanel({ runtime, injectStyles, styleNonce }: SurfaceProps): ReactNode {
   const snapshot = useExtensionSurface(runtime.store, injectStyles, ensureKitStyles, styleNonce);
   const [query, setQuery] = useState("");
-  // Read straight off the runtime — `getSettings()` here, `isPinned()` below — rather
-  // than off the snapshot. Safe *here* only because every mutator ends in
-  // `this.sample()`, which republishes through the throttled store, so this render is
-  // already the one that followed the change. Copied into a runtime whose mutators do
-  // not republish, the same two calls render stale.
+  // Read off the runtime, not the snapshot. Safe only because every mutator here ends in
+  // `this.sample()`, which republishes.
   const settings = runtime.getSettings();
   const visible = snapshot.facts.filter((fact) =>
     matchesQuery([fact.label, fact.value, fact.severity, fact.note], query),

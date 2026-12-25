@@ -1,24 +1,8 @@
 #!/usr/bin/env sh
-# Persist one piece of evidence. Reads the artifact body on stdin.
+# Persist one piece of evidence: reads the artifact body on stdin, prints the path it wrote.
 #
-#   .claude/skills/verify-dev-toolbar/capture.sh flags override-applied.json <<'EOF'
-#   { ... the bridge read you just took ... }
-#   EOF
-#
-# Prints the path it wrote. Artifacts live outside the skill directory, under
-# a run id, so `cleanup` can drop instances without touching proof.
-#
-# The run id is *persisted*, not re-derived: shell state does not survive
-# between tool calls, so an exported variable would mint a new
-# second-resolution directory on every call and scatter one run's artifacts
-# across a dozen of them. It is resolved in this order:
-#
-#   1. $VERIFY_RUN_ID, if set — an explicit id always wins.
-#   2. .verify-artifacts/.current-run, written by the first call of the run.
-#   3. A fresh id from the clock, recorded in .current-run for later calls.
-#
-# Start a new run deliberately with `capture.sh --new-run`, which mints an id,
-# records it and prints it, writing no artifact.
+# The run id is stored in .current-run because shell state does not survive between tool
+# calls. $VERIFY_RUN_ID wins if set.
 set -eu
 
 usage() {
@@ -46,8 +30,7 @@ esac
 
 [ $# -eq 2 ] || { usage; exit 2; }
 
-# `<feature>` and `<filename>` are path *segments*, not paths: a `/` or a `..`
-# in either would write outside .verify-artifacts/.
+# A `/` or a `..` in either would write outside .verify-artifacts/.
 for arg in "$1" "$2"; do
   case "$arg" in
     "" | . | .. | */* | *..*)
@@ -57,10 +40,7 @@ for arg in "$1" "$2"; do
   esac
 done
 
-# The feature name is advisory, not enforced — a run may need a directory the
-# map has no file for yet — but an ad-hoc name (`c1-per-item-width`) makes the
-# artifact ungreppable against features/*.md, so say so. Stderr only, and the
-# write goes ahead: refusing would lose the evidence over its label.
+# Advisory: a run may need a directory with no feature file yet, so warn and write anyway.
 skill_dir=$(cd "$(dirname "$0")" && pwd)
 if [ "$1" = "README" ] || [ ! -f "$skill_dir/features/$1.md" ]; then
   known=$(ls "$skill_dir/features" | sed -n 's/\.md$//p' | grep -v '^README$' | tr '\n' ' ')
@@ -85,8 +65,7 @@ dir="$base/$run/$1"
 mkdir -p "$dir"
 out="$dir/$2"
 
-# Never clobber evidence quietly: a re-run of the same step is either a
-# deliberate overwrite or a filename collision between two different proofs.
+# A re-run is either a deliberate overwrite or a filename collision between two proofs.
 if [ -e "$out" ] && [ "$force" -eq 0 ]; then
   echo "capture.sh: $out already exists — pick another filename, or pass --force" >&2
   exit 3

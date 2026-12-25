@@ -118,7 +118,6 @@ export const EXTENSIONS: readonly ExtensionSpec[] = [
 export interface RecipeOptions {
   framework: Framework;
   extensions: readonly ExtensionId[];
-  /** Lazy-load the bar behind an env check so it leaves the production bundle. */
   lazy: boolean;
 }
 

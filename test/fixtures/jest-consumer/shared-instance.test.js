@@ -1,19 +1,10 @@
 /**
- * Verifies one core instance across the main entry and `./testing`, in CommonJS.
- *
- * The rest of the suite couldn't catch this: `dist/testing.cjs` used to inline
- * its own copy of core (CJS has no code splitting, and `src/testing`
- * value-imported `../core/*`), so requiring both entries gave two modules, two
- * React contexts, and two `createMemoryStorage`s. Vitest aliases both
- * specifiers to `src/`, masking it there.
- *
- * Symptoms before the fix: `createMemoryStorage` differed, `useDevToolbar()`
- * threw "must be called inside <DevToolbar>", and `<DevToolbarInset>`
- * rendered `paddingBottom: 0px` instead of the variable.
+ * One core instance across the main entry and `./testing`, in CommonJS. `dist/testing.cjs` once
+ * inlined its own core, giving two React contexts; vitest's aliases hide that.
  */
 const React = require("react");
 
-// The consumer's own copy, from module scope — same reason as render.test.js.
+// At module scope, for the same reason as render.test.js.
 require("@testing-library/react");
 
 const main = require("@nejcm/dev-toolbar");
@@ -52,8 +43,7 @@ test("useDevToolbar() from the main entry works inside renderWithToolbar()", () 
   const seen = [];
 
   function Consumer() {
-    // Main entry's hook, reading the context `./testing` provides. Throws if
-    // there are two core instances.
+    // Throws if there are two core instances.
     const toolbar = main.useDevToolbar();
     seen.push(toolbar.instanceId);
     return React.createElement("output", null, String(toolbar.visible));
@@ -65,8 +55,7 @@ test("useDevToolbar() from the main entry works inside renderWithToolbar()", () 
   );
 
   expect(toolbar.root()).not.toBeNull();
-  // Reaching here is the point: two core instances and the hook throws first.
-  // React may render Consumer more than once, so assert value, not call count.
+  // React may render Consumer more than once, so assert the value, not the call count.
   expect(seen.length).toBeGreaterThan(0);
   expect(seen).toEqual(seen.map(() => toolbar.context().instanceId));
   expect(document.querySelector("output").textContent).toBe("true");
@@ -86,8 +75,7 @@ test("DevToolbarInset reads the height variable the rendered toolbar publishes",
 
   const inset = document.querySelector('[data-dtb-part="inset"]');
   expect(inset).not.toBeNull();
-  // Two instances make `useOptionalDevToolbar()` return null, giving a literal
-  // `0px` instead of the `var(...)` expression.
+  // Two instances give a literal `0px`.
   expect(inset.style.paddingBottom).toContain("--dev-toolbar-height");
 
   expect(toolbar.root()).not.toBeNull();

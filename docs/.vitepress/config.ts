@@ -12,8 +12,8 @@ export default defineConfig({
   cleanUrls: false,
   appearance: "force-dark",
   srcExclude: ["adr/ADR-000-template.md"],
-  // Only folder READMEs are rewritten: the root one keeps its name so the 18 `../README.md` footers,
-  // which must stay valid on GitHub, resolve to a page that exists on the site too.
+  // Only folder READMEs are rewritten: `../README.md` footers must stay valid on GitHub and resolve
+  // here.
   rewrites: {
     "adr/README.md": "adr/index.md",
     "ext/README.md": "ext/index.md",

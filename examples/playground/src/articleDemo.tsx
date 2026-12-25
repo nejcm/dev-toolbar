@@ -1,23 +1,6 @@
 /**
- * Long-form content, and the closest thing on this page to a real one.
- *
- * It replaces a card of twelve numbered filler rows. Filler made the page tall
- * enough to scroll and did nothing else; a page of real prose, a figure, a
- * table, a quote and a code block is tall *and* is the fixture three extensions
- * were missing:
- *
- * - `/ext/overlays` had a six-tile grid to measure and no typography. The
- *   baseline overlay is configured at 8 px and every margin below is a multiple
- *   of it, so the lines either land on the rhythm or visibly do not.
- * - `/ext/theme-editor`'s `--pg-font-scale`, `--pg-space` and `--pg-radius` were
- *   only ever visible on chrome. Here they set the measure, the leading and the
- *   code block, which is where a type scale is actually felt.
- * - The element inspector had nothing nested deeper than three wrappers.
- *   `figure > img + figcaption`, a scrollable table and `pre > code` are the
- *   box models people actually get wrong.
- *
- * It is also, deliberately, worth reading: it is the page's own answer to what
- * each chip means, which is the question the bar raises and does not answer.
+ * Real long-form content, so the overlays, the theme editor and the inspector have typography and
+ * nested boxes to work on. Margins are multiples of the overlay's 8px baseline.
  */
 
 interface SignalRow {

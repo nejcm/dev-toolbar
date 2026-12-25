@@ -30,55 +30,32 @@ import { kitDemo } from "./kitDemo";
 import { tanstackQuery } from "./embedDemo";
 import { tanstackDevtools } from "./tanstackDemo";
 
-/**
- * `kit-demo` is not a first-party extension: it lives in this app and is built entirely
- * from `@nejcm/dev-toolbar/kit`, as the worked example docs/kit.md points at. It ships no
- * stylesheet of its own — every element is a kit control or carries a `data-dtb-kind`.
- */
+/** Not a first-party extension: the worked example docs/kit.md points at. */
 const runtimeKitDemo = kitDemo({ order: 40, priority: 60, pollMs: 1000 });
 
 /**
- * The factory `preset` the header toggle builds the icon-bearing extensions
- * with. [playground]
- *
- * Every extension that declares `presets` gets its icon in every mode, so the
- * viewer's Settings menu can switch any of them to an icon preset. The icon
- * alone changes nothing: with no preset the factory resolves to `"default"`,
- * and each extension paints what it always has. `overlays` is the exception
- * and carries `"icon-value"` at rest, so the feature is visible without
- * hunting for this toggle. `"icon-value"` swaps the short bar word for an
- * icon and keeps the number; `"icon"` drops the number too. `agent` takes the
- * narrowed two-knob option — no preset — so it only gets its icon in the two
- * non-default modes; it is the only control whose *role* depends on the
- * option (`role="img"` with an icon, a role-less `<span>` without).
+ * The factory `preset` the header toggle uses. Every extension gets its icon in every mode, so the
+ * viewer's Settings menu can switch any of them; the icon alone changes nothing.
  */
 export type BarPresentationMode = "default" | "icon-value" | "icon";
 
-/** In cycle order, which is the order the playground's own toggle walks. */
+/** In cycle order. */
 export const BAR_PRESENTATION_MODES: readonly BarPresentationMode[] = [
   "default",
   "icon-value",
   "icon",
 ];
 
-/** `{}` for `"default"`, so the factory preset falls through to `"default"`. */
 const presetFor = (mode: BarPresentationMode) => (mode === "default" ? {} : { preset: mode });
 
 /**
- * Deliberately varied `priority` so narrowing the window collapses extensions into `⋮` in order:
- * agent (-1) → boom (5) → diagnostics (10) → hydr (20) → a11y (25) → metrics (35) → theme (45)
- * → overlays (55) → kit (60) → query (65) → tanstack (66) → tw (70) → flags (80) → cmds (85) → env (90) → user (100,
- * aligned end). The agent
- * bridge goes first by design: it is a transport, and nothing is lost when its chip collapses.
- * metrics/env/flags are the real extensions, `query` is a real third-party panel and `tanstack` opens TanStack's own shell; the rest are placeholders.
+ * `priority` varies so that narrowing the window collapses extensions into `⋮` in a visible order.
+ * `agent` (-1) goes first: it is a transport, so nothing is lost with its chip.
  */
 
 /**
- * The placeholders' chip, from `@nejcm/dev-toolbar/kit` — replaces a
- * hand-rolled version now that the kit is a published subpath. The trigger
- * element stays the extension's own, the same division the first-party
- * extensions keep: extension owns the `<button>`/`<span>` and its
- * `data-dtb-part`, kit owns what's inside it.
+ * The kit owns what is inside the trigger; the extension owns the `<button>` and its
+ * `data-dtb-part`.
  */
 function placeholderChip(label: string, value: string) {
   return (
@@ -91,7 +68,6 @@ function placeholderChip(label: string, value: string) {
   );
 }
 
-/** A readout, not a control: core renders a panel-less extension the same way, so it must not look clickable. */
 function PlaceholderReadout({ label, value }: { label: string; value: string }) {
   return (
     <span data-dtb-part="trigger" title={`${label} — playground placeholder`}>
@@ -107,12 +83,8 @@ function Definition({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * The real `@nejcm/dev-toolbar/ext/environment`, driven by a getter so the playground can flip
- * impersonation/sync status at runtime and watch the chip react.
- *
- * The context deliberately carries four things that must never reach the screen or clipboard as
- * typed: an email, a token in a query string, `extra.authToken`, and a `refreshToken` nested
- * inside `extra.identity` (innocent key name, so only a redactor that walks the object finds it).
+ * Carries four things that must never reach the screen or clipboard as typed: an email, a token in
+ * a query string, `extra.authToken`, and a nested `refreshToken`.
  */
 export const playgroundContext = {
   impersonating: false,
@@ -144,7 +116,7 @@ const runtimeEnvironment = environment({
             : false,
           roles: ["admin", "support"],
           syncStatus: playgroundContext.syncStatus,
-          // Nested case: redact() only finds refreshToken by walking the object unserialised.
+          // Only a redactor that walks the object finds this one.
           extra: {
             authToken: "abcdef123456",
             bundler: "vite",
@@ -157,19 +129,13 @@ const runtimeEnvironment = environment({
       : {},
 });
 
-/** Kept from the placeholder set: it is the only demo of command aggregation. */
 const commands: DevToolbarExtension = {
   id: "cmds",
   label: "Commands",
   order: 5,
   priority: 85,
   compact: ({ isPanelOpen, togglePanel }) => (
-    // A plain <button>, not the kit's `Action`: `Action` stamps
-    // `data-dtb-kind="action"`, whose kit rule is the *panel* control reset
-    // (1px border, --dtb-control-padding-x). It ties with core's
-    // `data-dtb-part="trigger"` rule on specificity and wins on source order,
-    // because the kit sheet is injected after core's — so an `Action` on the
-    // bar paints a bordered box no other chip has, and measures 8px wider.
+    // Not the kit's `Action`: that is a panel control.
     <button
       type="button"
       data-dtb-part="trigger"
@@ -225,9 +191,7 @@ function CommandsPanel() {
                   : `Takes input (${Object.keys(command.input.fields).join(", ")}) — run it through /ext/agent`
               }
               onClick={() => {
-                // `Promise.resolve(...)` inside the `try`, so a synchronous
-                // throw and a rejection both land in the same place. A bare
-                // `void command.run()` reports neither.
+                // Inside the `try`, so a synchronous throw and a rejection land in the same place.
                 try {
                   Promise.resolve(command.run()).catch((error: unknown) => {
                     console.error(`[playground] ${command.id} rejected`, error);
@@ -247,13 +211,7 @@ function CommandsPanel() {
   );
 }
 
-// The real @nejcm/dev-toolbar/ext/flags, over a fake flag backend.
-
-/**
- * The application's own flag state, standing in for a real provider. `base` is what the app
- * resolves on its own; `overrides` is where the toolbar's overrides land, and the app reads
- * `overrides ?? base`. Keeping them separate lets the extension show both values side by side.
- */
+/** Stands in for a real provider: the app reads `overrides ?? base`, and the panel shows both. */
 const flagBase: Record<string, FlagValue> = {
   "ui-facelift": false,
   "new-header": true,
@@ -264,7 +222,7 @@ const flagBase: Record<string, FlagValue> = {
   "checkout.apiToken": "tok-live-abcdef123456",
 };
 
-/** Seeded from storage before first paint, so the app doesn't flash un-overridden values on reload. */
+/** Read before first paint, so the app doesn't flash un-overridden values. */
 const flagOverrides: Record<string, FlagValue> = readStoredOverrides({
   instanceId: "playground",
 });
@@ -284,12 +242,12 @@ export const playgroundFlags = {
     flagListeners.add(listener);
     return () => flagListeners.delete(listener);
   },
-  /** Flips a base value, so you can watch a *server* change under an override. */
+  /** So you can watch a server change under an override. */
   flipBase(key: string) {
     flagBase[key] = !(flagBase[key] === true);
     flagListeners.forEach((listener) => listener());
   },
-  /** Adds a flag after the toolbar has mounted — its toggle command shows up in the palette on next open, no reload needed. */
+  /** Its toggle command shows up in the palette without a reload. */
   addFlag(key: string) {
     if (Object.prototype.hasOwnProperty.call(flagBase, key)) return;
     flagBase[key] = false;
@@ -302,11 +260,11 @@ export const playgroundFlags = {
     });
     flagListeners.forEach((listener) => listener());
   },
-  /** Set on the window by App, so the adapter can be made to throw on demand. */
+  /** Makes the adapter throw on demand. */
   breakAdapter: false,
-  /** Same for the whole-map mirror below — the panel's one `bulkError` banner. */
+  /** The same for the whole-map mirror, which drives the panel's `bulkError` banner. */
   breakMirror: false,
-  /** The last map `onOverridesChange` handed over; the mirror keeps it and applies nothing. */
+  /** Kept, never applied. */
   mirrored: {} as Readonly<Record<string, FlagValue>>,
 };
 
@@ -340,7 +298,7 @@ const CATALOGUE: Omit<FlagReading, "value">[] = [
     label: "Search ranking version",
     type: "number",
     defaultValue: 1,
-    reloadBehavior: "full-reload", // read once at boot, so an override needs a reload
+    reloadBehavior: "full-reload", // read once at boot
   },
   { key: "billing.tier", label: "Billing tier", type: "string", defaultValue: "standard" },
   { key: "checkout.apiToken", label: "Checkout API token", type: "string" },
@@ -354,7 +312,6 @@ const buildFlags = (mode: BarPresentationMode) =>
   flags: () =>
     CATALOGUE.map((definition) => ({
       ...definition,
-      // Base value, before overrides — lets the panel show both side by side.
       value: flagBase[definition.key],
       source: "server-rule" as const,
     })),
@@ -377,8 +334,6 @@ const buildFlags = (mode: BarPresentationMode) =>
     flagKey: "ui-facelift",
     label: "UI Facelift 2026",
     icon: "\u25c8",
-    // The text glyph, kept beside the SVG one on the chip next to it — see
-    // PROMOTED_FLAG_ICON.
     presentation: { ...presetFor(mode), icon: PROMOTED_FLAG_ICON },
   },
   presentation: { ...presetFor(mode), icon: FLAGS_ICON },
@@ -392,7 +347,7 @@ const hydration: DevToolbarExtension = {
   compact: () => <PlaceholderReadout label="hydr" value="NA" />,
 };
 
-/** Shadow DOM regression test: classes come from the Tailwind Play CDN in `document.head`, which only applies because the bar renders in the light DOM. */
+/** Light-DOM regression test: the classes come from the Tailwind CDN in `document.head`. */
 const tailwind: DevToolbarExtension = {
   id: "tw",
   label: "Tailwind",
@@ -434,7 +389,6 @@ const tailwind: DevToolbarExtension = {
   ),
 };
 
-/** Deliberately broken. Should degrade to a single error chip and nothing else. */
 const broken: DevToolbarExtension = {
   id: "boom",
   label: "Boom",
@@ -458,31 +412,17 @@ const user: DevToolbarExtension = {
 };
 
 /**
- * The real `@nejcm/dev-toolbar/ext/command-menu`. It contributes no commands of its own — it
- * only reads the aggregation — and its surface is the `overlay` slot, so `⌘K` keeps working
- * when its chip collapses into `⋮`.
+ * Contributes no commands of its own, and its `overlay` slot keeps `⌘K` working when the chip
+ * collapses.
  */
 const runtimeCommandMenu = commandMenu();
 
-/**
- * The real `@nejcm/dev-toolbar/ext/overlays`, drawing from the `overlay` slot below the bar and
- * above the app with no pointer events. The grid below matches the playground's own card layout
- * (12/24/1100) so "Column grid" has something real to line up with.
- */
 const buildOverlays = (mode: BarPresentationMode) =>
   overlays({
     order: 20,
     priority: 55,
     grid: { columns: 12, gutter: 24, maxWidth: 1100, baseline: 8 },
-    // The one chip that carries its icon at rest, `"default"` included: this
-    // app's standing demo of `presentation`, so it reads `▤ off` / `▤ 2 on`
-    // without anybody first finding the header toggle. Its value is a word
-    // rather than a number, which makes the icon-plus-value shape easier to
-    // read here than on the counting chips.
-    //
-    // The toggle still reaches it — `"icon"` drops the state and leaves the
-    // glyph alone — and the `⋮` row keeps the configured `label` under every
-    // preset, so nothing is lost when it collapses.
+    // The one chip with its icon at rest, so the feature is visible without finding the toggle.
     presentation: {
       preset: mode === "icon" ? "icon" : ("icon-value" as const),
       icon: OVERLAYS_ICON,
@@ -490,12 +430,8 @@ const buildOverlays = (mode: BarPresentationMode) =>
   });
 
 /**
- * The real `@nejcm/dev-toolbar/ext/diagnostics`. It contributes nothing to the aggregation —
- * it *reads* it, showing metrics'/environment's/flags' own `diagnostics()` output plus page
- * facts. `app`/`source` below deliberately carry credentials three ways: a matched key
- * (`sessionToken`), a matched value under an innocent key (`Bearer …`), and a token nested
- * under innocent-looking keys (`billing.identity.refreshToken`). None may leak to the panel,
- * clipboard, or downloaded file.
+ * `app` and `source` carry credentials three ways: a matched key, a matched value under an innocent
+ * key, and a nested token. None may leak.
  */
 const runtimeDiagnostics = diagnostics({
   order: 5,
@@ -528,20 +464,10 @@ const runtimeDiagnostics = diagnostics({
   ],
 });
 
-// The real @nejcm/dev-toolbar/ext/theme-editor, over the page's own tokens.
-
 /**
- * The token catalogue. Every name is a custom property `playground.css` actually declares and
- * consumes — edit `--pg-radius` and the cards round off, edit `--pg-brand` and tiles, buttons and
- * light-mode links follow (dark-mode links use `--pg-link`, a lighter tint that clears AA). Four exist to exercise a rule rather than to be pretty:
- * - `--dtb-accent`: the toolbar's own token, **refused** — writing it to `:root` would restyle
- *   the bar instead of the app, and the row says so rather than silently disappearing.
- * - `--pg-session-panel-bg`: normalises to a `redact()`-sensitive key but is a **colour**, so it
- *   stays readable (a colour can't carry a credential).
- * - `--pg-font-license-token`: a credential-shaped **string**, masked in the panel and every
- *   export; the mask never round-trips back through the input.
- * - `--pg-font-scale`: a **number**, so `parseValue`'s refusal is reachable — type `big` and the
- *   row says "not a number" instead of zeroing the page's font size.
+ * Every name is declared and consumed in `playground.css`. Four exercise a rule: `--dtb-accent` is
+ * refused, `--pg-session-panel-bg` stays readable because it is a colour, `--pg-font-license-token`
+ * is masked, and `--pg-font-scale` refuses a non-number.
  */
 const PLAYGROUND_TOKENS: DesignTokenDefinition[] = [
   {
@@ -623,13 +549,12 @@ const runtimeThemeEditor = themeEditor({
   presentation: { icon: THEME_ICON },
   tokens: PLAYGROUND_TOKENS,
   createdBy: "playground",
-  // Subtree selection: the whole app, or just the demo card.
+  // The whole app, or just the demo card.
   surfaces: [
     { id: "root", label: "Whole application (:root)", selector: ":root" },
     { id: "demo", label: "Just the demo card", selector: ".pg-theme-demo" },
   ],
-  // Presets are computed by the consumer — the extension owns no colour model;
-  // a preset is a plain recipe, the same shape Import accepts.
+  // Presets are plain recipes, the shape Import accepts.
   presets: [
     {
       schemaVersion: 1,
@@ -652,10 +577,8 @@ const runtimeThemeEditor = themeEditor({
       createdAt: "2026-08-28T10:04:00.000Z",
     },
   ],
-  // The app's own colour mode — the extension has no idea what a mode is.
   mode: {
-    // Falls back to the media query rather than assuming "light": an unset
-    // attribute means "follow the system", so a recorded recipe reflects reality.
+    // An unset attribute means "follow the system".
     read: () => {
       const chosen = document.documentElement.dataset["pgMode"];
       if (chosen === "dark" || chosen === "light") return chosen;
@@ -670,15 +593,8 @@ const runtimeThemeEditor = themeEditor({
 });
 
 /**
- * The real `@nejcm/dev-toolbar/ext/a11y`. axe-core is an optional peer, installed here as a
- * devDependency because this app is the consumer who opted in — leave it out and the panel
- * shows the `unsupported` state instead, which is the state most consumers see. `region` is
- * off because the playground's demo cards are deliberately unlandmarked scaffolding, and
- * turning it off is what "rule configuration passed through" looks like.
- *
- * `/?a11y-load-on=scan` selects the deferred import for one page load, so the browser suite
- * can watch the network for the peer's chunk without moving the baseline everybody else
- * measures against, which keeps the eager default.
+ * `region` is off because the demo cards are deliberately unlandmarked. `/?a11y-load-on=scan`
+ * selects the deferred import, so the browser suite can watch the network for the peer's chunk.
  */
 const buildA11y = (mode: BarPresentationMode) =>
   a11y({
@@ -691,15 +607,9 @@ const buildA11y = (mode: BarPresentationMode) =>
     presentation: { ...presetFor(mode), icon: A11Y_ICON },
   });
 
-/** Built once at module scope — calling `metrics()` inside a component would hand the bar a new object every render while collectors stayed with the first one; core warns about this. */
 export const reactProfiler = createReactProfilerCollector();
 
-/**
- * Shared by every mode's `metrics()` — only one is ever mounted. Module
- * scope for the same reason as `reactProfiler`, not to survive a
- * presentation flip: the flip remounts the toolbar (`key` in `App.tsx`) and
- * restarts every collector regardless.
- */
+/** Shared by every mode's `metrics()`: only one is ever mounted. */
 const webVitals = createWebVitalsCollector();
 
 const buildMetrics = (mode: BarPresentationMode) =>
@@ -709,54 +619,24 @@ const buildMetrics = (mode: BarPresentationMode) =>
     priority: 35,
     network: { slowMs: 400 },
     jank: { windowMs: 5000 },
-    // One control per metric, so the icon is a function of the view; a
-    // metric with no entry falls back to its own short label.
+    // A metric with no entry falls back to its short label.
     presentation: { ...presetFor(mode), icon: (metric) => METRIC_ICONS[metric.id] },
   });
 
 /**
- * The real `@nejcm/dev-toolbar/ext/agent`. It publishes this instance's commands and
- * diagnostics at `window.__DEV_TOOLBAR__.instances["playground"]`, which is how a browser
- * agent reads toolbar state and invokes a command by id instead of scraping the DOM and
- * clicking coordinates.
- *
- * `allowRun: true` here and nowhere by default: the playground is a development build whose
- * whole purpose is to be driven, and `runCommand` is arbitrary effect for any script on the
- * page. `instanceId` repeats what `<App>` passes `<DevToolbar>` — the contract hands
- * `start(api)` no instance identity.
+ * `allowRun: true` because the playground exists to be driven. `runCommand` is arbitrary effect for
+ * any script on the page, so it is off by default.
  */
 const buildAgent = (mode: BarPresentationMode) =>
   agentBridge({
     instanceId: "playground",
     allowRun: true,
-    // Phase 3: the same snapshot, pushed to the dev server so an agent that
-    // never loads this page can `curl localhost:5273/__dev-toolbar/state`. The
-    // receiving half is `plugins/devToolbarAgent.ts`. Gated on `import.meta.env.DEV`
-    // because a production `vite build` has no middleware to answer it — the
-    // reporter would post into the void and warn once.
+    // Dev only: a production build has no middleware to answer it.
     ...(import.meta.env.DEV ? { report: { url: "/__dev-toolbar/state" } } : {}),
-    // The fourth extension the toggle reaches, and the only one whose option is
-    // the narrowed pair: no `preset`, because this chip has no value and no
-    // short word distinct from its label, so `"icon-value"` and `"icon"` both
-    // mean the same thing here — supply an icon. It is worth driving in a
-    // browser for something the other three cannot show: with an icon this chip
-    // is the one control in the package that becomes `role="img"`, and without
-    // one it stays a role-less `<span>`. A conditional role is exactly the kind
-    // of claim jsdom answers and a browser's own accessibility tree decides.
+    // No `preset`: this chip has no value, so both modes just supply the icon.
     ...(mode === "default" ? {} : { presentation: { icon: AGENT_ICON } }),
   });
 
-/**
- * The roster, with `metrics`, `flags`, `overlays`, `a11y` and `agent` built
- * for one presentation mode. `presentation` is a factory option held in the
- * extension's own closure, so changing it means a new extension object for
- * that id. Each mode's array is built once and cached — rebuilding per render
- * would hand the bar a new object every time, which core warns about.
- *
- * A new object alone doesn't restart a *running* id (core keeps the first
- * object's `start()` — `src/core/useExtensionLifecycle.ts`), so `<App>`
- * gives `<DevToolbar>` a `key` of the mode to force a full remount instead.
- */
 const ROSTERS = new Map<BarPresentationMode, DevToolbarExtension[]>();
 
 export function playgroundExtensionsFor(mode: BarPresentationMode): DevToolbarExtension[] {
@@ -785,5 +665,4 @@ export function playgroundExtensionsFor(mode: BarPresentationMode): DevToolbarEx
   return built;
 }
 
-/** The resting roster. Everything measured at a pinned viewport was measured against this one. */
 export const playgroundExtensions: DevToolbarExtension[] = playgroundExtensionsFor("default");

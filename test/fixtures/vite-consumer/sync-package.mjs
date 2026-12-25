@@ -1,25 +1,9 @@
 /**
- * Packs the repo root with `bun pm pack` — bun, not npm, like every other
- * install in this repo — and unpacks the tarball into this fixture's own
- * `node_modules` as `@nejcm/dev-toolbar`: the same `files` filter, the same
- * `package.json`, the same set of files `npm publish` would ship, in a real
- * directory rather than a link. Not *byte*-identical to `npm pack` output —
- * two packers, and nothing here depends on the bytes. In `check:package`, attw's
- * `--pack` is the one thing in this repo that runs `npm pack`; publint packs with
- * bun there too, its `--pack auto` default detecting bun from `packageManager`
- * and `bun.lock`.
+ * Packs the repo root and unpacks the tarball into this fixture's `node_modules`. Not `file:../..`:
+ * Vite's optimizer treats a symlinked dependency as source and leaves it out of the pre-bundle.
  *
- * Not `file:../..`: a linked package is a symlink, and Vite's optimizer treats
- * a symlinked dependency as source (it is left out of the pre-bundle and
- * resolves React through the link, from the repo root's node_modules). The
- * playground has to opt out with `optimizeDeps.exclude` and `resolve.dedupe`
- * for that reason, and so proves nothing about the optimizer. A tarball
- * unpacked in place is what `npm install @nejcm/dev-toolbar` leaves behind,
- * so Vite discovers, scans and pre-bundles it like any other dependency.
- *
- * Also clears `node_modules/.vite`. Vite keys its pre-bundle cache on the
- * lockfile and config, not on the dependency's contents, so without this a
- * rebuilt `dist/` would be served from the previous run's optimized deps.
+ * Also clears `node_modules/.vite`, whose cache is keyed on the lockfile and config, not on the
+ * package's contents.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
@@ -40,9 +24,8 @@ if (!existsSync(join(root, "dist", "kit.js"))) {
 const tarball = join(here, "dev-toolbar.tgz");
 const target = join(here, "node_modules", "@nejcm", "dev-toolbar");
 
-// `--ignore-scripts`: the root's `prepare` installs git hooks, which a pack
-// must not run. An absolute `--filename` places the tarball (bun refuses it
-// alongside `--destination`).
+// `--ignore-scripts`: the root's `prepare` installs git hooks. bun refuses `--filename` alongside
+// `--destination`.
 execFileSync("bun", ["pm", "pack", "--ignore-scripts", "--quiet", "--filename", tarball], {
   cwd: root,
   stdio: ["ignore", "ignore", "inherit"],
@@ -50,7 +33,7 @@ execFileSync("bun", ["pm", "pack", "--ignore-scripts", "--quiet", "--filename", 
 
 rmSync(target, { recursive: true, force: true });
 mkdirSync(target, { recursive: true });
-// npm-style tarballs wrap everything in `package/`; strip it, as installers do.
+// npm-style tarballs wrap everything in `package/`.
 execFileSync("tar", ["-xzf", tarball, "-C", target, "--strip-components=1"], {
   stdio: ["ignore", "ignore", "inherit"],
 });

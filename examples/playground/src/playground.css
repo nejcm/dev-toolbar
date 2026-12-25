@@ -1,17 +1,7 @@
-/*
- * The playground's own CSS. Three jobs:
- *
- * 1. A strict 100vh application layout that the toolbar must not disturb.
- * 2. The restyle demo — token overrides plus one `classNames` slot, all
- *    unlayered, none of it using `!important`.
- * 3. A real design-token set for `/ext/theme-editor` to edit. Every `--pg-*`
- *    custom property below is actually consumed by the rules underneath it, so
- *    editing one in the toolbar visibly changes this page — which is the only
- *    way to tell whether that extension does anything at all.
- */
+/* The 100vh layout must survive the toolbar, and every `--pg-*` token is consumed below so
+   the theme editor's edits are visible. No `!important` anywhere. */
 
 :root {
-  /* -- The token set the theme editor is handed. Used, not decorative. -- */
   --pg-bg: #fbfbfc;
   --pg-fg: #14161a;
   --pg-muted: #5b6270;
@@ -19,31 +9,20 @@
   --pg-card: #ffffff;
   --pg-brand: #5e6ad2;
   --pg-brand-contrast: #ffffff;
-  /* Link colour inside cards. The brand blue is 4.7:1 on the light card but only
-     3.7:1 on the dark one, so dark mode lightens it — otherwise every tile's
-     "Open tile" link is a `color-contrast` violation and the a11y card's fixture
-     stops being the only one. */
+  /* The brand blue is 3.7:1 on the dark card, so dark mode lightens it. Otherwise every tile
+     link would be a contrast violation. */
   --pg-link: var(--pg-brand);
-  /* The flag list's override annotation, same story: 4.6:1 on the light card,
-     3.7:1 on the dark one. */
+  /* Same reason: 4.6:1 on the light card, 3.7:1 on the dark one. */
   --pg-flag-note: #a1651f;
   --pg-radius: 10px;
   --pg-space: 16px;
   --pg-font-scale: 1;
   --pg-tile-accent: #dbe4ff;
-  /*
-   * Credential-shaped by the redactor's key matching — `session` is on the
-   * default list — and a *colour*, so the theme editor deliberately leaves it
-   * readable. Masking it would make the token you most need to see the one you
-   * cannot.
-   */
+  /* Credential-shaped name, but a colour, so the theme editor leaves it readable. */
   --pg-session-panel-bg: #f2f4ff;
-  /*
-   * A free string whose name matches, which *is* masked. The panel tags it and
-   * the editor refuses to round-trip the mask back through the input.
-   */
+  /* A free string with a matching name, which is masked. */
   --pg-font-license-token: lic-playground-abcdef;
-  /* The `color-contrast` fixture's text colour — see `.pg-a11y-faint` below. */
+  /* See `.pg-a11y-faint`. */
   --pg-a11y-faint: #b9b9b9;
   color-scheme: light dark;
 }
@@ -63,11 +42,7 @@
   }
 }
 
-/*
- * The app's own colour mode, driven by the `mode` adapter passed to
- * `themeEditor()`. The extension does not know what a mode is — flipping one is
- * consumer code, exactly like `onOverride` in /ext/flags.
- */
+/* Driven by the `mode` adapter passed to `themeEditor()`. */
 :root[data-pg-mode="dark"] {
   --pg-bg: #0e1013;
   --pg-fg: #e8eaee;
@@ -96,16 +71,12 @@ body {
   background: var(--pg-bg);
   color: var(--pg-fg);
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  /* Read through a token so the theme editor's `--pg-font-scale` is visible. */
+  /* Read through a token so `--pg-font-scale` is visible. */
   font-size: calc(14px * var(--pg-font-scale));
   line-height: 1.55;
 }
 
-/*
- * The layout under test. `height: 100vh` with `overflow: hidden` and one inner
- * scroll container: if the bar took part in normal flow, or pushed the document,
- * this would visibly break.
- */
+/* The layout under test: if the bar pushed the document, this would visibly break. */
 .pg-app {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
@@ -119,8 +90,7 @@ body {
   background: var(--pg-card);
 }
 
-/* Full-bleed strip, centred contents — aligned to the same 1100px measure as
-   `.pg-main`, so the header row and the cards share one left edge. */
+/* The same 1100px measure as `.pg-main`. */
 .pg-header-inner {
   display: flex;
   flex-wrap: wrap;
@@ -169,34 +139,18 @@ body {
   border-color: var(--pg-brand);
 }
 
-/* The scroll container. `DevToolbarInset` renders in this slot when inset is on. */
+/* `DevToolbarInset` renders in this slot when inset is on. */
 .pg-scroll {
   min-height: 0;
   overflow: auto;
 }
 
-/*
- * The centred measure, and the one number on this page that two other things
- * depend on.
- *
- * `max-width` is 1140px with 20px of padding, so the content box is exactly
- * 1100px — the `maxWidth` handed to `overlays({ grid })` in `extensions.tsx`.
- * Before it was centred at 860px the column overlay drew a 1100px band that
- * lined up with nothing on the page, which made the one overlay whose whole job
- * is alignment impossible to judge.
- *
- * Prose does not want 1100px, so the measure below caps running text at 72
- * characters while grids, media and control rows keep the full width.
- */
+/* 1140px less 20px of padding a side is 1100px, the `maxWidth` handed to `overlays({ grid
+   })`. */
 .pg-main {
   display: grid;
-  /*
-   * `minmax(0, 1fr)`, not `1fr`. An `auto` grid track floors at the widest
-   * item's `min-content`, and a card holding a 1600px-wide `<img>` or a wrapped
-   * `<code>` run reports one wider than a phone: the cards grew past the column
-   * and the page scrolled sideways. The explicit `0` floor lets them shrink,
-   * which is what `max-width: 100%` on the images inside them expects.
-   */
+  /* `minmax(0, 1fr)`, because an `auto` track floors at the widest item's `min-content` and
+     the page would scroll sideways on a phone. */
   grid-template-columns: minmax(0, 1fr);
   gap: var(--pg-space);
   max-width: 1140px;
@@ -235,12 +189,8 @@ body {
   margin: 0 0 6px;
 }
 
-/*
- * Preflight strips `list-style` and padding from every list, so the numbered
- * "What to look at" checklist rendered as unnumbered paragraphs — a twelve-item
- * ordered list whose whole value is that the items are numbered. The toolbar's
- * own lists are handled by the `revert-layer` block below; these are the page's.
- */
+/* Preflight strips list markers. The toolbar's own lists are handled by the `revert-layer`
+   block below. */
 .pg-card ol,
 .pg-card ul {
   padding-left: 22px;
@@ -264,66 +214,16 @@ body {
   background: color-mix(in srgb, var(--pg-muted) 14%, transparent);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
-  /*
-   * `anywhere`, not `break-word`. Identifiers like
-   * `window.__DEV_TOOLBAR__.instances["playground"]` and
-   * `dtb:v1:playground:*` offer no break opportunity, so on a phone one list
-   * item was 28px wider than the viewport and the whole page scrolled
-   * sideways. Only `anywhere` also lowers the element's `min-content`, which is
-   * the measurement the grid track above is sized from — `break-word` would
-   * have wrapped the text and left the overflow.
-   */
+  /* `anywhere`, not `break-word`: only it lowers `min-content`, which the grid track above
+     is sized from. */
   overflow-wrap: anywhere;
 }
 
-/* --------------------------------------------------------------------------
- * Tailwind Preflight remedy.
- *
- * index.html loads the Tailwind Play CDN, and Preflight is unlayered:
- * `button, input, optgroup, select, textarea { padding: 0 }` plus
- * `button { background-color: transparent; background-image: none }`. Being
- * unlayered, both beat core's layered rules — so without this block the bar
- * renders with no trigger padding, no hover and no selected state, and core's
- * own look is silently reset in the one app anybody sees it in.
- *
- * `revert-layer` is the whole fix: this selector is unlayered too and more
- * specific than Preflight's, so it wins, and the value it resolves to is
- * whatever `@layer dev-toolbar` would have produced for that element in that
- * state. So hover, `[aria-expanded="true"]` and `:active` all come back
- * without being restated here, and they keep tracking core if it changes.
- *
- * It reverts by toolbar attribute rather than by element, and that boundary is
- * the whole design. Preflight resets far more than the three bar parts this
- * block used to name — panel buttons, search fields, value inputs, selects, the
- * theme editor's import textarea, and the margins and list markers on every
- * heading, paragraph and list — and the two toolbar attributes cover all of
- * them at once, at a specificity Preflight cannot reach.
- *
- * `data-dtb-kind` is in the selector alongside `data-dtb-part` because a
- * control from `@nejcm/dev-toolbar/kit` carries a kind and need not carry a
- * part: the kit's own rules live in `@layer dev-toolbar` and lose to Preflight
- * exactly as core's do, so a `<TextInput>` or `<Select>` without a part name
- * rendered at `padding: 0` with an inherited muted colour while an otherwise
- * identical `<SearchField>` that happened to carry a part looked right. The
- * boundary this block means is "an element the toolbar owns", and both
- * attributes say that; `:is()` takes its specificity from its widest argument,
- * so this stays at the same weight it had.
- *
- * Reverting by *element* instead would outrank a consumer's own utility classes
- * on their own chip, which broke the `tw` extension below: `text-[11px]` lost to
- * `font-size: revert-layer` and the chip came back at the UA's 13.3px. Anything
- * carrying neither attribute is somebody else's element, and this block leaves
- * it alone.
- *
- * Reverting is safe because core states the same reset itself — see the
- * `:where(button)` and `:where(menu, ol, ul)` blocks in src/styles.css — so
- * `revert-layer` lands on a deliberate value wherever core has nothing more
- * specific to say, never on a UA 1em or a grey button face.
- *
- * This is the consumer-side remedy docs/architecture.md points at, and it
- * belongs here rather than in core because the reset came from here. No
- * `!important` anywhere, which is the point of the layer contract.
- * -------------------------------------------------------------------------- */
+/* Preflight is unlayered, so it beats core's layered rules. `revert-layer` hands every
+   toolbar element back to `@layer dev-toolbar`.
+   Selected by toolbar attribute, not by element, so a consumer's own utility classes still
+   win on their own chip. Both attributes, because a kit control need not carry a part. See
+   docs/architecture.md. */
 
 [data-dev-toolbar] :is([data-dtb-part], [data-dtb-kind]) {
   margin: revert-layer;
@@ -336,19 +236,8 @@ body {
   list-style: revert-layer;
 }
 
-/*
- * Preflight's border reset is the same problem one selector wider:
- * `*, ::before, ::after { border-width: 0; border-style: solid; border-color:
- * #e5e7eb }`. It erases every border core declares — the bar's own edge rule,
- * the overflow popup, panel rules, the promoted flag's pill — and repaints the
- * colour Tailwind grey where anything survives. The bar was rendering with no
- * edge at all, which is also why the popup's shadow had to do all the work of
- * separating it from the page.
- *
- * Every border in the toolbar is declared by a layered rule (82 of them across
- * core and the extensions, covering all 12 form controls), so reverting lands
- * on a real value everywhere rather than falling through to a UA border.
- */
+/* Preflight's border reset (`*, ::before, ::after`) erases every border core declares. Every
+   toolbar border is layered, so reverting never lands on a UA one. */
 
 [data-dev-toolbar],
 [data-dev-toolbar] *,
@@ -359,25 +248,14 @@ body {
   border-color: revert-layer;
 }
 
-/*
- * One exception, and it is the reason a blanket revert needs watching: the
- * Tailwind badge is a `<button>` this app styles entirely with utility
- * classes, so no layered rule declares its border and `revert-layer` walks
- * all the way past the author origin to the UA's own `2px outset`. It wants
- * Preflight's reset, so it opts back out.
- */
+/* The exception: this app styles its Tailwind badge with utilities, so a revert would land
+   on the UA's `2px outset`. */
 [data-dev-toolbar] [data-testid="tw-chip"] {
   border-width: 0;
 }
 
-/* --------------------------------------------------------------------------
- * Restyle demo.
- *
- * Core's stylesheet lives inside `@layer dev-toolbar`. Everything below is
- * unlayered, and unlayered author styles beat *any* layered rule regardless of
- * specificity — which is why none of this needs `!important`, and why the
- * `.pg-bar` rule (one class) still overrides core's two-attribute selector.
- * -------------------------------------------------------------------------- */
+/* Unlayered author styles beat any layered rule, so one class overrides core's two-attribute
+   selector. */
 
 [data-pg-restyle] [data-dev-toolbar] {
   --dtb-bg: #120b1f;
@@ -402,28 +280,14 @@ body {
   color: var(--pg-flag-note);
 }
 
-/* -- Overlay demo -------------------------------------------------------- */
-
-/*
- * A 12-column, 1100px, 24px-gutter grid — the same numbers passed to
- * `overlays({ grid })`, so the column overlay has something true to line up
- * with rather than something approximate.
- */
+/* The numbers passed to `overlays({ grid })`. */
 .pg-overlay-demo .pg-grid {
   display: grid;
   grid-template-columns: repeat(12, 1fr);
   gap: 24px;
-  /*
-   * Cancels the card's own horizontal padding, so the tiles span `.pg-main`'s
-   * 1100px content box — the same width the column overlay draws. A capped
-   * `max-width: 1100px` inside a padded card never reached 1100, and the
-   * overlay had nothing true to line up with.
-   *
-   * The two are the same width but not the same left edge: the overlay centres
-   * 1100px in the viewport, this centres it in `.pg-scroll`, so a vertical
-   * scrollbar offsets them by half its width. Widths matching is what makes the
-   * gutters readable; the offset is the app's, and visible on purpose.
-   */
+  /* Cancels the card's padding so the tiles span `.pg-main`'s 1100px. The overlay centres in
+     the viewport and this centres in `.pg-scroll`, so a scrollbar offsets them by half its
+     width. */
   margin: 16px calc(-1 * (var(--pg-space) + 2px)) 0;
 }
 
@@ -469,15 +333,7 @@ body {
   }
 }
 
-/* -- Theme editor demo ---------------------------------------------------- */
-
-/*
- * A second *surface* for `/ext/theme-editor`: selecting it in the panel scopes
- * every edit to this card's subtree instead of to `:root`, which is §3H's
- * "surface/subtree selection". The card reads the same tokens as the rest of the
- * page, so switching surfaces and editing the same token twice makes the
- * difference obvious.
- */
+/* A second surface for the theme editor: selecting it scopes every edit to this card. */
 .pg-theme-demo {
   background: var(--pg-session-panel-bg);
 }
@@ -519,38 +375,20 @@ body {
   cursor: pointer;
 }
 
-/* The a11y card's three deliberate violations. `pg-a11y-faint` must stay a
-   real contrast failure — it is the fixture for axe's color-contrast rule. */
+/* `.pg-a11y-faint` must stay a real contrast failure: it is the fixture for axe's rule. */
 .pg-a11y-demo .pg-a11y-image {
   width: 32px;
   height: 32px;
 }
 
-/*
- * A hard-coded `#b9b9b9` failed WCAG AA against the light card and comfortably
- * *passed* against the dark one, so in dark mode the card's third deliberate
- * violation quietly was not one and `color-contrast` was missing from the
- * scan. One value per mode: 1.96:1 in light, 2.47:1 in dark, against their own
- * card.
- *
- * Deliberately two flat hex values and not `color-mix(in srgb, ...)`, which is
- * the obvious way to write this: that computes to `color(srgb 0.39 0.4 0.42)`,
- * axe-core's contrast rule does not read the non-legacy `color()` syntax, and
- * the element came back a *pass* at a real 3.1:1 — a fixture that reports the
- * opposite of the truth, which is worse than one that only works by day.
- */
+/* One value per mode, so it fails in both. Not `color-mix()`: axe-core can't read the
+   computed `color()` syntax and reports a pass. */
 .pg-a11y-demo .pg-a11y-faint {
   color: var(--pg-a11y-faint);
 }
 
-/* -- Media ----------------------------------------------------------------
- *
- * Everything below states its own margins, list style, font size and borders
- * rather than leaning on a UA default, because Tailwind's Preflight — loaded
- * unlayered from the CDN in `index.html` — has already removed all four. A
- * heading here without an explicit `font-size` renders at body size; a table
- * without an explicit border renders with none.
- * ------------------------------------------------------------------------- */
+/* Everything below states its own margins, list style, font size and borders, because
+   Preflight has removed them. */
 
 .pg-hero {
   margin: 0;
@@ -575,8 +413,7 @@ body {
 .pg-media-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  /* The images have four different aspect ratios on purpose, so a figure must
-     hug its own height rather than stretch to its row's. */
+  /* The images have different aspect ratios on purpose, so a figure must hug its own height. */
   align-items: start;
   gap: 16px;
   margin-top: 16px;
@@ -601,8 +438,6 @@ body {
   color: var(--pg-muted);
   font-size: 11px;
 }
-
-/* -- Third-party embed ---------------------------------------------------- */
 
 .pg-embed-frame {
   position: relative;
@@ -636,12 +471,7 @@ body {
   object-fit: cover;
 }
 
-/*
- * Opaque on purpose. A play label set over the poster with a translucent scrim
- * gives axe's `color-contrast` rule an image to guess against, and it answers
- * "incomplete" — which is not a violation, but it is noise in the one card of
- * this page whose scan result is asserted by name.
- */
+/* Opaque on purpose: over a translucent scrim axe answers "incomplete". */
 .pg-embed-play {
   position: absolute;
   inset-block-start: 50%;
@@ -661,8 +491,6 @@ body {
   color: var(--pg-brand-contrast);
 }
 
-/* -- Animation stage ------------------------------------------------------ */
-
 .pg-canvas-stage {
   margin-top: 16px;
   overflow: hidden;
@@ -676,8 +504,6 @@ body {
   width: 100%;
   height: 220px;
 }
-
-/* -- Long-form article ---------------------------------------------------- */
 
 .pg-article h3 {
   margin: 24px 0 8px;
@@ -739,8 +565,7 @@ body {
   margin-bottom: 0;
 }
 
-/* Focusable because it scrolls: axe's `scrollable-region-focusable` is right,
-   and a table nobody can reach with a keyboard is a real defect, not a fixture. */
+/* Focusable because it scrolls: axe's `scrollable-region-focusable`. */
 .pg-table-scroll {
   overflow-x: auto;
   margin: 0 0 16px;
@@ -798,22 +623,15 @@ body {
   tab-size: 2;
 }
 
-/* The card rule adds a chip background to every inline `code`; inside a block
-   it would paint a box behind each line instead. */
+/* The card rule would paint a box behind each line. */
 .pg-pre code {
   padding: 0;
   background: none;
   font: inherit;
 }
 
-/* --------------------------------------------------------------------------
- * TanStack's devtools shell (src/tanstackDemo.tsx) docks to the same bottom
- * edge as the bar and paints at z-index 99999. Core's default `--dtb-z-index`
- * (2147483000) would put the bar and any open toolbar panel over the shell,
- * so the playground lowers the token — a documented styling surface — to sit
- * one layer beneath the shell. The shell's own close button and hotkey remain;
- * the chip is covered only while the shell is open.
- * -------------------------------------------------------------------------- */
+/* TanStack's devtools shell docks to the same edge at z-index 99999, so the toolbar sits one
+   layer beneath it. */
 
 [data-dev-toolbar][data-dtb-instance="playground"] {
   --dtb-z-index: 99990;

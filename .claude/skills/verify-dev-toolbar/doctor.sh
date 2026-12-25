@@ -1,10 +1,5 @@
 #!/usr/bin/env sh
-# Read-only: is this checkout worth driving?
-#
-# Answers four questions and nothing else — it starts nothing, installs
-# nothing, and writes nothing. Exit 0 means "drive it"; exit 1 means fix what
-# is printed first. The browser half of the doctor is the agent-bridge read
-# `window.__DEV_TOOLBAR__.instances["playground"].read()` (see SKILL.md).
+# Read-only: is this checkout worth driving? Exit 0 means yes; exit 1 means fix what is printed.
 set -u
 
 root=$(git rev-parse --show-toplevel 2>/dev/null) || {
@@ -15,9 +10,7 @@ cd "$root" || exit 1
 fail=0
 say() { printf '%-5s %s\n' "$1" "$2"; }
 
-# 1. Right repo. A verify run against some other project's :5273 proves nothing.
-# bun, not node: every documented command in this repo is bun (`packageManager`
-# pins bun@1.4.4), so bun is the runtime the reader already has.
+# A run against another project's :5273 proves nothing.
 name=$(bun -e 'process.stdout.write(require("./package.json").name)' 2>/dev/null || echo "")
 if [ "$name" = "@nejcm/dev-toolbar" ]; then
   say OK "repo is @nejcm/dev-toolbar at $root"
@@ -26,11 +19,9 @@ else
   fail=1
 fi
 
-# 2. The playground consumes `file:../..`, so a missing dist/ or a missing
-#    install gives a blank page rather than an error worth reading.
+# The playground links `../..`, so a missing dist/ or install gives a blank page, not an error.
 if [ -f dist/index.js ] && [ -f dist/styles.css ]; then
-  # UTC ISO on purpose: the page read's `loadedAt` is the same shape, so a tab
-  # whose `loadedAt` sorts before this stamp is serving an older build.
+  # UTC ISO, to sort against the page read's `loadedAt`: an earlier `loadedAt` is an older build.
   say OK "dist/ built $(date -u -r dist/index.js '+%Y-%m-%dT%H:%M:%SZ') — a tab whose \`loadedAt\` is earlier predates it"
   newer=$(find src -newer dist/index.js -name '*.ts*' -print -quit 2>/dev/null)
   [ -n "$newer" ] && say WARN "src/ is newer than dist/ ($newer) — \`bun run build\` or restart the preview"
@@ -45,11 +36,8 @@ else
   fail=1
 fi
 
-# 3. Who owns :5273. An unrelated listener is the one failure mode that makes
-#    every later assertion a lie, so name the process rather than guessing.
-#    A listener under this checkout is not automatically yours either: it may
-#    be a leftover from an earlier session, and SKILL.md forbids driving an
-#    instance this run did not start.
+# An unrelated listener on :5273 makes every later assertion a lie, so name the process. One under
+# this checkout may still be a leftover from an earlier session.
 pid=$(lsof -nP -iTCP:5273 -sTCP:LISTEN -t 2>/dev/null | head -1)
 if [ -z "$pid" ]; then
   say OK ":5273 is free — start the preview: the \"playground\" entry in .claude/launch.json"

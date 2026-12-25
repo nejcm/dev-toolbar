@@ -1,8 +1,4 @@
-/**
- * The playground-only regression gate. It covers malformed check-ins, the
- * command round trip, and every refusal path that must answer rather than hang.
- * Run with `bun run test` in this directory.
- */
+/** Run with `bun run test` in this directory. */
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { test } from "node:test";
@@ -11,16 +7,11 @@ import { devToolbarAgent } from "../devToolbarAgent.ts";
 
 type Handler = (req: unknown, res: unknown, next: () => void) => void;
 
-/** Captures the middleware the plugin installs, with a fake dev server. */
 function middleware(options: Parameters<typeof devToolbarAgent>[0] = {}): Handler {
   return install(options).handler;
 }
 
-/**
- * `middleware()`, plus the `close` listener the plugin registers on
- * `httpServer` — the only way to exercise the shutdown path, which is not
- * reachable through a request.
- */
+/** Also returns the `close` listener, the only way to reach the shutdown path. */
 function install(options: Parameters<typeof devToolbarAgent>[0] = {}): {
   handler: Handler;
   close: () => void;
@@ -60,7 +51,6 @@ interface Answer {
   body: Record<string, unknown>;
 }
 
-/** Drives one request through the middleware and resolves what it answered. */
 function request(
   handler: Handler,
   options: { method: string; url: string; body?: string; headers?: Record<string, string> },
@@ -97,7 +87,7 @@ function request(
 const checkIn = (body: string) =>
   request(middleware(), { method: "POST", url: "/__dev-toolbar/state", body });
 
-/** Malformed bodies that previously killed the dev server instead of getting a response. */
+/** These once killed the dev server. */
 const MALFORMED: [body: string, status: number][] = [
   ["null", 400],
   ['{"results":{}}', 400],
@@ -147,9 +137,7 @@ test("with no page connected, every route answers rather than hanging", async ()
 });
 
 test("a malformed command id is answered as JSON, not thrown at connect", async () => {
-  // `decodeURIComponent` throws `URIError` synchronously, so `guard()` — which
-  // only catches rejections — never sees it. Before the try/catch, Vite's
-  // error middleware answered this with an HTML 500 page.
+  // `decodeURIComponent` throws synchronously, so `guard()` never sees it.
   const answer = await request(middleware(), {
     method: "POST",
     url: "/__dev-toolbar/commands/%E0%A4%A",
@@ -240,7 +228,6 @@ test("the plugin refuses to install on a non-loopback bind", () => {
   assert.match(errors[0] ?? "", /not installed/);
 });
 
-/** A check-in body, with the fields the round trip below actually depends on. */
 const page = (extra: Record<string, unknown> = {}) =>
   JSON.stringify({
     protocolVersion: 2,
@@ -252,13 +239,11 @@ const page = (extra: Record<string, unknown> = {}) =>
     ...extra,
   });
 
-/** The end-to-end route: queue on POST, pick up on the next check-in, return the result. */
 test("a command round-trips: POST, picked up on the next check-in, answered", async () => {
   const handler = middleware();
   await request(handler, { method: "POST", url: "/__dev-toolbar/state", body: page() });
 
-  // Deliberately not awaited: this request stays open until a check-in
-  // carries its result back, which is the whole shape being tested.
+  // Not awaited: it stays open until a check-in carries its result back.
   const posted = request(handler, {
     method: "POST",
     url: "/__dev-toolbar/commands/flags.set",
@@ -273,7 +258,6 @@ test("a command round-trips: POST, picked up on the next check-in, answered", as
   const pending = polled.body["pending"] as { token: string; id: string; input?: unknown }[];
   assert.equal(pending.length, 1, "the queued command was not handed to the page");
   assert.equal(pending[0]?.id, "flags.set");
-  // Contract v2 carries command input through the queue unchanged.
   assert.deepEqual(pending[0]?.input, { key: "beta", value: true });
   const token = pending[0]?.token as string;
 
@@ -288,14 +272,13 @@ test("a command round-trips: POST, picked up on the next check-in, answered", as
   assert.equal(result.status, 200);
   assert.equal(result.body["ok"], true);
   assert.equal(result.body["result"], "was false");
-  // The middleware identifies both the command and the reporter that ran it.
   assert.equal(result.body["command"], "flags.set");
   assert.equal(result.body["ranIn"], "tab-a");
   assert.equal(typeof result.body["waitedMs"], "number");
 });
 
-// `timeoutMs` is short because this test deliberately never answers the token:
-// the default 10s timer would keep the process alive for the whole suite.
+// Short, because this test never answers the token and the default timer would hold the process
+// open.
 test("a second check-in is not handed a command that was already picked up", async () => {
   const handler = middleware({ timeoutMs: 20 });
   await request(handler, { method: "POST", url: "/__dev-toolbar/state", body: page() });
@@ -323,7 +306,6 @@ test("a page reporting allowRun: false gets 403, and nothing is queued", async (
   assert.equal(posted.status, 403);
   assert.equal(posted.body["reason"], "run-not-allowed");
 
-  // A refusal must not leave a command queued for the next poll.
   const polled = await request(handler, { method: "POST", url: "/__dev-toolbar/state", body: page() });
   assert.deepEqual(polled.body["pending"], []);
 });
@@ -339,7 +321,6 @@ test("a command nobody answers times out at 504 rather than hanging", async () =
   });
   assert.equal(posted.status, 504);
   assert.equal(posted.body["reason"], "timeout");
-  // Distinguish "no page picked it up" from "the page did not answer".
   assert.equal(posted.body["pickedUp"], false);
   assert.equal(posted.body["command"], "slow.command");
   assert.match(String(posted.body["message"]), /No page picked up/);
@@ -353,7 +334,6 @@ test("the timeout body says when the page did pick the command up", async () => 
     url: "/__dev-toolbar/commands/slow.command",
     body: "",
   });
-  // Picked up, then never answered — the other half of the same 504.
   await request(handler, { method: "POST", url: "/__dev-toolbar/state", body: page() });
   const answer = await posted;
   assert.equal(answer.status, 504);
@@ -388,7 +368,7 @@ const deliver = (handler: Handler, token: string, reporterId = "tab-a") =>
     body: page({ reporterId, results: [{ token, outcome: { ok: true } }] }),
   });
 
-/** Only `setTimeout` is mocked: the request helper's `setImmediate` must keep running. */
+/** Only `setTimeout`: the request helper's `setImmediate` must keep running. */
 const deadlineTest = (name: string, body: (t: TestContext) => Promise<void>) =>
   test(name, async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -451,7 +431,7 @@ deadlineTest("a result from a reporter the command was not handed to is ignored"
   await request(handler, { method: "POST", url: "/__dev-toolbar/state", body: page() });
   const { answers, tokens } = await queueAndPickUp(handler, ["flags.set"], "tab-a");
   const token = tokens[0] as string;
-  // A random token, not a guessable sequence number and a clock reading.
+  // Not a guessable sequence number.
   assert.match(token, /^c\d+-[0-9a-f-]{36}$/);
 
   await request(handler, {
@@ -529,7 +509,6 @@ test("a check-in body over the cap is refused, not buffered", async () => {
   assert.equal(destroyed, true, "the request stream was not destroyed");
 });
 
-/** Pins the protocol-mismatch refusal instead of allowing a skewed body through. */
 test("a check-in declaring an unknown protocol version is refused", async () => {
   for (const version of [1, 3, 99]) {
     const answer = await checkIn(page({ protocolVersion: version }));

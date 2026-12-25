@@ -4,13 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>@nejcm/dev-toolbar playground</title>
-    <!--
-      Tailwind Play CDN. This is the Shadow DOM regression test from the plan's
-      verification item 4: Tailwind writes utility rules into document.head, so
-      a Tailwind-classed extension only renders correctly because the bar lives
-      in the light DOM. Move the bar into a shadow root and the `tw-*` item
-      below loses every style.
-    -->
+    <!-- Light-DOM regression test: Tailwind writes its rules into document.head, so the `tw-*` item loses every style if the bar moves into a shadow root. -->
     <script src="https://cdn.tailwindcss.com"></script>
   </head>
   <body>
