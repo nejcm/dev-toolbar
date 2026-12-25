@@ -10,9 +10,9 @@ on:
   # deployment branch policy no longer needs the `v*` tag entry the old release trigger required.
   workflow_call:
     inputs:
-      ref:
+      release-tag:
         description: >-
-          Commit-ish to build and deploy. release.yml passes the release tag when it cut one; checkout
+          Release tag to build and deploy. release.yml passes it when it cut one; checkout
           otherwise defaults to the caller's `github.sha`, one commit behind the bump. Empty deploys the
           triggering ref.
         type: string
@@ -46,7 +46,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.release-tag && format('refs/tags/{0}', inputs.release-tag) || '' }}
           persist-credentials: false
 
       - name: Set up job

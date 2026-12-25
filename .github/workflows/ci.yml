@@ -8,9 +8,9 @@ on:
   pull_request:
   workflow_call:
     inputs:
-      ref:
+      release-tag:
         description: >-
-          Commit-ish to check out. Release callers MUST pass the release tag:
+          Release tag to check out. Release callers MUST pass it:
           checkout otherwise defaults to the caller's `github.sha`, the push
           that started the run rather than the release commit created mid-run.
           Empty verifies the triggering ref.
@@ -66,7 +66,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.release-tag && format('refs/tags/{0}', inputs.release-tag) || '' }}
           persist-credentials: false
 
       - name: Set up job
@@ -187,7 +187,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.release-tag && format('refs/tags/{0}', inputs.release-tag) || '' }}
           persist-credentials: false
 
       - name: Set up job
@@ -257,7 +257,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.release-tag && format('refs/tags/{0}', inputs.release-tag) || '' }}
           persist-credentials: false
 
       - name: Set up job
@@ -304,7 +304,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.release-tag && format('refs/tags/{0}', inputs.release-tag) || '' }}
           persist-credentials: false
 
       - name: Set up job
