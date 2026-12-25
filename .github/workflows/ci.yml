@@ -75,6 +75,22 @@ jobs:
       - name: Verify (format, typecheck, lint, unused code, build, package shape)
         run: bun run verify:static
 
+      # release.yml publishes this exact file, so npm gets what was tested here.
+      # Packed before the fixtures run, so their dependencies cannot touch it.
+      - name: Pack the package
+        run: |
+          mkdir -p "$RUNNER_TEMP/package"
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/package"
+
+      - name: Upload the package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-package
+          path: ${{ runner.temp }}/package/*.tgz
+          retention-days: 14
+          if-no-files-found: error
+          overwrite: true
+
       # `require()` through the CommonJS build, typechecked under node16.
       # Must stay out of release.yml's credentialed job: code Jest loads can
       # mint the OIDC token, so `--ignore-scripts` there would not be enough.

@@ -168,23 +168,18 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      # Mints the OIDC token that is npm's publish credential; auth itself is npmjs.com's trusted publisher config. The public repository makes provenance available, but enabling it is a separate release change.
+      # Mints the OIDC token that is npm's publish credential; auth itself is npmjs.com's trusted publisher config.
       id-token: write
     timeout-minutes: 20
     steps:
+      # Only for .nvmrc: this job holds npm's publish credential, so it installs no dependencies and runs no repository code.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The release tag, not github.sha (predates the release commit) — else this packs and publishes the previous version. Observed: v0.4.0 tagged, tarball built as 0.3.0.
           ref: ${{ needs.release-please.outputs.tag_name }}
-          # This job holds `id-token: write`. Nothing here talks to git after the fetch, so the checkout token has no reason to stay in `.git/config` next to the credential that can publish.
+          sparse-checkout: .nvmrc
+          sparse-checkout-cone-mode: false
           persist-credentials: false
-
-      - name: Set up bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: package.json
-          no-cache: true
 
       # Trusted publishing needs npm >= 11.5.1 / Node >= 22.14.0, above the runner's preinstalled npm; nothing here runs on Node directly.
       - name: Set up Node
@@ -206,17 +201,23 @@ jobs:
           fi
           npm --version
 
-      # Exact key, no `restore-keys`: a `Linux-bun-` prefix would also restore any other lane's cache (setup-job's `Linux-bun-<job>-…`, including the browser lane's non-frozen playground install) into the job that can mint npm's publish credential. A miss only costs a fresh download.
-      - name: Cache bun install cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Download the package the gate tested
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          name: npm-package
+          path: package
 
-      # `--ignore-scripts`, unlike everywhere else: this is the one job that can mint npm's publish credential, and a dependency `postinstall` runs before any code in this repository does. Verified that the tree still builds from a clean `--ignore-scripts` install. (The same threat is why ci.yml's `package` lane, not this job, runs the jest-consumer test.) Not closed: `prepublishOnly` below still runs tsup and tsc from `node_modules` here — that needs packing in `gate` and publishing the artifact instead.
-      - name: Install dependencies
-        run: bun install --frozen-lockfile --ignore-scripts
+      # Catches a gate that checked out the wrong commit. Observed: v0.4.0 tagged, tarball built as 0.3.0.
+      - name: Assert the package is the tagged version
+        env:
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: |
+          version="$(tar -xOf package/*.tgz package/package.json | jq -r .version)"
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::The package is $version, but the tag is $TAG."
+            exit 1
+          fi
 
-      # Lifecycle scripts stay on so prepublishOnly (typecheck && build) rebuilds dist/ at pack time, not from leftovers. No --provenance: enabling it is a separate PR with a real release behind it. npm not `bun publish` — bun supports no OIDC (oven-sh/bun#18611).
+      # npm not `bun publish`: bun supports no OIDC (oven-sh/bun#18611). npm adds provenance itself under trusted publishing.
       - name: Publish to npm
-        run: npm publish --access public
+        run: npm publish ./package/*.tgz --access public --ignore-scripts
