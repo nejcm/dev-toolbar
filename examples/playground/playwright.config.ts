@@ -30,6 +30,9 @@ export default defineConfig({
   globalSetup: "./e2e/global-setup.ts",
   outputDir: "./e2e-results/output",
   fullyParallel: true,
+  // Playwright's default is half the cores, which leaves a 4-core runner idle.
+  // All four measured only 4% faster than three, and Vite needs some room.
+  workers: isCI ? 3 : undefined,
   forbidOnly: isCI,
   retries: isCI ? 1 : 0,
   reporter: isCI
@@ -44,7 +47,9 @@ export default defineConfig({
     // what the overflow spec relies on.
     viewport: { width: 1280, height: 800 },
     colorScheme: "light",
-    trace: "retain-on-failure",
+    // DOM snapshots are recorded for every test, passing or not, and cost over a
+    // quarter of the run. `--trace on` brings them back for one local rerun.
+    trace: { mode: "retain-on-failure", snapshots: false },
     screenshot: "only-on-failure",
   },
   projects: [

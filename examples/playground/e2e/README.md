@@ -61,7 +61,9 @@ a slow mirror and cancelled the run (see `.github/actions/setup-browser`).
   that starts at `goto` with that in mind.
 - **Failures keep evidence.** Traces and screenshots are retained on failure
   under `e2e-results/` (git-ignored). Open a trace with
-  `bunx playwright show-trace <path>`.
+  `bunx playwright show-trace <path>`. They hold screenshots, network and
+  sources but no DOM snapshots, which slowed every passing test; rerun the
+  failing one with `--trace on` to get those.
 - **A red test can be the finding.** `test.fail(true, reason)` keeps a known
   library bug visible without blocking the suite; Playwright reports the test
   as *unexpectedly passed* once the bug is fixed, which is the cue to remove
