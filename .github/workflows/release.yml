@@ -55,7 +55,7 @@ jobs:
       # SHA-pinned like ci.yml. Opens a short-lived PR just to carry the squash subject for the next step.
       - name: Run release-please
         id: release
-        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         with:
           # Must be the PAT: GitHub refuses releases whose tag spans .github/workflows/ under GITHUB_TOKEN (stalled v0.3.0).
           token: ${{ secrets.GH_TOKEN }}
@@ -119,7 +119,7 @@ jobs:
       - name: Run release-please (tag the merged release)
         id: tag
         if: steps.merge.outputs.merged == 'true'
-        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         with:
           # Must be the PAT: GitHub refuses releases whose tag spans .github/workflows/ under GITHUB_TOKEN (stalled v0.3.0).
           token: ${{ secrets.GH_TOKEN }}
@@ -128,10 +128,7 @@ jobs:
 
   # 2. The only CI the release commit gets — ci.yml skips it as a PR, and a merge made under GITHUB_TOKEN triggers no workflow, so this is what verifies the version bump before it reaches npm.
   #
-  # It runs the *whole* of CI, and that is deliberate even though a release commit touches only package.json, CHANGELOG.md and .release-please-manifest.json — `src/` is byte-identical to a commit CI already passed, so `unit` and `browser` re-prove nothing about the diff. Two things keep them here anyway:
-  #  - `main` does not require the `ci-ok` check, so it accepts a direct push or a red PR. This cannot be the one gate that trusts `main` was already verified.
-  #  - Since ci.yml split into parallel lanes the gate finishes in about the time its slowest lane takes, not the sum — the cost that would have justified trimming it is mostly gone.
-  # If that first point ever stops being true (`ci-ok` becomes a required check), skipping `unit` and `browser` here is the obvious saving.
+  # It runs the *whole* of CI, and that is deliberate even though a release commit touches only package.json, CHANGELOG.md and .release-please-manifest.json — `src/` is byte-identical to a commit CI already passed, so `unit` and `browser` re-prove little about the diff. They stay because the lanes run in parallel, so dropping them saves little, and `ci-ok` passes on the release PR without testing anything.
   gate:
     name: gate (CI on the release commit)
     needs: [release-please]
@@ -183,7 +180,7 @@ jobs:
 
       # Trusted publishing needs npm >= 11.5.1 / Node >= 22.14.0, above the runner's preinstalled npm; nothing here runs on Node directly.
       - name: Set up Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           registry-url: https://registry.npmjs.org

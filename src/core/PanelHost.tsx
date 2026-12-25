@@ -197,6 +197,8 @@ export function PanelHost({
               aria-valuenow={height}
               aria-valuemin={MIN_PANEL_HEIGHT}
               aria-valuemax={MAX_PANEL_HEIGHT}
+              // A focusable separator is the ARIA window-splitter pattern.
+              // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
               tabIndex={0}
               onPointerDown={startResize}
               onKeyDown={onResizerKeyDown}
