@@ -176,15 +176,16 @@ export function DiagnosticsPanel({
   }, [runtime]);
 
   const snapshot = state.snapshot;
+  const isEmpty = snapshot === null;
   // From the snapshot: the Markdown footer mentions the mask and would count itself.
   const view = useMemo(
     () =>
-      snapshot === null
+      isEmpty
         ? { text: "", masked: 0 }
         : { text: runtime.render(format), masked: runtime.maskedCount() },
     // `state.revision` is the capture identity; `snapshot` is derived from it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [runtime, format, state.revision, snapshot === null],
+    [runtime, format, state.revision, isEmpty],
   );
   const { text, masked } = view;
 
