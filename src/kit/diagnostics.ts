@@ -2,7 +2,6 @@ import type { ExtensionDiagnostics, ExtensionRuntimeApi } from "../core/contract
 import { formatError, redact, redactProse } from "../runtime";
 import type { RedactOptions } from "../runtime";
 
-/** One roster entry after masking: `error`/`errorName` masked, `data` redacted and JSON-safe. */
 export type MaskedDiagnostics =
   | { id: string; label: string; status: "ok"; data: unknown }
   | { id: string; label: string; status: "absent" }

@@ -1,4 +1,3 @@
-/** Phase 1 coverage: extension diagnostics and the bridge's shell facts. */
 import { afterEach, describe, expect, it } from "vitest";
 import { act, cleanup } from "@testing-library/react";
 import { renderWithToolbar } from "@nejcm/dev-toolbar/testing";
@@ -26,7 +25,6 @@ const handle = (instanceId = "test"): AgentHandle => {
   return found as AgentHandle;
 };
 
-/** One extension's published `data`, asserted `ok` so a failure names the id. */
 function published<T = Record<string, unknown>>(id: string, instanceId = "test"): T {
   const entry = handle(instanceId)
     .read()
@@ -111,13 +109,12 @@ describe("a flag override, without opening the flags panel", () => {
       tags: [],
     });
 
-    // Set the override through the public command registry, not the panel.
     const ran = await bridge.runCommand?.("flags.toggle.new-header");
     expect(ran).toEqual({ ok: true });
 
     const after = flagRow("new-header");
     expect(after.effective).toBe(false);
-    // The base remains the app's value, so this is an override rather than a new reading.
+    // The base stays the app's value, so this is an override rather than a new reading.
     expect(after.base).toBe(true);
     expect(after.source).toBe("local-override");
     expect(after.overridden).toBe(true);
@@ -149,7 +146,6 @@ describe("a flag override, without opening the flags panel", () => {
 });
 
 describe("the roster the bridge reads", () => {
-  /** Built once so the assertion derives expectations from the mounted list instead of restating it. */
   const ALL = (): DevToolbarExtension[] => [
     agentBridge({ instanceId: "test", allowRun: true }),
     flags({ flags: CATALOGUE }),
@@ -159,9 +155,7 @@ describe("the roster the bridge reads", () => {
         environment: "staging",
         userId: "u_1",
         apiEndpoint: "https://api.test",
-        // Credential-shaped on purpose: the masking assertion below is the
-        // point of "already masked", and a fixture of benign values cannot
-        // make it.
+        // Credential-shaped on purpose, for the masking assertion below.
         extra: { apiKey: "sk-live-abcdef123456" },
       },
     }),
@@ -179,13 +173,13 @@ describe("the roster the bridge reads", () => {
     mountAll(extensions);
     const entries = handle().read().diagnostics;
 
-    // Derive this from what was mounted so a new extension cannot escape the check.
+    // Derived from what was mounted, so a new extension can't escape the check.
     expect(entries.map((entry) => entry.id).sort()).toEqual(
       extensions.map((extension) => extension.id).sort(),
     );
 
     for (const entry of entries) {
-      // The bridge reads the roster rather than contributing to its own snapshot.
+      // The bridge doesn't contribute to its own snapshot.
       const expected = entry.id === "agent" ? "absent" : "ok";
       expect(entry.status, `${entry.id} is ${entry.status}: ${entry.error ?? "(no error)"}`).toBe(
         expected,
@@ -209,7 +203,7 @@ describe("the roster the bridge reads", () => {
       expect(typeof row.id).toBe("string");
       expect(row.value === null || typeof row.value === "number").toBe(true);
       expect(typeof row.unit).toBe("string");
-      // Publish the severity word, not a color or an undisclosed threshold.
+      // The severity word, not a colour or an undisclosed threshold.
       expect(["unknown", "ok", "warn", "bad"], `${row.id} severity`).toContain(row.severity);
       expect(typeof row.status).toBe("string");
       expect(row).not.toHaveProperty("display");
@@ -233,8 +227,7 @@ describe("the roster the bridge reads", () => {
     expect(field("route")?.markers).toContain("detected");
     expect(data.severity).toBe("warn");
 
-    // A published bridge value must already be masked before it reaches
-    // `window` or the reporter. `apiKey` exercises the consumer `extra` bag.
+    // Must be masked before it reaches `window` or the reporter.
     const secret = field("extra:apiKey");
     expect(secret, "the credential-shaped extra never reached the bridge").toBeDefined();
     expect(secret?.value).not.toContain("sk-live-abcdef123456");
@@ -243,7 +236,6 @@ describe("the roster the bridge reads", () => {
     expect(secret?.markers).toContain("masked");
     expect(data.maskedCount).toBeGreaterThan(0);
 
-    // Check the whole snapshot, not just the row.
     expect(JSON.stringify(handle().read())).not.toContain("sk-live-abcdef123456");
   });
 
@@ -342,11 +334,7 @@ describe("shell facts, which no extension owns", () => {
     expect(shell.overflow).toEqual({ present: false, open: false, items: [] });
   });
 
-  /**
-   * The empty cases above pass even if `readShell` found nothing at all. This
-   * one pins the actual attribute (`[data-dtb-part="panel"][data-dtb-active="true"]`)
-   * so a rename of it can't silently leave the field reading `null` forever.
-   */
+  /** The empty cases above would pass even if `readShell` found nothing. */
   it("names the open panel, not just the absence of one", () => {
     const { toolbar } = renderWithToolbar(undefined, {
       instanceId: "test",
@@ -386,7 +374,7 @@ describe("shell facts, which no extension owns", () => {
     const overflow = handle().read().shell.overflow;
     expect(overflow.open).toBe(true);
     expect(overflow.items.length).toBeGreaterThan(0);
-    // Compare the ids core collapsed, accounting for the two orderings.
+    // Sorted, because the two orderings differ.
     expect([...overflow.items].sort()).toEqual([...toolbar.overflowedIds()].sort());
     const barIds = handle()
       .read()
@@ -452,7 +440,7 @@ describe("a hidden bar", () => {
       toolbar.context().setVisible(false);
     });
 
-    // Visibility does not pause the extension; the rendered shell disappears.
+    // Hiding removes the shell but doesn't pause the extension.
     const snapshot = handle().read();
     expect(snapshot.visible).toBe(false);
     expect(snapshot.shell.mounted).toBe(false);

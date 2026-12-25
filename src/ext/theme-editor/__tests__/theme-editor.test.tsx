@@ -1,7 +1,3 @@
-/**
- * `/ext/theme-editor` against the real shell, through the same `/testing`
- * surface a stranger writing an extension would use.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent } from "@testing-library/react";
 import { cleanupToolbar, installClipboard, mountToolbar } from "@nejcm/dev-toolbar/testing";
@@ -54,11 +50,8 @@ let written: readonly string[] = [];
 let clipboard: ClipboardStub;
 
 /**
- * Edits land on a dedicated `#app` element rather than `:root`: core writes
- * `--dev-toolbar-height` inline on `document.documentElement`, so a
- * byte-equality reversal assertion against `:root` would measure core's own
- * residue. The bleed test below is the one case that deliberately uses
- * `:root`, since that's the element the toolbar inherits from.
+ * Edits land on `#app`, not `:root`, where core writes `--dev-toolbar-height` inline and would
+ * break a byte-equality check.
  */
 const mount = (options: ThemeEditorOptions = {}, storage?: ToolbarStorage | null) => {
   const extension = themeEditor({
@@ -83,7 +76,7 @@ const row = (panel: HTMLElement | null, name: string) =>
 
 const root = () => document.documentElement;
 
-/** The surface the tests edit. Recreated per test, so residue cannot carry. */
+/** Recreated per test, so residue cannot carry. */
 const app = () => document.getElementById("app") as HTMLElement;
 
 beforeEach(() => {
@@ -106,8 +99,6 @@ afterEach(() => {
     .forEach((node) => node.remove());
   vi.restoreAllMocks();
 });
-
-/* -------------------------------------------------------------------------- */
 
 describe("the compact chip", () => {
   it("counts the tokens and shouts when an edit is live", () => {
@@ -133,7 +124,6 @@ describe("the compact chip", () => {
     const chip = toolbar.item("theme-editor")?.querySelector('[data-dtb-part="thm-chip"]');
     expect(text(chip?.querySelector('[data-dtb-part="thm-count"]'))).toBe("1 edited");
     expect(chip?.getAttribute("data-dtb-edited")).toBe("true");
-    // And the page actually changed, which is the whole point.
     expect(app().style.getPropertyValue("--brand-500")).toBe("#ff0000");
   });
 
@@ -161,8 +151,6 @@ describe("the compact chip", () => {
     expect(text(toolbar.panel("theme-editor"))).toContain("No tokens were supplied");
   });
 });
-
-/* -------------------------------------------------------------------------- */
 
 describe("the panel", () => {
   it("shows now, app and default side by side", () => {
@@ -209,8 +197,7 @@ describe("the panel", () => {
   });
 
   it("never seeds the editor with a masked value", () => {
-    // The input is the one place a redacted snapshot would leak back onto
-    // the screen, and out again through the next copy.
+    // The input is the one place a redacted snapshot could leak back onto the screen.
     const { toolbar } = mount({
       tokens: [{ name: "--api-token", type: "string", value: "sk-live-secret" }],
     });
@@ -255,8 +242,6 @@ describe("the panel", () => {
   });
 
   it("shows the exact payload the copy button writes", () => {
-    // The panel's biggest element is the payload itself, asserted by
-    // comparing the clipboard write to the DOM.
     const { toolbar } = mount();
     act(() => {
       toolbar.openPanel("theme-editor");
@@ -386,8 +371,6 @@ describe("the panel", () => {
   });
 });
 
-/* -------------------------------------------------------------------------- */
-
 describe("the shell contract", () => {
   it("keeps the panel and an edit working over a throwing storage adapter", () => {
     const broken: ToolbarStorage = {
@@ -422,12 +405,11 @@ describe("the shell contract", () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     const { toolbar } = mount({
       tokens: () => {
-        // Not the tokens getter — that is caught. A throw from inside React.
+        // Not the tokens getter, which is caught: a throw from inside React.
         throw new Error("catalogue is down");
       },
     });
-    // The runtime contains it, so there is no chip at all: the bar renders a
-    // token list of zero and a banner in the panel.
+    // The runtime contains it, so there is no error chip.
     expect(toolbar.errorChip("theme-editor")).toBeNull();
     act(() => {
       toolbar.openPanel("theme-editor");
@@ -500,8 +482,7 @@ describe("the shell contract", () => {
   });
 
   it("relabels the preview command to say what a run will do", async () => {
-    // A static `commands` array couldn't do this: "Pause the preview" over an
-    // already-paused preview would be a lie.
+    // A static `commands` array would offer "Pause the preview" over a paused preview.
     const { extension, toolbar } = mount();
     const label = () =>
       collectCommands([extension]).find((command) => command.id === "theme-editor.togglePreview")
@@ -512,7 +493,7 @@ describe("the shell contract", () => {
   });
 
   it("throws out of a copy command when nothing reached the clipboard", async () => {
-    // A copy that silently did nothing must not resolve.
+    // A copy that did nothing must not resolve.
     clipboard.restore();
     clipboard = installClipboard(null);
     const { extension } = mount();
@@ -547,25 +528,21 @@ describe("the shell contract", () => {
   });
 
   it("leaves the toolbar's own appearance alone while the app's changes", () => {
-    // The bleed test: `:root` is an ancestor of the portalled toolbar root,
-    // so a `--dtb-*` edit landing there would repaint the bar. Asserted
-    // against computed values, not style attributes — a token can reach the
-    // bar by inheritance from `:root` without any attribute on the bar changing.
+    // `:root` is an ancestor of the toolbar root, so a `--dtb-*` edit there would repaint the bar.
+    // Computed values, because inheritance changes no attribute on the bar.
     const { toolbar } = mount({ surfaces: [{ id: "root", selector: ":root" }] });
     const barShape = () => {
       const bar = toolbar.bar() as HTMLElement;
       const barStyle = getComputedStyle(bar);
       const rootStyle = getComputedStyle(toolbar.root() as HTMLElement);
       return {
-        // The tokens the bar's own look is built from, read where the bar reads
-        // them — so inheritance from `:root` is in scope.
+        // Read where the bar reads them, so inheritance from `:root` is in scope.
         bg: rootStyle.getPropertyValue("--dtb-bg").trim(),
         fg: rootStyle.getPropertyValue("--dtb-fg").trim(),
         accent: rootStyle.getPropertyValue("--dtb-accent").trim(),
         barHeight: rootStyle.getPropertyValue("--dtb-bar-height").trim(),
         fontSize: rootStyle.getPropertyValue("--dtb-font-size").trim(),
-        // And the resolved properties, in case a token arrived by a route the
-        // list above does not enumerate.
+        // In case a token arrived by a route the list above doesn't name.
         computedBackground: barStyle.backgroundColor,
         computedColor: barStyle.color,
         computedFontSize: barStyle.fontSize,
@@ -587,9 +564,7 @@ describe("the shell contract", () => {
       fireEvent.keyDown(input as HTMLInputElement, { key: "Enter" });
     });
 
-    // The application's token changed...
     expect(root().style.getPropertyValue("--brand-500")).toBe("#ff0000");
-    // ...the toolbar's did not, and neither did anything it resolves.
     expect(root().style.getPropertyValue("--dtb-bg")).toBe("");
     expect(root().style.getPropertyValue("--dev-toolbar-height-test")).not.toBe("");
     expect(barShape()).toEqual(before);
@@ -651,15 +626,15 @@ describe("the shell contract", () => {
     const { toolbar } = mount({ hidden: true });
     expect(toolbar.item("theme-editor")).toBeNull();
     expect(toolbar.overflowedIds()).not.toContain("theme-editor");
-    // A hidden extension is never started, so nothing was ever written.
+    // A hidden extension is never started.
     expect(app().hasAttribute("style")).toBe(false);
   });
 });
 
 describe("the panel, after the surface moves", () => {
   it("holds the colour picker's draft until blur — a drag used to commit every step", () => {
-    // Regression: the native colour input committed on every `change`, and a
-    // drag fires one per step — a hundred `setOverride` calls for one choice.
+    // Regression: the native colour input committed on every `change`, and a drag fires one per
+    // step.
     const { toolbar } = mount();
     act(() => {
       toolbar.openPanel("theme-editor");
@@ -704,7 +679,7 @@ describe("the panel, after the surface moves", () => {
   });
 
   it("drops a held colour draft when the surface vanishes — a disabling input fires no blur", async () => {
-    // Chrome does not fire `blur` on a focused element that becomes disabled.
+    // Chrome doesn't fire `blur` on a focused element that becomes disabled.
     const { toolbar } = mount();
     act(() => {
       toolbar.openPanel("theme-editor");
@@ -723,7 +698,7 @@ describe("the panel, after the surface moves", () => {
     await toolbar.runCommand("theme-editor.refresh");
 
     expect(picker().disabled).toBe(true);
-    // Back to the application's own value — the draft was never committed.
+    // The draft was never committed.
     expect(picker().value).toBe("#3355ff");
   });
 
@@ -752,8 +727,7 @@ describe("the panel, after the surface moves", () => {
       "Nothing matches the #app surface any more, so 1 edit is no longer on the page. " +
         "They are kept, and go back on when it returns.",
     );
-    // The `edited` count is the control: it proves the row rendered its tags
-    // at all, so the zero above is a real absence, not a bad selector.
+    // The `edited` count is the control: it proves the row rendered its tags.
     const tags = (tag: string) =>
       toolbar.panel("theme-editor")?.querySelectorAll(`[data-dtb-tag="${tag}"]`).length ?? 0;
     expect(tags("not-applied")).toBe(0);
@@ -761,10 +735,7 @@ describe("the panel, after the surface moves", () => {
   });
 });
 
-/*
- * A1 regression: the chip trigger's aria-label omitted the edited count.
- * Pre-fix markup: aria-label={label} — screen readers heard only "Theme".
- */
+/* Regression: the chip trigger's aria-label left out the edited count. */
 describe("accessibility", () => {
   it("includes the edited count in the chip trigger's aria-label", () => {
     const { toolbar } = mount();
@@ -790,8 +761,6 @@ describe("accessibility", () => {
     expect(trigger()?.getAttribute("aria-label")).toBe("Theme, 1 edited");
   });
 });
-
-/* -------------------------------------------------------------------------- */
 
 describe("the reset link", () => {
   const linkUrl = (panel: HTMLElement | null) =>
@@ -857,7 +826,6 @@ describe("the reset link", () => {
       });
       const url = new URL(linkUrl(available.toolbar.panel("theme-editor")));
       expect(url.searchParams.get("dtb-theme")).toBe("reset");
-      // Only the switch travels: the rest of the query and the hash are dropped.
       expect(url.searchParams.has("token")).toBe(false);
       expect(url.hash).toBe("");
       expect(

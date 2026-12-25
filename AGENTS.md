@@ -13,4 +13,4 @@ Layer rules, subpath wiring, the CSS copy and repo conventions are enforced by t
 - Lint is `--max-warnings=0`. Suppress a warning only at its line, with a comment saying why.
 - Changing the extension contract is a published-API change: say so in the PR, and read `docs/adr/ADR-003-contract-version-policy.md` before touching `CONTRACT_VERSION`.
 - Merges are squash-only (a repository setting): the PR title becomes the commit on `main` that release-please reads, so `!` or `BREAKING CHANGE` belongs in the PR title and body, not in branch commits.
-- `plans/` is tracked; each plan's frontmatter `status` says where it stands. Citations in `src/` and `docs/` to plans not in the tree are provenance markers, not links.
+- `plans/` is tracked; each plan's frontmatter `status` says where it stands. Citations in tests and `docs/` to plans not in the tree are provenance markers, not links.

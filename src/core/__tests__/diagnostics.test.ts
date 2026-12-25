@@ -1,7 +1,6 @@
 /**
- * Core collects and renders nothing, the way it does for commands — what's
- * asserted here is that the roster is complete. A reader can't tell an extension
- * that had nothing to say from one that blew up unless core tells it apart.
+ * Core collects and renders nothing. A reader can't tell "nothing to say" from "blew up" unless
+ * core does.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { collectDiagnostics, resetDiagnosticsWarnings } from "../diagnostics";
@@ -38,8 +37,7 @@ describe("collectDiagnostics", () => {
   });
 
   it("lists an extension that declares no diagnostics() as present-but-absent", () => {
-    // The assertion that matters: `b` is *in* the roster — dropping it would
-    // make an incomplete snapshot look complete.
+    // Dropping `b` would make an incomplete snapshot look complete.
     const entries = collectDiagnostics([ext("b")]);
     expect(entries).toEqual([{ id: "b", label: "B", status: "absent" }]);
   });
@@ -96,10 +94,8 @@ describe("collectDiagnostics", () => {
   });
 
   it("hands over the message and the name unjoined, so a reader can redact", () => {
-    // Why this is a split, not a joined string: redact() matches whole-value shapes,
-    // so a message that is itself a credential-carrying URL is maskable on its own
-    // but not behind an "Error: " prefix. Core can't redact (no `/runtime` import)
-    // but can avoid making redaction impossible.
+    // Split, not joined: redact() matches whole values, so an "Error: " prefix would make a
+    // credential-carrying URL unmaskable.
     const url = "https://api.test/refresh?refresh_token=super-secret";
     const entries = collectDiagnostics([
       ext("net", {
@@ -110,7 +106,6 @@ describe("collectDiagnostics", () => {
     ]);
     expect(entries[0]?.error).toBe(url);
     expect(entries[0]?.errorName).toBe("Error");
-    // Nothing in core has prefixed it.
     expect(entries[0]?.error?.startsWith("http")).toBe(true);
   });
 
@@ -167,7 +162,6 @@ describe("collectDiagnostics", () => {
     expect(entries[0]?.status).toBe("ok");
     expect(entries[0]?.data).toEqual({ nested: [] });
     expect(String(error.mock.calls[0]?.[0])).toContain("getDiagnostics() was called from inside");
-    // Once per process, not once per pass.
     collectDiagnostics(list);
     expect(error).toHaveBeenCalledTimes(1);
   });
@@ -180,7 +174,7 @@ describe("collectDiagnostics", () => {
         },
       }),
     ]);
-    // If the guard leaked, this second call would return [] instead.
+    // If the guard leaked, this would return [].
     expect(collectDiagnostics([ext("y", { diagnostics: () => 2 })])).toEqual([
       { id: "y", label: "Y", status: "ok", data: 2 },
     ]);

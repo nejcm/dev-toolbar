@@ -1,4 +1,3 @@
-/** Phase 0 coverage: registry isolation, teardown, redaction, and `allowRun`. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup } from "@testing-library/react";
 import { makeExtension, renderWithToolbar } from "@nejcm/dev-toolbar/testing";
@@ -11,7 +10,6 @@ const scope = globalThis as unknown as Record<string, unknown>;
 const registry = (name: string = DEFAULT_GLOBAL_NAME): AgentRegistry =>
   scope[name] as AgentRegistry;
 
-/** The handle for one instance, asserted present so a test failure names the missing key. */
 function handleFor(instanceId: string, name?: string): AgentHandle {
   const found = registry(name).instances[instanceId];
   expect(found, `no handle for instanceId "${instanceId}"`).toBeDefined();
@@ -87,8 +85,7 @@ describe("a second mounted toolbar", () => {
       ],
     });
 
-    // Both handles exist, and each reads its *own* toolbar — a singleton
-    // global would have let the second mount silently win.
+    // A singleton global would have let the second mount silently win.
     expect(Object.keys(registry().instances).sort()).toEqual(["first", "second"]);
     const ids = (instanceId: string) =>
       handleFor(instanceId)
@@ -146,8 +143,7 @@ describe("teardown", () => {
 
     unmount();
 
-    // Not an empty registry left behind: a name that still resolves reads as
-    // "a toolbar is mounted" to anything probing for one.
+    // An empty registry left behind would read as "a toolbar is mounted".
     expect(scope[DEFAULT_GLOBAL_NAME]).toBeUndefined();
   });
 
@@ -184,7 +180,7 @@ describe("read()", () => {
     const data = entry?.data as { lastRequest: string; apiKey: string };
     expect(data.lastRequest).not.toContain("sk-live-abc123");
     expect(data.lastRequest).toContain("[redacted]");
-    // The rest of the URL survives — masking is not deletion.
+    // Masking is not deletion.
     expect(data.lastRequest).toContain("page=2");
     expect(data.apiKey).toBe("[redacted]");
   });
@@ -252,7 +248,7 @@ describe("read()", () => {
       keywords: ["queue"],
       shortcut: "Mod+D",
     });
-    // No `run` crosses the boundary: structured clone would drop it anyway.
+    // Structured clone would drop a `run` anyway.
     expect(snapshot.commands.every((command) => !("run" in command))).toBe(true);
     expect(registry().default.listCommands()).toEqual(snapshot.commands);
   });
@@ -275,9 +271,7 @@ describe("allowRun", () => {
           id: "jobs.explode",
           label: "Explode",
           run: () => {
-            // The message *is* the URL, which is what `fetch` and axios
-            // throw. Kept separate from the name so `/runtime`'s describer
-            // can mask it before anything joins them.
+            // The message is the URL, which is what `fetch` and axios throw.
             throw new TypeError("https://api.example.com/v1?access_token=sk-live-abc");
           },
         },
@@ -345,7 +339,7 @@ describe("allowRun", () => {
     expect(handle.allowRun).toBe(false);
     expect(handle.runCommand).toBeUndefined();
     expect("runCommand" in handle).toBe(false);
-    // Check every own function, not only `runCommand`, for an accidental run path.
+    // Every own function, not only `runCommand`.
     for (const value of Object.values(handle as unknown as Record<string, unknown>)) {
       if (typeof value === "function") (value as () => unknown)();
     }
@@ -390,8 +384,7 @@ describe("allowRun", () => {
     expect(message).toContain("[redacted]");
   });
 
-  // `runCommand()` promises a value, so a hostile getter on the thrown error
-  // must not turn into a rejection crossing `page.evaluate`.
+  // A hostile getter on the thrown error must not become a rejection either.
   it("resolves a value when the thrown error's message getter throws", async () => {
     renderWithToolbar(undefined, { extensions: [agentBridge({ allowRun: true }), runnable()] });
 
@@ -403,9 +396,8 @@ describe("allowRun", () => {
     });
   });
 
-  // `instanceof` is a read too, and one the describer never performs: a
-  // revoked proxy refuses every read and is one `[unreadable]`; a proxy whose
-  // `getPrototypeOf` trap throws is never asked, so its message is legible.
+  // `instanceof` is a read too, and the describer never does one: a revoked proxy is
+  // `[unreadable]`, while a throwing `getPrototypeOf` trap is never hit.
   it("resolves a value for a revoked proxy, which refuses every read", async () => {
     renderWithToolbar(undefined, { extensions: [agentBridge({ allowRun: true }), runnable()] });
 
@@ -441,9 +433,7 @@ describe("allowRun", () => {
   it("resolves a value when a non-Error throw cannot be stringified", async () => {
     renderWithToolbar(undefined, { extensions: [agentBridge({ allowRun: true }), runnable()] });
 
-    // The describer never calls the thrown value's own `toString` — an object
-    // with no string `message` is named by its tag — so a `toString` that
-    // throws is simply never reached.
+    // The describer never calls the thrown value's own `toString`.
     await expect(registry().default.runCommand?.("jobs.unstringable")).resolves.toEqual({
       ok: false,
       reason: "threw",
@@ -471,8 +461,7 @@ describe("the chip", () => {
   });
 
   it("collapses into the overflow menu before an ordinary extension does", () => {
-    // Lowest priority collapses first, so the default here must be below
-    // core's default of 0 — `1` did the exact opposite.
+    // Lowest priority collapses first, so this must be below core's default of 0.
     const { toolbar } = renderWithToolbar(undefined, {
       instanceId: "narrow",
       extensions: [
@@ -499,11 +488,10 @@ describe("a captured handle", () => {
 
     unmount();
 
-    // Deleting the registry entry stops anyone *finding* it; `api` outlives
-    // the mount, so the handle has to refuse for itself.
+    // `api` outlives the mount, so the handle has to refuse for itself.
     expect(() => handle.read()).toThrow(/after its toolbar unmounted/);
     expect(() => handle.listCommands()).toThrow(/after its toolbar unmounted/);
-    // Runs keep the errors-as-values rule instead of throwing.
+    // Runs keep the errors-as-values rule.
     await expect(handle.runCommand?.("jobs.anything")).resolves.toEqual({
       ok: false,
       reason: "torn-down",
@@ -513,9 +501,8 @@ describe("a captured handle", () => {
 
 describe("the registry object", () => {
   it("stays walkable when there is no default", () => {
-    // `default` throws whenever the count is not exactly one. Enumerable, it
-    // would take `{...registry}`, `Object.entries` and `JSON.stringify` down
-    // with it — a trap for any in-page tooling that walks the global.
+    // `default` throws unless the count is exactly one. If it were enumerable, spreading or
+    // stringifying the registry would throw too.
     renderWithToolbar(undefined, {
       instanceId: "first",
       extensions: [agentBridge({ instanceId: "first" })],

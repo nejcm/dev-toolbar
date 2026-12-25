@@ -83,8 +83,7 @@ describe("createEventBus", () => {
   });
 
   it("hands back a safe no-op unsubscribe when the signal was already aborted", () => {
-    // The previous test never calls what `on()` hands back; this pins that it's
-    // safely callable even though nothing was ever subscribed.
+    // Safely callable even though nothing was subscribed.
     const bus = createEventBus<Events>();
     const controller = new AbortController();
     controller.abort();
@@ -191,7 +190,7 @@ describe("createEventBus", () => {
   });
 
   it("names hydration before anything collects it", () => {
-    // Reserved deliberately: the vocabulary should not gain a name per release.
+    // Pinned: the vocabulary should not gain a name per release.
     const bus = createEventBus<ToolbarEventMap>();
     const done = vi.fn();
     const failed = vi.fn();
@@ -217,8 +216,8 @@ describe("createEventBus", () => {
   });
 
   it("survives a once() unsubscribe reused as an effect cleanup after it fired", () => {
-    // once() returns the same function it calls internally, so any React effect
-    // returning it unsubscribes twice by construction.
+    // once() returns the function it calls internally, so an effect returning it unsubscribes
+    // twice.
     const bus = createEventBus<Events>();
     const off = bus.once("tick", () => {});
     bus.emit("tick", { n: 1 });
@@ -295,8 +294,7 @@ describe("createEventBus", () => {
     expect(bus.listenerCount()).toBe(1);
   });
 
-  // Pins that the zero-/one-listener fast path in `emit()` keeps the same
-  // mid-dispatch subscribe/unsubscribe semantics as the general N-handler path.
+  // The fast path must keep the N-handler path's mid-dispatch semantics.
   describe("zero- and single-handler emit semantics", () => {
     it("calls nothing and still returns the event when nobody is listening", () => {
       const bus = createEventBus<Events>();
@@ -361,8 +359,7 @@ describe("createEventBus", () => {
     });
 
     it("drops onAny handlers for the current emit when the sole type handler calls clear() mid-dispatch", () => {
-      // The type handler runs to completion before onAny's snapshot is taken,
-      // so a clear() during that call leaves nothing to snapshot.
+      // The type handler runs before onAny's snapshot is taken.
       const bus = createEventBus<Events>();
       const any = vi.fn();
       bus.on("tick", () => {
@@ -376,7 +373,6 @@ describe("createEventBus", () => {
     });
   });
 
-  // Type-level guards for the one place a caller has to switch on `event.type`.
   describe("event types", () => {
     it("keeps the emitted name as a literal on the returned event", () => {
       const bus = createEventBus<ToolbarEventMap>();
@@ -426,9 +422,8 @@ describe("createEventBus", () => {
   });
 });
 
-// `clear()` used to leave signal-bound subscriptions' abort listeners attached.
-// `anyHandlers` is one `Set` for the bus's whole life, so a pre-clear signal
-// aborting later deleted an `onAny` handler registered *after* the clear.
+// Regression: a signal from before the clear, aborting later, deleted an `onAny` handler registered
+// after it.
 describe("clear() and signal-bound subscriptions", () => {
   it("keeps a post-clear onAny subscription alive when a pre-clear signal aborts", () => {
     const bus = createEventBus<{ ping: number }>();
@@ -441,7 +436,7 @@ describe("clear() and signal-bound subscriptions", () => {
     bus.onAny(handler, { signal: controller.signal });
     bus.clear();
 
-    // Same function re-registered, so a stale delete is indistinguishable from a real one.
+    // The same function, so a stale delete is indistinguishable from a real one.
     bus.onAny(handler);
     expect(bus.listenerCount()).toBe(1);
 

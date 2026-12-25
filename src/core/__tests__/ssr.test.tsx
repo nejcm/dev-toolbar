@@ -1,11 +1,7 @@
 // @vitest-environment node
 /**
- * SSR safety, in an environment with genuinely no DOM. `docs/architecture.md`
- * §8 promises the bar never appears in server HTML; this is the automated
- * half of that check. The `node` environment above is load-bearing — no
- * `window`, `document`, or `localStorage`, so unguarded access is a
- * `ReferenceError` rather than something a mock quietly absorbs.
- * `vitest.setup.ts` skips its jsdom fixtures here for the same reason.
+ * The `node` environment is load-bearing: with no `window` or `document`, unguarded access is a
+ * `ReferenceError`.
  */
 import { describe, expect, it, vi } from "vitest";
 import { renderToString } from "react-dom/server";
@@ -13,28 +9,18 @@ import { DevToolbar } from "../DevToolbar";
 import { DevToolbarInset } from "../DevToolbarInset";
 import type { DevToolbarExtension, ExtensionRuntimeApi } from "../contract";
 
-/**
- * What `vitest.setup.ts` left behind, read before the line below replaces it
- * — must be `undefined` here, asserted in `really is running without a DOM`.
- */
+/** Read before the line below replaces it. */
 const shimmedLocalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage")?.value;
 
-/**
- * A real Node server has no `localStorage`. Node's own is a lazy getter that
- * prints an ExperimentalWarning on first read, and `createLocalStorage()`
- * reads it on every render with no `storage` prop — most of this file.
- * Shadowing it keeps both the emulation faithful and the warning out of the log.
- */
+/** Node's own `localStorage` is a lazy getter that prints a warning on first read. */
 Object.defineProperty(globalThis, "localStorage", { configurable: true, value: undefined });
 
 it("really is running without a DOM", () => {
-  // Guards the guard. If a future config change gave this file jsdom, every
-  // assertion below would still pass while proving nothing.
+  // Under jsdom every assertion below would pass while proving nothing.
   expect(typeof window).toBe("undefined");
   expect(typeof document).toBe("undefined");
   expect(typeof ResizeObserver).toBe("undefined");
-  // Not the shadow defined above: the store has to meet the same nothing a
-  // real server offers, so the setup must not have installed its shim either.
+  // The setup must not have installed its shim either.
   expect(shimmedLocalStorage).toBeUndefined();
   expect(typeof localStorage).toBe("undefined");
 });
@@ -64,7 +50,7 @@ describe("server render", () => {
     );
 
     expect(html).toBe('<main id="app">app</main>');
-    // Spelled out as well as compared, so a failure names what leaked.
+    // So a failure names what leaked.
     expect(html).not.toContain("data-dev-toolbar");
     expect(html).not.toContain("data-dtb-");
   });
@@ -84,8 +70,7 @@ describe("server render", () => {
   });
 
   it("renders nothing for the toolbar even with enabled and defaultVisible set", () => {
-    // The mount gate, not `enabled` or `visible`, is what keeps the bar out of
-    // server HTML — so the props that would show it must not.
+    // The mount gate keeps the bar out, so the props that would show it must not.
     const html = renderToString(
       <DevToolbar enabled defaultVisible extensions={[]}>
         <main id="app">app</main>
@@ -101,18 +86,15 @@ describe("server render", () => {
       </DevToolbar>,
     );
 
-    // `defaultPosition="top"` is deliberately ignored on the server: the inset
-    // holds bottom/0px until the mount flag flips, so the first client render
-    // agrees with this string. See §8.
+    // `defaultPosition` is ignored on the server, so the first client render agrees with this
+    // string.
     expect(html).toContain('data-dtb-position="bottom"');
     expect(html).toMatch(/padding-bottom:\s*0px/);
     expect(html).not.toContain("--dev-toolbar-height");
   });
 
   it("survives a storage adapter that throws from every method", () => {
-    // `createLocalStorage` is documented to degrade rather than throw on a
-    // server, in private mode and over quota. A consumer-supplied adapter that
-    // throws must not take the server render down either.
+    // A consumer's adapter that throws must not take the server render down.
     const storage = {
       getItem: () => {
         throw new Error("no storage here");

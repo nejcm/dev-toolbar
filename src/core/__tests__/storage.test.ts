@@ -28,10 +28,8 @@ describe("storage adapters", () => {
   });
 
   it("pins current behaviour: an unescaped `:` in instanceId aliases another scope", () => {
-    // Not a spec — `:` is documented (contract.ts, DevToolbar.tsx, architecture.md
-    // §3) as an unescaped delimiter ids should avoid. This pins today's actual
-    // behavior, so a future format change is a deliberate decision, not an
-    // accidental fix.
+    // Not a spec: `:` is an unescaped delimiter ids should avoid. Pinned so a format change is
+    // deliberate.
     const backing = createMemoryStorage();
     const aliasedInstance = createInstanceStorage(backing, "a:ext:b");
     const nestedExtension = createExtensionStorage(backing, "a", "b");

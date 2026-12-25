@@ -19,7 +19,7 @@ const extensions = [overlays({ grid: { columns: 12, maxWidth: 1200 } })];
 | `index.tsx` | The factory and the per-overlay toggle commands |
 | `runtime.ts` | Measurement, observers, persistence and the draw model |
 | `ui.tsx` / `css.ts` | The chip, the panel and the overlay surface |
-| `types.ts` | `OverlayId`, the overlay metadata, and why the other nine were left out |
+| `types.ts` | `OverlayId`, and the overlay metadata |
 
 ## The constraints matter as much as the features
 

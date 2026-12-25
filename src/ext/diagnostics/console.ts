@@ -1,28 +1,12 @@
 /**
- * The console and error tail (`plans/ecosystem-extensions.md` § 1B). Full
- * contract is in docs/ext/diagnostics.md; this header only orients the code.
+ * The console and error tail: patches `console.error` and `console.warn`, listens for `window`'s
+ * `error` and `unhandledrejection`, and groups by message. Contract in docs/ext/diagnostics.md.
  *
- * Patches `console.error`/`console.warn` and listens for `window`'s `error`
- * and `unhandledrejection`, grouping by message into a bounded, redacted
- * tail. Always calls through, restores by identity on teardown and never
- * over a later patch (same rule as the `fetch` interceptor in
- * `src/runtime/network.ts`). A module-level depth guard prevents recursion
- * when a recorder's own logging (or `ExtensionBoundary.componentDidCatch`)
- * re-enters a patched method. `console.log` is never patched.
- *
- * Patch state is module-level, so the dual-package hazard applies (see
- * `src/runtime/network.ts`, and docs/ext/diagnostics.md § "before you ship
- * two copies"): an ESM+CJS pair detached inner-first strands a wrapper per
+ * Patch state is module-level, so an ESM and CJS pair detached inner-first strands a wrapper per
  * cycle.
- *
- * Stacks are masked with `redactText()`; messages, names and string
- * arguments with `redactProse()` (whole-value plus URL sweep, from
- * `/runtime`).
  */
 import { describeError, redact, redactProse, redactText } from "../../runtime";
 import type { RedactOptions } from "../../runtime";
-// The real clamp, not a copy of it: a restatement that matches today drifts
-// tomorrow, and `size` has always produced the numbers every other ring does.
 import { clampCapacity } from "../../runtime/ringBuffer";
 import type {
   ConsoleTailCounts,
@@ -34,21 +18,15 @@ import type {
 } from "./types";
 import { describeTail } from "./types";
 
-/** Distinct grouped entries retained by default. */
 export const DEFAULT_TAIL_SIZE = 25;
-/** Characters kept per message by default. */
 export const DEFAULT_MESSAGE_CHARS = 400;
-/** Characters kept per stack by default. */
 export const DEFAULT_STACK_CHARS = 1500;
-/** Characters kept per non-string argument. */
 const ARGUMENT_CHARS = 200;
 /**
- * How deep `maskLeaves` walks a `redact()`ed copy. Matches `redact()`'s own
- * default `maxDepth`, so nothing is lost at default settings; a caller who
- * raises `maxDepth` gets `[truncated]` past this rather than unmasked text.
+ * Matches `redact()`'s default `maxDepth`. Past it a caller who raises `maxDepth` gets
+ * `[truncated]`, not unmasked text.
  */
 const MASK_DEPTH = 8;
-/** `redact()`'s marker for a branch it did not walk. Reused for the same reason. */
 const TRUNCATED = "[truncated]";
 
 export interface ConsoleTailOptions {
@@ -74,55 +52,43 @@ export interface ConsoleTail {
   stop(): void;
   /** Newest first, by *last* occurrence. `limit` keeps the newest N grouped entries. */
   report(limit?: number): ConsoleTailReport;
-  /** Drops every entry and zeroes the counters. Keeps capturing. */
   clear(): void;
   /** Live totals for the chip. Counts events, not grouped entries. */
   counts(): ConsoleTailCounts;
 }
 
-/** One attached source; `live()` asks fresh rather than trusting `start()`'s answer. */
 interface Watch {
   source: ConsoleTailSource;
   live(): boolean;
 }
 
-// A window listener stays live until teardown removes it by identity; only a
-// console patch can be taken away without telling us.
+// Only a console patch can be taken away without telling us.
 const stillListening = (): boolean => true;
 
 export interface ConsoleTailDeps {
   redactOptions?: RedactOptions | undefined;
-  /** Clock, shared with the rest of the runtime so it is guarded the same way. */
+  /** Clock. */
   now?: () => number;
-  /** Called after an entry is recorded or grouped. Never throws out of here. */
   onChange?: () => void;
 }
-
-/* -------------------------------------------------------------------------- */
-/* The global patch — one wrapper per method, many listeners                   */
-/* -------------------------------------------------------------------------- */
 
 type PatchedMethod = "error" | "warn";
 type ConsoleListener = (args: readonly unknown[]) => void;
 
-// One live wrapper, shared by every tail in this module copy patching the same
-// method of the same console object. `owners` counts tails, `listeners` counts
-// the ones actually recording — they differ for an unverified patch.
+// One live wrapper per method and console, shared by every tail in this module copy. `owners`
+// counts tails, `listeners` the ones recording: they differ for an unverified patch.
 interface Installed {
   owners: number;
   verified: boolean;
-  /** Re-runs the read-back. A getter that threw once may answer the second time. */
+  /** A getter that threw once may answer the second time. */
   verify(): boolean;
   listeners: Set<ConsoleListener>;
   uninstall(): void;
 }
 
-// Keyed by console identity, not method name alone: a page can swap
-// `globalThis.console`, so a per-method-only entry could leak across consoles.
+// Keyed by console identity: a page can swap `globalThis.console`.
 const patches = new WeakMap<ConsoleLike, Map<PatchedMethod, Installed>>();
 
-// Shared by every patched method: logging while a listener runs forwards to
-// the original without recording again (the re-entrancy guard).
 let depth = 0;
 
 type ConsoleLike = Record<string, unknown>;
@@ -137,13 +103,11 @@ const consoleObject = (): ConsoleLike | null => {
   }
 };
 
-// The outcome of one patch attempt. `restore` is kept even when `verified` is
-// false: a setter can store the wrapper while its getter throws once and then
-// recovers, so a discarded handle there would leave nothing to undo it.
+// `restore` is kept when `verified` is false: a setter can store the wrapper while its getter
+// throws.
 interface Patch {
   restore(): void;
   verified: boolean;
-  /** The read-back, callable again later. See `Installed.verify`. */
   verify(): boolean;
 }
 
@@ -164,8 +128,7 @@ function install(
   const call = original as (this: unknown, ...args: unknown[]) => unknown;
 
   const wrapper = function patchedConsoleMethod(this: unknown, ...args: unknown[]): unknown {
-    // Nested log (a recorder's own, the toolbar's own, or a downstream
-    // console's): forward it, record nothing.
+    // A nested log, such as a recorder's own: forward it, record nothing.
     if (depth > 0) return call.apply(this, args);
     depth += 1;
     try {
@@ -183,8 +146,6 @@ function install(
   };
 
   const restore = () => {
-    // Never restore over somebody else's later patch — same rule as the
-    // `fetch` interceptor: their wrapper is live and ours is not the outermost.
     try {
       if (target[method] === wrapper) target[method] = original;
     } catch {
@@ -192,8 +153,7 @@ function install(
     }
   };
 
-  // A silent setter swallows the assignment; reporting that as `watching`
-  // would be a tail that claims to capture and records nothing.
+  // A silent setter swallows the assignment, and claiming to watch would be false.
   const verify = (): boolean => {
     try {
       return target[method] === wrapper;
@@ -205,21 +165,18 @@ function install(
   try {
     target[method] = wrapper;
   } catch {
-    // A frozen or getter-only `console` (a hardened host, a locked-down test
-    // rig). A setter can also store the value and *then* throw, so from here
-    // on the handle is kept: an unverified patch is still a patch to undo.
+    // A frozen or getter-only `console`, or a setter that stores the value and then throws, so the
+    // handle is kept.
     return { restore, verified: false, verify };
   }
 
   return { restore, verified: verify(), verify };
 }
 
-// `null` when nothing was assigned; otherwise a teardown plus whether the
-// patch was confirmed live (an unverified patch still gets a teardown).
+// `null` when nothing was assigned.
 interface Attachment {
   off(): void;
   verified: boolean;
-  /** Whether this is watching right now, asked fresh rather than cached. */
   live(): boolean;
 }
 
@@ -227,8 +184,7 @@ function attach(method: PatchedMethod, listener: ConsoleListener): Attachment | 
   const target = consoleObject();
   if (target === null) return null;
   const known = patches.get(target);
-  // Created eagerly, published only once something is actually registered in
-  // it — a method we could not patch leaves no trace behind.
+  // Published only once something is registered in it.
   const methods = known ?? new Map<PatchedMethod, Installed>();
   let current = methods.get(method) ?? null;
   if (current === null) {
@@ -245,8 +201,7 @@ function attach(method: PatchedMethod, listener: ConsoleListener): Attachment | 
     if (known === undefined) patches.set(target, methods);
     methods.set(method, current);
   } else {
-    // Re-verify every time, even a cached "verified" entry: the method may
-    // have been replaced under a stable console identity since.
+    // Even a cached "verified": the method may have been replaced since.
     current.verified = current.verify();
   }
   const installed = current;
@@ -274,10 +229,6 @@ function attach(method: PatchedMethod, listener: ConsoleListener): Attachment | 
   };
 }
 
-/* -------------------------------------------------------------------------- */
-/* Formatting, redacted argument by argument                                   */
-/* -------------------------------------------------------------------------- */
-
 const defaultNow = (): number => {
   try {
     if (typeof performance !== "undefined" && typeof performance.now === "function") {
@@ -293,11 +244,8 @@ const defaultNow = (): number => {
   }
 };
 
-// A snapshot, not the live object: reading `name`/`message`/`stack` twice
-// would let a hostile getter answer differently the second time. This stays
-// beside `/runtime`'s `describeError()` rather than being replaced by it
-// because the tail also needs `stack`, and because a value with a `message`
-// but neither `name` nor `stack` is an ordinary object here, not an error.
+// Each property is read once, so a hostile getter can't answer differently the second time. Not
+// `describeError()`, because the tail also needs `stack`.
 interface ErrorSnapshot {
   name: string | null;
   message: string | null;
@@ -309,7 +257,6 @@ interface MaskedErrorSnapshot extends ErrorSnapshot {
   maskedMessage: string;
 }
 
-/** One property read, guarded, kept only if it is a string. */
 function readString(value: object, key: "name" | "message" | "stack"): string | null {
   try {
     const read = (value as Record<string, unknown>)[key];
@@ -320,7 +267,7 @@ function readString(value: object, key: "name" | "message" | "stack"): string | 
   }
 }
 
-/** One console argument and what it turned out to be, both settled before use. */
+/** One console argument, classified once. */
 interface Argument {
   value: unknown;
   error: MaskedErrorSnapshot | null;
@@ -355,11 +302,8 @@ export function createConsoleTail(
       ? DEFAULT_STACK_CHARS
       : Math.max(0, Math.floor(settings.maxStackChars) || 0);
 
-  // A `Map`, not a ring: eviction must be least-recently-repeated, and a ring
-  // orders and evicts by *first* occurrence, which throws away the wrong entry.
+  // A `Map`, not a ring: a ring evicts by first occurrence, which throws away the wrong entry.
   const groups = new Map<string, ConsoleTailEntry>();
-  // Clamped by `/runtime`'s own ring clamp, imported rather than restated: at
-  // least one group, at most 1 << 24, non-finite and fractional folded in.
   const capacity = clampCapacity(settings.size === undefined ? DEFAULT_TAIL_SIZE : settings.size);
 
   let errors = 0;
@@ -367,26 +311,18 @@ export function createConsoleTail(
   let dropped = 0;
   let running = false;
   let started = false;
-  /** True once a start actually watched something. See `status()`. */
+  /** True once a start watched something. */
   let observedAnything = false;
   let watches: Watch[] = [];
   let stops: (() => void)[] = [];
 
-  /* ---------------------------------------------------------------------- */
-  /* Masking                                                                 */
-  /* ---------------------------------------------------------------------- */
-
-  // Whole-value shape matching, then the URL pass — `/runtime`'s
-  // `redactProse()`, which never throws. This is what a message gets; stacks
-  // take `redactText()` instead, for the reason in the module docblock.
+  // For messages. Stacks take `redactText()` instead.
   const maskString = (value: string): string => redactProse(value, redactOptions);
 
   const prepareError = (value: unknown): MaskedErrorSnapshot | null => {
     const error = readErrorLike(value);
     if (error === null) return null;
-    // Masked by `/runtime`'s describer over the *snapshot*, not the live
-    // object: its properties were each read exactly once above, and
-    // `describeError()` masks name and message separately, never the join.
+    // Over the snapshot, not the live object. It masks name and message separately, never the join.
     const described = describeError(
       { name: error.name ?? undefined, message: error.message ?? "" },
       redactOptions,
@@ -404,14 +340,11 @@ export function createConsoleTail(
     }
   };
 
-  // `redact()` only matches a value-shaped whole leaf, so the leaves of an
-  // already-redacted copy get the prose pass here before they are joined into
-  // the JSON line this module builds.
+  // `redact()` only matches a whole leaf, so the leaves of its copy get the prose pass too.
   const maskLeaves = (value: unknown, depth = 0): unknown => {
     if (typeof value === "string") return maskString(value);
     if (typeof value !== "object" || value === null) return value;
-    // Past this bound the branch is unprocessed and must not be emitted —
-    // returning it whole let a deep credential out under a raised `maxDepth`.
+    // Returning the branch whole would leak a deep credential under a raised `maxDepth`.
     if (depth >= MASK_DEPTH) return TRUNCATED;
     if (Array.isArray(value)) return value.map((entry) => maskLeaves(entry, depth + 1));
     const output: Record<string, unknown> = {};
@@ -421,8 +354,7 @@ export function createConsoleTail(
     return output;
   };
 
-  // Takes the already-read `Argument`, never a bare value: classifying here
-  // would re-read the same foreign getters `readErrorLike()` already snapshot.
+  // Takes the `Argument`, not the bare value, which would be read a second time.
   const describeArgument = ({ value, error }: Argument): string => {
     if (typeof value === "string") return cap(maskString(value), ARGUMENT_CHARS);
     if (error !== null) return cap(describeErrorLike(error), ARGUMENT_CHARS);
@@ -440,19 +372,13 @@ export function createConsoleTail(
     }
   };
 
-  /** Name and message masked separately, then joined — never the other way round. */
   const describeErrorLike = (error: MaskedErrorSnapshot): string => {
-    // Both already masked, by `prepareError`, once — see `MaskedErrorSnapshot`.
     const name = error.maskedName;
     const message = error.maskedMessage;
     if (name === "" && message === "") return "an error with no message";
     if (name === "") return message;
     return message === "" ? name : `${name}: ${message}`;
   };
-
-  /* ---------------------------------------------------------------------- */
-  /* Recording                                                               */
-  /* ---------------------------------------------------------------------- */
 
   const keyOf = (source: ConsoleTailSource, message: string): string => `${source} · ${message}`;
 
@@ -481,15 +407,13 @@ export function createConsoleTail(
       existing.count += 1;
       existing.lastAt = at;
       if (existing.stack === null && stack !== null) existing.stack = stack;
-      // Newest again: `delete` then `set` is how a `Map` is reordered.
       groups.delete(key);
       groups.set(key, existing);
       notify();
       return;
     }
 
-    // Bounded silently, and the report must say how many distinct messages
-    // fell off the end.
+    // The report must say how many distinct messages fell off the end.
     while (groups.size >= capacity) {
       const oldest = groups.keys().next();
       if (oldest.done === true) break;
@@ -518,8 +442,7 @@ export function createConsoleTail(
     }
   };
 
-  // Format-string specifiers `console.error("%s failed", name)` substitutes,
-  // the way the console shows them — React's dev warnings rely on this.
+  // The substitutions the console makes. React's dev warnings rely on them.
   const SPECIFIER = /%[sdifoOjc%]/g;
 
   const substitute = (template: string, rest: Argument[]): string => {
@@ -549,8 +472,7 @@ export function createConsoleTail(
 
   const describe = (argument: Argument): string => describeArgument(argument);
 
-  // Classifies an unclassified value once; a non-error-shaped one is still
-  // read again by `redact()` inside `describeArgument` — walking is reading.
+  // A value that isn't error-shaped is still read again by `redact()`.
   const describeValue = (value: unknown): string =>
     describeArgument({ value, error: prepareError(value) });
 
@@ -559,8 +481,7 @@ export function createConsoleTail(
     level: ConsoleTailLevel,
     args: readonly unknown[],
   ): void => {
-    // Every argument is read here, once, and only this copy is used below —
-    // classification and formatting must not ask a getter twice.
+    // Every argument is read once, here.
     const prepared: Argument[] = args.map((value) => ({ value, error: prepareError(value) }));
 
     let stack: string | null = null;
@@ -580,8 +501,7 @@ export function createConsoleTail(
       typeof first.value === "string" &&
       SPECIFIER.test(first.value)
     ) {
-      // `test` on a /g regex advances `lastIndex`; `replace` below resets it,
-      // but the next `test` would otherwise start mid-string.
+      // `test` on a /g regex advances `lastIndex`.
       SPECIFIER.lastIndex = 0;
       message = substitute(first.value, rest);
     } else {
@@ -589,10 +509,6 @@ export function createConsoleTail(
     }
     record(source, level, cap(message, maxMessageChars), stack);
   };
-
-  /* ---------------------------------------------------------------------- */
-  /* Window events                                                           */
-  /* ---------------------------------------------------------------------- */
 
   const onWindowError = (event: Event): void => {
     const detail = event as Event & {
@@ -602,8 +518,6 @@ export function createConsoleTail(
       colno?: unknown;
       error?: unknown;
     };
-    // Read once, used once — same rule as the console arguments, and the same
-    // reason: an `error` event is dispatched by whoever dispatched it.
     let raw: { message?: unknown; filename?: unknown; lineno?: unknown; colno?: unknown } = {};
     let thrown: unknown;
     try {
@@ -625,9 +539,7 @@ export function createConsoleTail(
     const { lineno, colno } = raw;
     if (error !== null) parts.push(describeErrorLike(error));
     else if (message !== "") parts.push(maskString(message));
-    // A failed <img>/<script> load fires an `error` event with neither, and it
-    // does not bubble to `window` anyway. Nothing to report rather than a row
-    // that says nothing.
+    // A failed <img> or <script> load has neither.
     if (parts.length === 0) return;
 
     if (filename !== "") {
@@ -662,10 +574,6 @@ export function createConsoleTail(
     );
   };
 
-  /* ---------------------------------------------------------------------- */
-  /* Lifecycle                                                               */
-  /* ---------------------------------------------------------------------- */
-
   const stop = (): void => {
     if (!running) return;
     running = false;
@@ -690,8 +598,7 @@ export function createConsoleTail(
     try {
       attachAll();
     } catch {
-      // Not expected to throw, but a half-installed tail (patched with no
-      // teardown registered) is the one outcome not allowed — unwind instead.
+      // A half-installed tail is the one outcome not allowed.
       stop();
     }
     observedAnything ||= watches.length > 0;
@@ -702,8 +609,7 @@ export function createConsoleTail(
     if (watchError) {
       const patch = attach("error", (args) => fromArguments("console.error", "error", args));
       if (patch !== null) {
-        // Registered whether or not it was verified: teardown first, claims
-        // second.
+        // Registered whether or not it was verified.
         stops.push(patch.off);
         if (patch.verified) watches.push({ source: "console.error", live: patch.live });
       }
@@ -731,8 +637,7 @@ export function createConsoleTail(
     }
   };
 
-  // Asked fresh every time: a console patch can be taken away without telling
-  // us, so an unreadable one is treated as not watched rather than throwing.
+  // Asked fresh: a console patch can be taken away without telling us.
   const liveSources = (): ConsoleTailSource[] => {
     const live: ConsoleTailSource[] = [];
     for (const watch of watches) {
@@ -745,14 +650,13 @@ export function createConsoleTail(
     return live;
   };
 
-  // Derived from a live read-back, not `start()`'s answer, so a console
-  // swapped or re-patched later reports `unavailable`, not stale `capturing`.
+  // From a live read-back, so a console swapped later reports `unavailable`, not a stale
+  // `capturing`.
   const stateOf = (live: readonly ConsoleTailSource[]): ConsoleTailStatus => {
     if (!enabled) return "disabled";
     if (!started) return "pending";
     if (running) return live.length === 0 ? "unavailable" : "capturing";
-    // A start that never watched anything saw nothing, not zero — stays
-    // `unavailable` rather than `stopped`.
+    // It saw nothing, which is not the same as zero.
     return observedAnything ? "stopped" : "unavailable";
   };
 
@@ -772,7 +676,6 @@ export function createConsoleTail(
     report(limit) {
       const live = liveSources();
       const state = stateOf(live);
-      // A count outlives the watch that made it; only "never watched" reads as null.
       const observed = observedAnything;
       const all = [...groups.values()].reverse();
       const kept =
@@ -783,8 +686,7 @@ export function createConsoleTail(
         status: state,
         note: describeTail(state, live),
         watching: live,
-        // "Watched and saw none" and "never watched" are opposite claims; the
-        // second is `null`, exactly as the responsiveness counts are.
+        // `null` means never watched, not "watched and saw none".
         errors: observed ? errors : null,
         warnings: observed ? warnings : null,
         dropped: observed ? dropped : null,
@@ -799,13 +701,12 @@ export function createConsoleTail(
 const positive = (value: number | undefined, fallback: number): number =>
   value === undefined || !Number.isFinite(value) || value <= 0 ? fallback : Math.floor(value);
 
-// May cut through a `[redacted]` marker — accepted, since slicing only removes
-// trailing characters and the secret is already replaced before `cap()` sees it.
+// May cut through a `[redacted]` marker, which is harmless: the secret is already gone.
 const cap = (text: string, max: number): string =>
   text.length <= max ? text : `${text.slice(0, max)}… (${text.length - max} more characters)`;
 
-// `window`, not `globalThis`: Node's global is an `EventTarget` too, and would
-// report "capturing" on a server that can never fire either event.
+// `window`, not `globalThis`: Node's global is an `EventTarget` too, and would report "capturing"
+// on a server.
 function eventTarget(): EventTarget | null {
   try {
     const win = (globalThis as { window?: unknown }).window;

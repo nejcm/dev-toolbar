@@ -1,11 +1,6 @@
 /**
- * `embed()` against the real shell, through the `/testing` surface a stranger
- * embedding a third-party panel would use.
- *
- * Two guarantees below are core's, not the helper's — the error chip with a
- * working retry, and a closed panel unmounting unless `keepMounted`. Asserted
- * here on purpose: `docs/embedding.md`'s recipe leans on them, so a core
- * regression breaking an embedded tool shows up in this file.
+ * Two guarantees below are core's: the error chip's retry, and unmounting a closed panel. Asserted
+ * here because the recipe in `docs/embedding.md` leans on them.
  */
 import { useState } from "react";
 import type { ReactNode } from "react";
@@ -22,7 +17,6 @@ afterEach(() => {
   document.head.querySelectorAll(`style[${STYLE_ATTRIBUTE}]`).forEach((node) => node.remove());
 });
 
-/** Stands in for a third-party devtool: its own DOM, its own state, no kit attributes. */
 function ThirdParty({ height }: { height: number }): ReactNode {
   const [count, setCount] = useState(0);
   return (
@@ -34,8 +28,7 @@ function ThirdParty({ height }: { height: number }): ReactNode {
   );
 }
 
-// With a `value`, so the kit's chip — and the kit sheet the stylesheet tests
-// below walk — are on the page; the no-`value` path has its own test.
+// With a `value`, so the kit's chip and sheet are on the page.
 const mount = (
   extension = embed({
     id: "vendor",
@@ -55,12 +48,7 @@ const injectedSheets = () =>
     node.getAttribute(STYLE_ATTRIBUTE),
   );
 
-/**
- * Every style rule's selector across the injected sheets, descending through
- * `@layer` / `@media` / `@supports` blocks. Pseudo-elements are stripped: an
- * `::after` rule still *selects* the element it decorates, and `matches()`
- * rejects them.
- */
+/** Pseudo-elements are stripped, because `matches()` rejects them. */
 function injectedSelectors(): string[] {
   const selectors: string[] = [];
   const walk = (rules: CSSRuleList) => {
@@ -78,15 +66,10 @@ function injectedSelectors(): string[] {
   return selectors;
 }
 
-/** The selectors in `selectors` that match at least one of `elements`. */
 const reaching = (selectors: string[], elements: Element[]): string[] =>
   selectors.filter((selector) => elements.some((element) => element.matches(selector)));
 
-/**
- * One of everything core states an element-level default for: box-sizing on
- * `*`, margins on headings/paragraphs/lists, the button face, field geometry,
- * the focus ring on anything focusable.
- */
+/** One of everything core states an element-level default for. */
 function VendorKitchenSink(): ReactNode {
   return (
     <section className="vendor-devtools">
@@ -124,8 +107,7 @@ describe("embed()", () => {
       keepMounted: true,
       closeButton: false,
     });
-    // Against the constant, not a literal: the kit cannot value-import core, so
-    // this equality is what fails when core bumps and the helper does not.
+    // The kit can't value-import core, so this fails when core bumps and the helper does not.
     expect(extension.contractVersion).toBe(CONTRACT_VERSION);
     expect(extension).toMatchObject({
       id: "vendor",
@@ -138,9 +120,8 @@ describe("embed()", () => {
       closeButton: false,
     });
     expect(typeof extension.panel).toBe("function");
-    // No `value`, no `compact` option: no compact slot — absent, not `undefined`.
+    // Absent, not `undefined`.
     expect("compact" in extension).toBe(false);
-    // Defaults: `hidden` is absent (not `false`), `keepMounted` is off.
     const bare = embed({ id: "bare", label: "Bare", render: () => null });
     expect("hidden" in bare).toBe(false);
     expect(bare.keepMounted).toBe(false);
@@ -159,18 +140,17 @@ describe("embed()", () => {
   it("without a value it has no compact slot: core's trigger, no kit chip, no kit sheet", () => {
     const { toolbar } = mount(embed({ id: "vendor", label: "Vendor", render: () => null }));
 
-    // Core's own labelled button, exactly what the four-line recipe gets.
+    // Core's own labelled button.
     const trigger = screen.getByRole("button", { name: "Vendor" });
     expect(trigger.getAttribute("data-dtb-part")).toBe("trigger");
     expect(trigger.textContent).toBe("Vendor");
     expect(document.querySelector('[data-dtb-part="embed-chip"]')).toBeNull();
-    // Nothing from the kit ran on the bar, so nothing asked for its sheet.
+    // Nothing from the kit ran, so nothing asked for its sheet.
     expect(injectedSheets()).toEqual(["core"]);
 
     fireEvent.click(trigger);
     expect(toolbar.activePanelId()).toBe("vendor");
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
-    // Opening the panel does not add the sheet either: the frame is a bare div.
     expect(injectedSheets()).toEqual(["core"]);
   });
 
@@ -199,7 +179,7 @@ describe("embed()", () => {
     expect(typeof props?.close).toBe("function");
     expect(document.querySelector(".vendor-devtools")?.getAttribute("data-height")).toBe("320");
 
-    // `close()` is core's: it closes this panel and, without keepMounted, unmounts the tool.
+    // `close()` is core's: without keepMounted it unmounts the tool.
     fireEvent.click(screen.getByRole("button", { name: "vendor count 0" }));
     expect(screen.getByRole("button", { name: "vendor count 1" })).toBeTruthy();
     toolbar.closePanel("vendor");
@@ -207,7 +187,6 @@ describe("embed()", () => {
     expect(toolbar.panel("vendor")).toBeNull();
     expect(frame()).toBeNull();
 
-    // Reopening mounts a fresh tool: the count is back to zero.
     toolbar.openPanel("vendor");
     expect(screen.getByRole("button", { name: "vendor count 0" })).toBeTruthy();
   });
@@ -235,7 +214,7 @@ describe("embed()", () => {
     const render = vi.fn((props: PanelSlotProps) => <ThirdParty height={props.height} />);
     const { toolbar } = mount(embed({ id: "vendor", label: "Vendor", keepMounted: true, render }));
 
-    // Lazy even when kept: nothing is mounted until the first open.
+    // Lazy even when kept.
     expect(render).not.toHaveBeenCalled();
     expect(toolbar.panel("vendor")).toBeNull();
 
@@ -245,7 +224,6 @@ describe("embed()", () => {
 
     toolbar.closePanel("vendor");
     expect(toolbar.activePanelId()).toBeNull();
-    // Still in the DOM, hidden, state intact.
     const panel = toolbar.panel("vendor");
     expect(panel).not.toBeNull();
     expect(panel?.hidden).toBe(true);
@@ -262,7 +240,7 @@ describe("embed()", () => {
       embed({ id: "vendor", label: "Vendor", value: "3 queries", render: () => null }),
     );
 
-    // The accessible name is label then value, with no separator between the spans.
+    // No separator between the spans.
     const trigger = screen.getByRole("button", { name: /^Vendor/ });
     expect(trigger.textContent).toBe("Vendor3 queries");
     expect(trigger.getAttribute("data-dtb-part")).toBe("trigger");
@@ -300,23 +278,20 @@ describe("embed()", () => {
 
   it("injects the kit sheet for its chip and nothing for the embedded subtree", () => {
     const { toolbar } = mount();
-    // Core's sheet plus the kit's — the kit's rules are keyed on data-dtb-kind,
-    // which the vendor DOM never carries, so it cannot reach into the tool.
+    // The kit's rules are keyed on data-dtb-kind, which vendor DOM never carries.
     expect(injectedSheets()).toEqual(["core", "kit"]);
 
     toolbar.openPanel("vendor");
     expect(injectedSheets()).toEqual(["core", "kit"]);
 
-    // The frame is a bare div: no kind, no class, no wrapper between it and the
-    // tool. It carries core's opt-out attribute, and nothing inside it does.
+    // Nothing between the frame and the tool.
     const node = frame();
     expect(node?.hasAttribute("data-dtb-kind")).toBe(false);
     expect(node?.hasAttribute("data-dtb-embed")).toBe(true);
     expect(node?.className).toBe("");
     expect(node?.children).toHaveLength(1);
     expect(node?.firstElementChild?.className).toBe("vendor-devtools");
-    // No data-dtb-* attribute of any kind appears below the frame for this fixture —
-    // what keeps core's exemption (src/core/__tests__/css.test.ts) honest here.
+    // Keeps core's exemption (src/core/__tests__/css.test.ts) honest.
     const inside = Array.from(node?.querySelectorAll("*") ?? []);
     expect(inside.length).toBeGreaterThan(0);
     expect(
@@ -327,15 +302,8 @@ describe("embed()", () => {
   });
 
   describe("the stylesheet rule: no core or kit selector reaches the embedded subtree", () => {
-    /*
-     * docs/embedding.md promises the toolbar never scopes, resets or restyles an
-     * embedded tool. That holds because every core rule with an element-level
-     * default is guarded with `:where(:not([data-dtb-embed] *))`; this walks the
-     * injected sheets against a vendor DOM containing one of each named element
-     * and fails on the first match. It proves the guard works for this fixture's
-     * elements, not that every core rule is guarded — that's
-     * `src/core/__tests__/css.test.ts`'s job.
-     */
+    /* Proves the guard works for this fixture's elements. That every core rule is guarded is
+       `src/core/__tests__/css.test.ts`'s job. */
     const vendorElements = (): Element[] => {
       const root = frame()?.querySelector(".vendor-devtools");
       expect(root).not.toBeNull();
@@ -355,7 +323,7 @@ describe("embed()", () => {
       return mounted;
     };
 
-    // Rewritten to `:focus` — jsdom answers `:focus-visible` inconsistently.
+    // jsdom answers `:focus-visible` inconsistently.
     const focusRings = (): string[] =>
       injectedSelectors()
         .filter((selector) => selector.includes(":focus-visible"))
@@ -375,7 +343,7 @@ describe("embed()", () => {
       expect(element.matches(":focus")).toBe(true);
 
       const rings = focusRings();
-      // Both guarded rules are in there, alongside the part-keyed ones.
+      // Both guarded rules, alongside the part-keyed ones.
       expect(rings).toContainEqual(
         expect.stringContaining(':where(a, button, summary, [role="button"], [tabindex])'),
       );
@@ -389,14 +357,13 @@ describe("embed()", () => {
       openKitchenSink();
 
       const selectors = injectedSelectors();
-      // The sheets parsed and the walk found the rules it is guarding against.
       expect(selectors.length).toBeGreaterThan(50);
       expect(selectors).toContainEqual(expect.stringContaining(":where(button)"));
       expect(selectors).toContainEqual(expect.stringContaining(":where(select)"));
 
       expect(reaching(selectors, vendorElements())).toEqual([]);
 
-      // Negative control: with the frame's attribute gone, the same rules do match.
+      // Negative control.
       frame()?.removeAttribute("data-dtb-embed");
       const unguarded = reaching(selectors, vendorElements());
       expect(unguarded).toContainEqual(expect.stringContaining(":where(button)"));
@@ -409,7 +376,7 @@ describe("embed()", () => {
       expect(ringsReaching("link", false)).toEqual([]);
       expect(ringsReaching("field", false)).toEqual([]);
 
-      // Negative control: same elements, opt-out removed — each ring now reaches its element.
+      // Negative control: each ring now reaches its element.
       expect(ringsReaching("link", true)).toEqual([
         expect.stringContaining(':where(a, button, summary, [role="button"], [tabindex])'),
       ]);
@@ -419,8 +386,7 @@ describe("embed()", () => {
     });
 
     it("through the four-line recipe: any element marked data-dtb-embed gets the same exemption", () => {
-      // No kit involved: a hand-rolled extension whose panel root opts out,
-      // the way docs/embedding.md tells an embedder without embed() to.
+      // A hand-rolled extension that opts out, as docs/embedding.md describes.
       const { toolbar } = mountToolbar(null, {
         instanceId: "embed",
         extensions: [
@@ -441,16 +407,14 @@ describe("embed()", () => {
     });
 
     it("and the toolbar's own controls, outside the frame, still get every default", () => {
-      // The guard exempts the embedded subtree and nothing else: the embed
-      // chip's trigger and the retry button on a first-party panel are core's
-      // to style, and the same rules that skip the vendor still match them.
+      // The guard exempts the embedded subtree and nothing else.
       openKitchenSink();
       const trigger = screen.getByRole("button", { name: /^Vendor/ });
       const selectors = injectedSelectors();
       const onTrigger = reaching(selectors, [trigger]);
       expect(onTrigger).toContainEqual(expect.stringContaining(":where(button)"));
       expect(onTrigger).toContainEqual(expect.stringContaining("[data-dev-toolbar] :where(:not("));
-      // And the frame itself — ours, not theirs — keeps border-box.
+      // The frame itself is ours.
       expect(reaching(selectors, [frame() as Element])).toContainEqual(
         expect.stringContaining("[data-dev-toolbar] :where(:not("),
       );
@@ -507,7 +471,7 @@ describe("embed()", () => {
 
     toolbar.openPanel("vendor");
 
-    // Core contained it: an error chip in the panel slot, with the message as its title.
+    // The message is the chip's title.
     const chip = document.querySelector(
       '[data-dtb-part="error-chip"][data-dtb-slot="panel"][data-dtb-ext-id="vendor"]',
     );
@@ -518,10 +482,8 @@ describe("embed()", () => {
       expect.objectContaining({ extensionId: "vendor", slot: "panel" }),
     );
 
-    // The bar is still usable — driven through its own controls, not the
-    // context: clicking the other item's trigger opens *its* panel (which
-    // closes the broken one and unmounts the chip), and clicking the vendor
-    // trigger brings the broken panel, still broken, back.
+    // Clicking the other trigger closes the broken panel; clicking the vendor's brings it back,
+    // still broken.
     fireEvent.click(screen.getByRole("button", { name: "other" }));
     expect(toolbar.activePanelId()).toBe("other");
     expect(screen.getByTestId("dtb-panel-other").textContent).toBe("other panel");
@@ -532,7 +494,7 @@ describe("embed()", () => {
     expect(screen.queryByTestId("dtb-panel-other")).toBeNull();
     expect(document.querySelector('[data-dtb-part="error-chip"]')).not.toBeNull();
 
-    // Retry — core's button — re-renders the slot once the tool stops throwing.
+    // Core's retry button re-renders the slot.
     broken = false;
     fireEvent.click(screen.getByRole("button", { name: "Vendor: error. Retry" }));
     expect(document.querySelector('[data-dtb-part="error-chip"]')).toBeNull();

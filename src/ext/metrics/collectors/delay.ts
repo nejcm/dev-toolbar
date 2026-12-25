@@ -1,16 +1,6 @@
 /**
- * Interaction latency, INP-shaped. [dev-toolbar/ext/metrics]
- *
- * Event Timing may be unavailable. Check `supportedEntryTypes` first and catch
- * `observe()`, which has historically thrown for unknown options in Safari.
- *
- * Entries sharing a non-zero `interactionId` fold into one interaction, whose
- * duration is its longest entry's (see `includeNonInteractions` below for how
- * ids are assigned). Engines without `interactionId` use one record per entry
- * and say so in the hint.
- *
- * The chip shows the *worst* interaction in the rolling window; the panel also
- * shows the latest.
+ * Interaction latency, INP-shaped: entries sharing a non-zero `interactionId` fold into one
+ * interaction as long as its longest entry.
  */
 import { createRingBuffer, createTimeSeries, redact } from "../../../runtime";
 import { formatMs, NOT_AVAILABLE } from "../format";
@@ -35,27 +25,18 @@ export interface InteractionRecord {
 }
 
 export interface DelayCollectorOptions {
-  /** Rolling window for "worst". Default `30000` ms, per §3D. */
+  /** Rolling window for "worst". Default `30000` ms. */
   windowMs?: number;
   /** Entries shorter than this are not reported. Default `16` ms. */
   durationThreshold?: number;
   /**
-   * Interactions retained for the panel. Default `50`. Grouped entries share one slot; candidates
-   * for the window's worst are held outside the ring until they age out, so this affects panel
-   * history and sparkline coverage, not chip accuracy. Each slot retains an object and sample arrays.
+   * Interactions retained for the panel. Default `50`. Affects the panel's history, not the chip's
+   * accuracy.
    */
   historySize?: number;
   /**
-   * Keep entries with `interactionId` 0. Default `false`.
-   *
-   * Per the Event Timing spec's *computing interactionId* algorithm, non-zero
-   * ids go to `keydown`/`keyup`, `pointerdown`/`pointerup`, `click`,
-   * `contextmenu`, and IME-composition `input`; the down event inherits the
-   * completing up event's id. Everything else — `mousedown`/`mouseup`,
-   * `mouseover`/`pointerover`/`pointermove`, `keypress`, composition events,
-   * non-composition `input`, `pointercancel` — gets 0. These are slow
-   * handlers, not interactions; enable this to inspect them, one record each
-   * since they cannot be grouped.
+   * Keep entries with `interactionId` 0, such as `mouseover` or `keypress`. Default `false`: these
+   * are slow handlers, not interactions.
    */
   includeNonInteractions?: boolean;
   /** Milliseconds. Default `{ warn: 200, bad: 500 }`, aligned with INP guidance. */
@@ -74,7 +55,7 @@ export function supportsEventTiming(): boolean {
   if (typeof PerformanceObserver === "undefined") return false;
   const types = (PerformanceObserver as unknown as { supportedEntryTypes?: readonly string[] })
     .supportedEntryTypes;
-  // No list at all means an old polyfill; assume unsupported rather than throwing in observe().
+  // No list means an old polyfill, where observe() may throw.
   return Array.isArray(types) && types.includes("event");
 }
 
@@ -87,33 +68,25 @@ const safeString = (value: unknown): string => {
   }
 };
 
-/**
- * Masks one part of a target description **before** it is joined.
- *
- * `redact()` on a bare string does value-shape matching only — correct here
- * since there's no key, just a value that might *look* like a credential.
- */
+/** Matches by value shape only: there is no key here. */
 const part = (value: string): string => {
   try {
     return redact(value);
   } catch {
-    // Only reachable through a hostile global; this runs inside a
-    // `PerformanceObserver` callback where nothing upstream would catch it.
+    // This runs inside a `PerformanceObserver` callback, where nothing upstream would catch a
+    // throw.
     return "[unreadable]";
   }
 };
 
 /**
- * A DOM target reduced to `tag#id.class`, **with each part masked before the
- * join**. Joining first and redacting after would let a credential-shaped
- * `id` hide behind the `tag` prefix, since redact's value matching is
- * anchored to the whole string.
+ * Each part is masked before the join: a credential-shaped `id` would otherwise hide behind the
+ * `tag` prefix.
  */
 function describe(target: Element | null | undefined): string {
   if (!target || typeof target.tagName !== "string") return "unknown";
   const tag = part(target.tagName.toLowerCase());
-  // `id` is a live DOM attribute, so it's foreign despite the declared type;
-  // safeString avoids a bare String() throwing inside this observer callback.
+  // A live DOM attribute, so foreign despite its declared type.
   const id = target.id ? `#${part(safeString(target.id))}` : "";
   const first =
     typeof target.className === "string" && target.className.trim() !== ""
@@ -122,12 +95,11 @@ function describe(target: Element | null | undefined): string {
   return `${tag}${id}${first}`;
 }
 
-/** Event Timing rounds `duration` to 8 ms; expose the limit in the detail panel. */
+/** Event Timing rounds `duration` to 8 ms. */
 const RESOLUTION_MS = 8;
 
 /**
- * Corrections append sparkline samples because `TimeSeries` cannot update in place. Four samples
- * per ring slot keeps sparkline coverage close to the panel's interaction history.
+ * A correction appends a sample, so this keeps the sparkline about as long as the panel's history.
  */
 const SERIES_SAMPLES_PER_INTERACTION = 4;
 
@@ -142,11 +114,7 @@ export function createDelayCollector(options: DelayCollectorOptions = {}): Colle
 
   const series = createTimeSeries(historySize * SERIES_SAMPLES_PER_INTERACTION);
   const interactions = createRingBuffer<InteractionRecord>(historySize);
-  /**
-   * Live interactions by `interactionId`, so a later `click` entry can be
-   * folded into the `pointerdown` record instead of pushing a second row.
-   * Pruned on eviction, so it never outgrows the ring.
-   */
+  /** So a later `click` folds into its `pointerdown` record. Pruned on eviction. */
   const byId = new Map<number, InteractionRecord>();
   let observerFailed: string | null = null;
   /** Distinct non-zero ids ever seen. */
@@ -155,11 +123,7 @@ export function createDelayCollector(options: DelayCollectorOptions = {}): Colle
   let entriesSeen = 0;
   /** Entries with id 0, reported but not interactions. */
   let nonInteractionEntries = 0;
-  /**
-   * False once an entry lacks a usable `interactionId`. Cleared by `forget()`,
-   * unlike the diagnostics monitor: the hint only renders once a post-reset
-   * record exists, and that record re-derives it.
-   */
+  /** False once an entry lacks a usable `interactionId`. */
   let groupingAvailable = true;
   /** Records no later settled record matches or beats in duration: the window maximum after any expiry. */
   let candidates: InteractionRecord[] = [];
@@ -208,7 +172,6 @@ export function createDelayCollector(options: DelayCollectorOptions = {}): Colle
   };
 
   const remember = (record: InteractionRecord): void => {
-    // Remove an evicted id from the live map.
     if (interactions.size === interactions.capacity) {
       const evicted = interactions.at(0);
       if (
@@ -247,7 +210,7 @@ export function createDelayCollector(options: DelayCollectorOptions = {}): Colle
           const event = entry as EventTiming;
           entriesSeen += 1;
 
-          // Preserve `undefined`: `0` means "not part of an interaction", unlike an omitted id.
+          // Keep `undefined`: `0` means "not part of an interaction".
           const id =
             typeof event.interactionId === "number" && Number.isFinite(event.interactionId)
               ? event.interactionId
@@ -265,9 +228,7 @@ export function createDelayCollector(options: DelayCollectorOptions = {}): Colle
 
           if (existing !== undefined) {
             existing.entries += 1;
-            // Use the earliest entry time regardless of delivery order.
             if (at < existing.at) existing.at = at;
-            // INP uses the longest entry's duration and breakdown.
             if (event.duration > existing.duration) {
               existing.name = event.name;
               existing.duration = event.duration;
@@ -297,7 +258,8 @@ export function createDelayCollector(options: DelayCollectorOptions = {}): Colle
         context.invalidate();
       });
 
-      // Narrowing attempts: full option set, then without threshold, then legacy entryTypes.
+      // `observe()` has thrown for unknown options in Safari, so narrow: all options, no threshold,
+      // then legacy entryTypes.
       const attempts: PerformanceObserverInit[] = [
         { type: "event", buffered: true, durationThreshold } as PerformanceObserverInit,
         { type: "event", buffered: true },
@@ -309,9 +271,7 @@ export function createDelayCollector(options: DelayCollectorOptions = {}): Colle
           observer.observe(init);
           observing = true;
           break;
-        } catch {
-          /* try the next shape */
-        }
+        } catch {}
       }
       if (!observing) {
         observerFailed = "PerformanceObserver.observe() rejected every Event Timing option shape.";
@@ -325,11 +285,8 @@ export function createDelayCollector(options: DelayCollectorOptions = {}): Colle
           try {
             observer.disconnect();
           } finally {
-            // A real restart constructs a new buffered observer, so retained
-            // entries can replay into a new cycle. Clearing does not address
-            // StrictMode's double-invoke, and need not: buffered delivery is
-            // queued as a task, and StrictMode disconnects the first observer
-            // before that task runs.
+            // A restart builds a new buffered observer, which can replay retained entries into the
+            // new cycle.
             forget();
           }
         },

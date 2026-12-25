@@ -45,11 +45,8 @@ export interface ToolbarState {
   /**
    * Extensions registered at runtime through `useDevToolbar().register()`.
    *
-   * @internal Not part of the public surface despite `ToolbarState` being
-   * exported. Holds *only* the dynamic registrations, never the `extensions`
-   * prop, so reading it as "the extension list" is a bug — use
-   * `useDevToolbar().extensions` for the merged list. May change shape or
-   * disappear in a patch release.
+   * @internal Holds only those, never the `extensions` prop; read `useDevToolbar().extensions` for
+   * the merged list.
    */
   registered: readonly DevToolbarExtension[];
 }
@@ -65,16 +62,9 @@ export interface PublicToolbarStore {
   subscribe(listener: () => void): () => void;
   getSnapshot(): ToolbarState;
   /**
-   * The snapshot a server render sees: **the defaults**, resolved but never
-   * read from storage — `useSyncExternalStore` requires the server snapshot
-   * to agree with the first client render, and a server has no access to
-   * persisted preferences, so returning persisted state here caused hydration
-   * to see `position: "top"` where the server HTML said `"bottom"`. One
-   * frozen object built once, so identity never changes mid-render.
-   *
-   * Deliberate consequence: an SSR-side storage adapter is unsupported. Use
-   * `defaultVisible`/`defaultPosition`/`defaultPanelHeight` instead — those
-   * *are* honoured on both sides.
+   * The resolved defaults, never read from storage: hydration must see what the server saw. An
+   * SSR-side storage adapter is therefore unsupported; the `default*` options are honoured on both
+   * sides.
    */
   getServerSnapshot(): ToolbarState;
   setVisible(visible: boolean): void;
@@ -146,11 +136,8 @@ export function createToolbarStore(options: ToolbarStoreOptions): ToolbarStore {
   const { storage } = options;
 
   /**
-   * The single place `?? true` / `?? "bottom"` / `clampPanelHeight` resolve, so
-   * the server snapshot and the storage fallbacks can never disagree about what
-   * a default is. Built once and never mutated — {@link ToolbarStore.getServerSnapshot}
-   * hands this exact object back every call, the identity stability
-   * `useSyncExternalStore` requires of a server snapshot.
+   * Frozen and built once: `useSyncExternalStore` needs a stable server snapshot, and the storage
+   * fallbacks must agree with it.
    */
   const defaults: ToolbarState = Object.freeze({
     visible: options.defaultVisible ?? true,

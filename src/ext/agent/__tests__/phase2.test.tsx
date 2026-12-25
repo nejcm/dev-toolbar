@@ -1,4 +1,3 @@
-/** Phase 2 coverage: input commands, returned values, palette filtering, and v1 compatibility. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup } from "@testing-library/react";
 import { createNullStorage, fakeExtensionApi, renderWithToolbar } from "@nejcm/dev-toolbar/testing";
@@ -96,8 +95,7 @@ describe("an agent sets a specific flag to a specific value in one call", () => 
   it("sets a number flag — which no per-flag command could ever reach", async () => {
     const { applied } = mountFlags();
 
-    // The pre-v2 enumeration only produced `flags.toggle.<key>` for boolean,
-    // non-orphaned flags, so this row had no one-call path at all.
+    // `flags.toggle.<key>` exists only for boolean, non-orphaned flags.
     expect(
       handle()
         .listCommands()
@@ -118,8 +116,7 @@ describe("an agent sets a specific flag to a specific value in one call", () => 
 
   it("sets a specific boolean value rather than flipping whatever was there", async () => {
     mountFlags();
-    // `false` twice: a toggle would land on `true` the second time. The point
-    // of an input-carrying command is that the caller states the value.
+    // `false` twice: a toggle would land on `true` the second time.
     expect(await run("flags.set", { key: "new-header", value: false })).toEqual({ ok: true });
     expect(flagRow("new-header").effective).toBe(false);
     expect(await run("flags.set", { key: "new-header", value: false })).toEqual({ ok: true });
@@ -147,9 +144,8 @@ describe("an agent sets a specific flag to a specific value in one call", () => 
   it("refuses `value: null` on a boolean, string or number flag, and says why", async () => {
     const { applied } = mountFlags();
 
-    // `null` passes `isFlagValue` but is refused by the flag's own declared
-    // type (`typeof null` is "object"): correct, since `vetOverrides` would
-    // discard it on reload, making an override that silently vanishes.
+    // `null` passes `isFlagValue`, but the flag's declared type refuses it, because `vetOverrides`
+    // would discard it on reload.
     for (const key of ["new-header", "theme.name", "search.rank"]) {
       const result = await run("flags.set", { key, value: null });
       expect(result, `${key} accepted null`).toMatchObject({ ok: false, reason: "threw" });
@@ -215,8 +211,7 @@ describe("an agent sets a specific flag to a specific value in one call", () => 
     await run("flags.set", { key: "banner.variant", value: null });
     expect(flagRow("banner.variant")).toMatchObject({ effective: null, overridden: true });
 
-    // Omitting `value` is what clears — it falls back to the app's own "b",
-    // not to `null`. This is the pair the docs previously got backwards.
+    // Omitting `value` is what clears: it falls back to the app's own "b", not to `null`.
     expect(await run("flags.set", { key: "banner.variant" })).toEqual({ ok: true });
     expect(flagRow("banner.variant")).toMatchObject({ effective: "b", overridden: false });
     expect(applied).toEqual([
@@ -274,18 +269,15 @@ describe("an agent sets a specific flag to a specific value in one call", () => 
       required: true,
       description: expect.any(String) as unknown as string,
     });
-    // The polymorphic field is described as a union rather than as a lie.
+    // The polymorphic field is described as a union.
     expect(view?.input?.fields.value).toMatchObject({
       type: ["boolean", "string", "number"],
     });
-    // And `null` is *not* advertised, because the command refuses it for every
-    // non-variant flag — see the `value: null` cases below. A schema field
-    // saying otherwise would send an agent straight into a guaranteed throw.
+    // `null` isn't advertised, because the command refuses it for every non-variant flag.
     const value = view?.input?.fields.value;
     expect(value).toBeDefined();
     expect(value).not.toHaveProperty("nullable");
-    // The description carries the rule instead, since it is conditional on the
-    // named flag and no field of this schema could express it.
+    // The rule depends on the named flag, which no field of this schema can express.
     expect(value?.description).toMatch(/`null` is refused/);
     expect(value?.description).toMatch(/Omit this field to clear/);
   });
@@ -362,14 +354,12 @@ describe("diagnostics.capture resolves the snapshot it captured", () => {
     expect(result.ok).toBe(true);
     const snapshot = (result as { result: Record<string, unknown> }).result;
 
-    // The pre-v2 answer was `true` and a caller had to open the panel or read
-    // the DOM to find out what had been captured.
     expect(snapshot).toBeTypeOf("object");
     expect(snapshot).toHaveProperty("generatedAt");
     expect(snapshot).toHaveProperty("toolbar");
     expect(JSON.stringify(snapshot)).toContain("flags");
 
-    // The stored summary confirms this was the extension's capture.
+    // Confirms this was the extension's own capture.
     expect(published<{ captured: boolean }>("diagnostics").captured).toBe(true);
   });
 
@@ -379,8 +369,7 @@ describe("diagnostics.capture resolves the snapshot it captured", () => {
       extensions: [agentBridge({ instanceId: "test", allowRun: true }), diagnostics()],
     });
     const result = await run("diagnostics.capture");
-    // Not a Map, a class instance or anything carrying a function: those
-    // arrive as `undefined` or throw on the far side of `page.evaluate`.
+    // Anything carrying a function would arrive as `undefined` or throw across `page.evaluate`.
     expect(() => structuredClone((result as { result: unknown }).result)).not.toThrow();
   });
 
@@ -486,23 +475,20 @@ describe("a roster or result that cannot be published as is", () => {
   });
 });
 
-/** `n` nested `{ d: … }` objects wrapping a leaf, so depth is countable. */
 const nest = (n: number): unknown => (n === 0 ? { leaf: "SENTINEL" } : { d: nest(n - 1) });
 
 /**
- * `redact()` walks from depth 0 and truncates any object at depth >=
- * `maxDepth` (8), so a contribution's `data` survives a different number of
- * levels depending on how deep it sits on each of three surfaces:
+ * `redact()` truncates any object at depth >= 8, so how much of a contribution's `data` survives
+ * depends on where it sits:
  *
- * | Path | `data` sits at | Levels kept below its own root |
- * | --- | --- | --- |
- * | A. bridge `read().diagnostics` — `readDiagnosticsRoster()`, per contribution | depth 0 | 7 |
- * | B. bridge `runCommand("diagnostics.capture").result` — `redact(snapshot)` | depth 3 | 4 |
- * | C. bug-report JSON — `renderJson(capture())` | depth 0 | 7 |
+ * A. bridge `read().diagnostics` — depth 0, 7 levels kept.
  *
- * A and C agree (each contribution redacted once, at its own root);
- * B is strictest (a second pass three levels down).
- * `README.md` and `runtime.ts` quote all three numbers; pinned here too.
+ * B. bridge `runCommand("diagnostics.capture").result` — depth 3, 4 levels kept, because of a
+ * second pass.
+ *
+ * C. bug-report JSON, `renderJson(capture())` — depth 0, 7 levels kept.
+ *
+ * The agent `README.md` and `runtime.ts` quote these numbers.
  */
 describe("re-redaction truncates deep contributions, at three pinned depths", () => {
   it("path A — the bridge's roster read keeps seven levels and drops the eighth", () => {
@@ -560,11 +546,8 @@ describe("re-redaction truncates deep contributions, at three pinned depths", ()
   });
 
   it("path C — the bug-report JSON keeps seven, the same as the roster read", () => {
-    // Built directly rather than through a mounted toolbar because this is the
-    // one path the bridge cannot reach: `renderJson(capture())` is what
-    // `diagnostics.copyJson` and `diagnostics.download` write, and nothing
-    // redacts the assembled snapshot — `redactForExport` already redacted each
-    // contribution at its own root (depth 0), which is why seven survive.
+    // Built directly, because the bridge can't reach `renderJson(capture())`. Each contribution was
+    // already redacted at its own root, which is why seven levels survive.
     const controller = new AbortController();
     const runtime = createDiagnosticsRuntime({ id: "diagnostics" });
     runtime.start(
@@ -602,8 +585,7 @@ describe("the palette does not offer a command it cannot run", () => {
       instanceId: "test",
       extensions: [
         agentBridge({ instanceId: "test", allowRun: true }),
-        // `apple: false` pins the chord to Ctrl+K so the keypress below does
-        // not depend on jsdom's `navigator.platform`.
+        // Pins the chord to Ctrl+K whatever jsdom's `navigator.platform` says.
         commandMenu({ apple: false }),
         flags({ flags: CATALOGUE, onOverride: () => {} }),
         themeEditor({ tokens: TOKENS }),

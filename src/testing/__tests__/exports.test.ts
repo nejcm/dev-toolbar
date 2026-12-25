@@ -1,10 +1,6 @@
 /**
- * End-to-end check of the published `./testing` subpath.
- *
- * The consumer test above proves the *module surface*; this one proves the
- * *package surface*: it asks Node itself — not Vite, not an alias — to resolve
- * `@nejcm/dev-toolbar/testing` through `package.json#exports` (self-reference)
- * and to actually import the built file.
+ * Resolves `./testing` through `package.json#exports` with Node itself, not an alias, and imports
+ * the built file.
  */
 import { execFileSync } from "node:child_process";
 import {
@@ -21,8 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// jsdom rewrites `import.meta.url` to an http: URL, so derive the repo root
-// from the process instead. Vitest always runs from the config's directory.
+// jsdom rewrites `import.meta.url` to an http: URL.
 const root = `${process.cwd().replace(/\/$/, "")}/`;
 const pkg = JSON.parse(readFileSync(`${root}package.json`, "utf8")) as {
   exports: Record<string, unknown>;
@@ -30,14 +25,10 @@ const pkg = JSON.parse(readFileSync(`${root}package.json`, "utf8")) as {
 };
 
 const built = existsSync(`${root}dist/testing.js`);
-// Locally, a checkout that has not been built yet should not fail `npm test`.
-// In CI it must: silently dropping the only end-to-end assertions about the
-// published artefact is exactly the failure mode worth catching.
+// An unbuilt checkout may skip these locally, but never in CI.
 const mustBeBuilt = Boolean(process.env["CI"]);
 
-// The exact, sorted `./testing` surface, asserted against both the ESM and
-// CJS builds below. Exact equality, not arrayContaining: an accidental
-// removal or addition to the built output must fail this.
+// Exact, so an accidental addition fails too.
 const EXPECTED_EXPORTS = [
   "cleanupToolbar",
   "createMemoryStorage",
@@ -57,8 +48,7 @@ const EXPECTED_EXPORTS = [
 
 describe("package.json exports", () => {
   it("declares ./testing explicitly, with no wildcard subpaths", () => {
-    // Per-condition `types`, for the reason spelled out in
-    // `src/core/__tests__/boundary.test.ts`, which asserts every other subpath.
+    // Per-condition `types`: see `src/core/__tests__/boundary.test.ts`.
     expect(pkg.exports["./testing"]).toEqual({
       import: { types: "./dist/testing.d.ts", default: "./dist/testing.js" },
       require: { types: "./dist/testing.d.cts", default: "./dist/testing.cjs" },
@@ -98,8 +88,7 @@ if (!built && mustBeBuilt) {
     });
 
     it("exposes the same surface through the require() (CJS) condition", () => {
-      // `__esModule` is a non-enumerable property, so `require()` gives
-      // exactly the named exports with no extra entry to filter out.
+      // `__esModule` is non-enumerable, so there is no extra entry to filter out.
       const names = execFileSync(
         process.execPath,
         [
@@ -125,16 +114,14 @@ if (!built && mustBeBuilt) {
     });
 
     it("never imports @testing-library/react statically", () => {
-      // A static import is hoisted to the top of the bundle and makes the whole
-      // subpath unimportable without the optional peer. A dynamic one does not.
+      // A static import would make the subpath unimportable without the optional peer.
       const source = readFileSync(`${root}dist/testing.js`, "utf8");
       expect(source).not.toMatch(/^\s*import[^;]*from\s*["']@testing-library\/react["']/m);
       expect(source).toContain('import("@testing-library/react")');
     });
 
     it("imports without @testing-library/react installed", () => {
-      // A fixture outside the repo, holding a copy of dist plus react only, so
-      // Node's upward resolution cannot reach this repo's own RTL.
+      // Outside the repo, so Node's upward resolution can't reach this repo's RTL.
       const fixture = mkdtempSync(join(tmpdir(), "dtb-no-rtl-"));
       try {
         const pkgDir = join(fixture, "node_modules", "@nejcm", "dev-toolbar");
@@ -180,15 +167,12 @@ if (!built && mustBeBuilt) {
           message: string;
         };
 
-        // The DOM-free helpers work with no RTL anywhere on disk…
         expect(result.ticks).toEqual([1]);
         expect(result.ext).toBe("x");
         expect(result.layout).toBe("function");
-        // …and the one helper that needs it says so, actionably.
         expect(result.message).toContain("@testing-library/react");
         expect(result.message).toContain("npm install --save-dev");
-        // Both remedy forms, because the dynamic-import one is exactly what is
-        // broken in the runner most likely to need the escape hatch.
+        // Both forms, because the dynamic import is what is broken under Jest.
         expect(result.message).toContain("setTestingLibrary(require('@testing-library/react'))");
         expect(result.message).toContain(
           "setTestingLibrary(await import('@testing-library/react'))",

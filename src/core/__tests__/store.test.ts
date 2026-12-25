@@ -237,10 +237,8 @@ describe("toolbar store", () => {
 });
 
 /**
- * Regression: `getSnapshot` was passed to `useSyncExternalStore` as the
- * server snapshot too — since the store reads storage eagerly at
- * construction, hydration's first client render saw persisted preferences
- * where the server render saw defaults, mismatching every consumer.
+ * Regression: hydration's first client render read persisted preferences where the server rendered
+ * defaults.
  */
 describe("createToolbarStore server snapshot", () => {
   it("returns the resolved defaults, not what is persisted — a server cannot read the browser's storage", () => {
@@ -288,8 +286,6 @@ describe("createToolbarStore server snapshot", () => {
       position: "top",
       panelHeight: MAX_PANEL_HEIGHT,
     });
-    // Nothing persisted, so the two agree — which is the whole point of
-    // resolving the defaults in one place.
     expect(store.getSnapshot()).toEqual(store.getServerSnapshot());
   });
 

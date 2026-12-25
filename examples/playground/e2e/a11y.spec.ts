@@ -13,10 +13,7 @@ interface A11yState {
 const a11y = (t: Toolbar) => t.ext<A11yState>("a11y");
 
 /**
- * Every request whose URL names the peer, from before navigation on. Request
- * timing is the one claim the bridge cannot make — the extension does not know
- * what the network did — so this is the one place a network observation is the
- * assertion; state still goes through the bridge below.
+ * Request timing is the one claim the bridge can't make, so this is the one network observation.
  */
 const watchAxeRequests = (page: Page): string[] => {
   const seen: string[] = [];
@@ -46,7 +43,7 @@ test("loadOn: scan fetches nothing until the first scan, then reports normally",
   expect(requests).toEqual([]);
   expect(await a11y(toolbar)).toMatchObject({ status: "pending", scans: 0, axeVersion: null });
 
-  // At 1280×800 the chip has collapsed into `⋮`, where it is only in the DOM while the menu is open.
+  // At 1280×800 the chip has collapsed into `⋮`, so it is in the DOM only while the menu is open.
   if (!(await toolbar.read()).shell.bar.some((item) => item.id === "a11y")) {
     await toolbar.overflowButton.click();
   }
@@ -62,7 +59,6 @@ test("loadOn: scan fetches nothing until the first scan, then reports normally",
   const report = (await a11y(toolbar))!;
   expect(report.scans).toBe(1);
   expect(report.axeVersion).toMatch(/^\d+\.\d+\.\d+/);
-  // The same rules the eager recipe lists from the top of the page.
   expect(report.groups.flatMap((g) => g.violations.map((v) => v.rule)).sort()).toEqual([
     "button-name",
     "image-alt",
@@ -72,7 +68,7 @@ test("loadOn: scan fetches nothing until the first scan, then reports normally",
   expect(requests.length).toBeGreaterThan(0);
   await expect(page.locator('[data-dtb-part="a11y-unchecked"]')).toHaveCount(0);
 
-  // Cleared is not unchecked: axe stayed loaded, so the invitation must not return.
+  // Axe stayed loaded, so the invitation must not return.
   expect(await toolbar.run("a11y.clear")).toMatchObject({ ok: true });
   await expect.poll(() => a11y(toolbar).then((a) => a?.status)).toBe("pending");
   expect((await a11y(toolbar))?.scans).toBe(1);

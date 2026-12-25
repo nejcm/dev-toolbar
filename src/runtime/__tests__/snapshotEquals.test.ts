@@ -69,7 +69,7 @@ describe("snapshotEquals", () => {
   });
 
   it("compares own properties named like prototype members", () => {
-    // Metric ids are consumer strings: `constructor` and `__proto__` are legal ones.
+    // Metric ids are consumer strings, so `constructor` and `__proto__` are legal.
     const withKey = (key: string, value: string): Record<string, unknown> => {
       const target = record({});
       target[key] = value;
@@ -111,7 +111,7 @@ describe("snapshotEquals", () => {
   });
 
   it("exhausts the stack on a cycle rather than answering", () => {
-    // Snapshots are acyclic by contract; this pins the failure mode, not a feature.
+    // Snapshots are acyclic by contract, so this pins the failure mode.
     const a: Record<string, unknown> = {};
     a["self"] = a;
     const b: Record<string, unknown> = {};
@@ -166,16 +166,15 @@ describe("snapshotEquals", () => {
     });
 
     it("does not ignore a dictionary key that happens to be named `revision`", () => {
-      // The regression PR #81 fixed: `adapterErrors` is keyed by flag name, so a
-      // flag called `revision` must not have its adapter error silently dropped.
+      // Regression: `adapterErrors` is keyed by flag name, so a flag called `revision` must still
+      // count.
       const changed = flagsSnapshot();
       (changed["adapterErrors"] as Record<string, unknown>)["revision"] = "storage still refused";
       expect(flagsEquals(flagsSnapshot(), changed)).toBe(false);
     });
 
     it("does not ignore a nested view whose id happens to be `revision` or `at`", () => {
-      // Metric collector ids are consumer strings that pass id validation, so an
-      // entire custom view lives under `custom.revision`.
+      // A collector id may be `revision` too.
       const metricsEquals = snapshotEquals<Record<string, unknown>>({
         ignorePaths: [["revision"], ["at"]],
       });

@@ -7,9 +7,8 @@ export interface DevToolbarInsetProps extends HTMLAttributes<HTMLDivElement> {
 }
 
 /**
- * Opt-in inset. The bar overlays the app by default; wrap content in this when
- * you would rather pad it out of the way. Collapses to zero padding when the
- * toolbar is disabled or hidden.
+ * Opt-in inset: pads its content clear of the bar, which overlays the app by default. No padding
+ * while the toolbar is disabled or hidden.
  */
 export function DevToolbarInset({ children, style, ...rest }: DevToolbarInsetProps): ReactNode {
   const toolbar = useOptionalDevToolbar();
@@ -17,8 +16,7 @@ export function DevToolbarInset({ children, style, ...rest }: DevToolbarInsetPro
   const settled = toolbar !== null && toolbar.mounted;
   const position = settled ? toolbar.position : "bottom";
   const active = settled && toolbar.enabled && toolbar.visible;
-  // Prefer this instance's own variable; fall back to the unsuffixed name so a
-  // host that sets it by hand still drives the inset.
+  // Falls back to the unsuffixed name so a host that sets it by hand still drives the inset.
   const padding = active
     ? `var(${instanceHeightVariable(toolbar.instanceId)}, var(${HEIGHT_VARIABLE}, 0px))`
     : "0px";

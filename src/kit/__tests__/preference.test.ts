@@ -1,8 +1,6 @@
 /**
- * The throwing-adapter case lives here, once: every extension that persists a
- * preference reads and writes through this module, so its own suite only has
- * to prove "a throwing adapter does not break the panel", not re-prove the
- * storage guard.
+ * The throwing-adapter case lives here once; an extension's own suite only proves its panel
+ * survives one.
  */
 import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 import { STORAGE_PREFIX as CORE_STORAGE_PREFIX, createMemoryStorage } from "@nejcm/dev-toolbar";
@@ -31,7 +29,6 @@ type Tab = (typeof TABS)[number];
 const isTab = (value: unknown): value is Tab | null =>
   value === null || TABS.includes(value as Tab);
 
-/** A raw-string preference with "nothing chosen yet" as its default. */
 const tab: Preference<Tab | null> = {
   key: "tab",
   encoding: "string",
@@ -39,7 +36,6 @@ const tab: Preference<Tab | null> = {
   isValue: isTab,
 };
 
-/** A raw-string preference whose default is a real value. */
 const format: Preference<"markdown" | "json"> = {
   key: "format",
   encoding: "string",
@@ -75,15 +71,13 @@ const throwing = {
 
 describe("readPreference", () => {
   it("reads a raw string back exactly as it was stored, not JSON-wrapped", () => {
-    // A consumer's `tab` persisted before the extension adopted this module:
-    // the bytes are the id itself, and must still read back.
+    // Persisted before the extension adopted this module: the bytes are the id itself.
     const storage = createMemoryStorage({ tab: "network" });
     expect(readPreference(storage, tab)).toBe("network");
   });
 
   it("does not mistake a JSON-looking raw string for JSON", () => {
     const storage = createMemoryStorage({ format: '"json"' });
-    // `"json"` with quotes is not one of the allowed formats; the guard rejects it.
     expect(readPreference(storage, format)).toBe("markdown");
   });
 
@@ -304,9 +298,7 @@ describe("removePreference", () => {
 
 describe("extensionStorageKey", () => {
   it("is the one copy of core's prefix", () => {
-    // The kit may not value-import core, so the prefix is hand-maintained.
-    // This is what closes the gap, the same way contract-version.test.ts
-    // closes the contract number.
+    // The kit may not value-import core, so the prefix is hand-kept.
     expect(STORAGE_PREFIX).toBe(CORE_STORAGE_PREFIX);
   });
 
@@ -441,11 +433,10 @@ describe("readStoredRecord", () => {
       { extensionId: "theme-editor", key: "overrides", storage },
       isString,
     );
-    // `--b` failed the guard and was dropped; the rest survived.
+    // `--b` failed the guard; the rest survived.
     expect(Object.keys(result).sort()).toEqual(["--a", "__proto__"]);
     expect(result["--a"]).toBe("1px");
-    // A plain object, so a consumer's `.hasOwnProperty()` works — and the
-    // persisted `__proto__` stayed an own property rather than a prototype.
+    // A plain object, and the persisted `__proto__` stayed an own property.
     expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
     expect(Object.hasOwn(result, "__proto__")).toBe(true);
     expect(Object.getOwnPropertyDescriptor(result, "__proto__")?.value).toBe("x");
@@ -484,7 +475,6 @@ describe("readStoredRecord", () => {
         isString,
       ),
     ).toEqual({});
-    // Without the param, the switch is off.
     expect(
       readStoredRecord({ extensionId: "theme-editor", key: "overrides", storage }, isString),
     ).toEqual({ "--a": "1px" });
@@ -545,12 +535,9 @@ describe("Preference", () => {
     expectTypeOf<Preference<Tab | null>["encoding"]>().toEqualTypeOf<"string" | "json">();
     expectTypeOf<Preference<"markdown" | "json">["encoding"]>().toEqualTypeOf<"string" | "json">();
     expectTypeOf<Preference<Settings>["encoding"]>().toEqualTypeOf<"json">();
-    // The conditional must not distribute: a union that is not wholly string
-    // would otherwise resolve to `"string" | "json"` and let `setItem` be handed
-    // a number.
+    // Must not distribute, or a mixed union would let `setItem` receive a number.
     expectTypeOf<Preference<string | number>["encoding"]>().toEqualTypeOf<"json">();
 
-    // The good shapes infer at the call site without a `Preference<T>` annotation.
     const storage = createMemoryStorage();
     expectTypeOf(
       readPreference(storage, { key: "tab", encoding: "string", fallback: null, isValue: isTab }),

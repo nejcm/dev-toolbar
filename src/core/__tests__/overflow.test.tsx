@@ -8,14 +8,13 @@ import { installToolbarLayout, type ToolbarLayoutHandle } from "@nejcm/dev-toolb
 const part = (node: Element) => (node as HTMLElement).dataset["dtbPart"];
 let layout: ToolbarLayoutHandle | undefined;
 
-// 60px items, 2px gap, no button measurement so core keeps its 28px fallback.
+// No button measurement, so core keeps its 28px fallback.
 const layoutOf = (barWidth: number, paddingX = 0) =>
   installToolbarLayout({ barWidth, itemWidth: 60, overflowButtonWidth: 0, paddingX, gap: 2 });
 
 /**
- * Select by targets so constructing an observer without observing hosts cannot pass.
- * Item-resize tests flush only the item observer: firing the bar would let
- * `measureWidths` in `read()` carry the test instead of the item-observer path.
+ * Item-resize tests flush only the item observer: firing the bar's would re-measure everything and
+ * carry the test.
  */
 const observerOf = (targetPart: "item" | "bar") =>
   layout!
@@ -23,8 +22,8 @@ const observerOf = (targetPart: "item" | "bar") =>
     .find((observer) => observer.getTargets().some((target) => part(target) === targetPart))!;
 
 afterEach(() => {
-  // Unstub first: `restore()` deletes the fake ResizeObserver, and a later
-  // `unstubAllGlobals()` would put it straight back with no install behind it.
+  // Unstub first: a later `unstubAllGlobals()` would put the fake ResizeObserver back after
+  // `restore()`.
   vi.unstubAllGlobals();
   layout?.restore();
   layout = undefined;
@@ -62,7 +61,6 @@ const renderBar = () =>
     />,
   );
 
-/** `renderBar` with both regions under the test's control. */
 const renderRegions = (
   startItems: readonly DevToolbarExtension[],
   endItems: readonly DevToolbarExtension[],
@@ -137,13 +135,11 @@ describe("OverflowBar", () => {
       act(() => layout!.resize(width));
     };
 
-    // Shrink: the observer callback drives the collapse.
     resize(100);
     expect(idsInBar()).toEqual(["a"]);
     expect(document.querySelector('[data-dtb-part="overflow-button"]')).not.toBeNull();
 
-    // Widen again: sticky cached widths let the collapsed items come back even
-    // though they were not in the DOM to be measured while collapsed.
+    // Sticky cached widths: collapsed items weren't in the DOM to be measured.
     resize(1000);
     expect(idsInBar()).toEqual(["a", "b", "c"]);
     expect(document.querySelector('[data-dtb-part="overflow-button"]')).toBeNull();
@@ -182,14 +178,7 @@ describe("OverflowBar", () => {
   });
 });
 
-/**
- * The `⋮` button lives inside the end region, sharing its width with whatever
- * end-aligned items stayed in the bar — none of the cases above exercise that,
- * since they all pass `endItems={[]}`. `docs/architecture.md` §5 pins `align`
- * picking a region, lowest `priority` collapsing first, and the button's width
- * counting against available space; the button living in the end region is
- * just a fact of the markup (`Overflow.tsx`), not a documented promise.
- */
+/** The `⋮` button lives inside the end region and shares its width. */
 describe("OverflowBar with a non-empty end region", () => {
   const setUp = (width: number) => {
     layout = layoutOf(width);
@@ -207,7 +196,7 @@ describe("OverflowBar with a non-empty end region", () => {
     expect(regionIds("end")).toEqual(["d"]);
 
     fireEvent.click(screen.getByRole("button", { name: "More developer toolbar items" }));
-    // Menu order is start-region items then end-region items, matching the bar.
+    // Start-region items, then end-region items.
     expect(menuIds()).toEqual(["b", "e"]);
   });
 
@@ -245,8 +234,7 @@ describe("OverflowBar with a non-empty end region", () => {
   });
 
   it("re-expands the end region and drops the button when the width returns", () => {
-    // Starts from the 160 case above (b and e collapsed), then widens to 1000,
-    // where all four fit in 4×60 + 3×2 = 246 and nothing collapses.
+    // All four fit in 4×60 + 3×2 = 246.
     setUp(160);
     renderRegions([ext("a", 3), ext("b", 1)], [ext("d", 5), ext("e", 2)]);
     expect(regionIds("end")).toEqual(["d"]);
@@ -259,11 +247,7 @@ describe("OverflowBar with a non-empty end region", () => {
   });
 });
 
-/**
- * `clientWidth` is the bar's *padding box*, and both regions are always
- * rendered with the bar's `gap` between them. Neither is free space, so
- * neither may be filled with items.
- */
+/** `clientWidth` is the padding box, and both regions always render with a gap between them. */
 describe("OverflowBar available width", () => {
   it("keeps the bar's own horizontal padding out of the collapse math", () => {
     // a, b and c are 60 wide with a 2px gap: 3×60 + 2×2 = 184, which fits the
@@ -302,9 +286,8 @@ describe("OverflowBar available width", () => {
   });
 
   it("recollapses when --dtb-padding-x is overridden after mount, because the bar's own reading carries it", () => {
-    // The bar's padding is re-read on every measurement, not cached at mount,
-    // so a later `--dtb-padding-x` override changes the collapse math too.
-    //   200 − 2 (the empty end region's gap) = 198 ≥ 3×60 + 2×2 = 184
+    // Padding is re-read on every measurement. 200 − 2 (the empty end region's gap) = 198 ≥ 3×60 +
+    // 2×2 = 184
     layout = layoutOf(200);
     renderBar();
     expect(regionIds("start")).toEqual(["a", "b", "c"]);
@@ -320,7 +303,7 @@ describe("OverflowBar available width", () => {
     fireEvent.click(screen.getByRole("button", { name: "More developer toolbar items" }));
     expect(menuIds()).toEqual(["b", "c"]);
 
-    // And back: the override is a live reading, not a one-way ratchet.
+    // Not a one-way ratchet.
     act(() => layout!.setPaddingX(0));
     expect(regionIds("start")).toEqual(["a", "b", "c"]);
     expect(document.querySelector('[data-dtb-part="overflow-button"]')).toBeNull();
@@ -364,11 +347,8 @@ describe("OverflowBar available width", () => {
 });
 
 /**
- * The `⋮` popup is a disclosure, not an ARIA menu. Each entry is an
- * extension's own compact slot, which usually renders its own button, and a
- * `menuitem` may not contain interactive content — so the promise is the
- * disclosure one: `aria-expanded` and `aria-controls` on the button, focus
- * moved into the popup on open, Escape closing it and handing focus back.
+ * A disclosure, not an ARIA menu: a `menuitem` may not contain the interactive content extensions
+ * render.
  */
 describe("OverflowBar ⋮ popup", () => {
   const setUp = () => {
@@ -521,13 +501,8 @@ describe("OverflowBar ⋮ popup", () => {
 });
 
 /**
- * Regression: `widthsRef` was written only by a dependency-less
- * `useLayoutEffect`, and the one `ResizeObserver` watched the bar — fixed-height
- * and full-width, so it never fired for a chip growing on its own store
- * change; the cached width stayed stale and the bar never collapsed.
- * Item hosts are `flex: 0 0 auto; max-width: 100%`, so unlike the
- * flex-constrained regions they're genuinely content-sized, and an observer on
- * them catches the growth.
+ * Regression: only the bar was observed, so a chip growing on its own store change was never
+ * re-measured.
  */
 describe("OverflowBar per-item width observation", () => {
   const setUp = (width: number) => {
@@ -540,7 +515,6 @@ describe("OverflowBar per-item width observation", () => {
     );
 
   it("collapses when a chip grows on its own tick — the bar's own box never changes, so only the item observer can see it", () => {
-    // 1000px of bar, three 60px chips: nothing collapses.
     setUp(1000);
     renderBar();
     const item = observerOf("item");
@@ -553,8 +527,7 @@ describe("OverflowBar per-item width observation", () => {
     //   drop b:      900 + 60 + 2 + 2 + 28 = 992 ≤ 998
     layout!.setItemWidth("a", 900, false);
 
-    // Only the item observer fires — the bar's box is unchanged, so firing it
-    // too would let `read()`'s own remeasure carry the test instead of this path.
+    // Only the item observer: the bar's box is unchanged.
     act(() => item.flush());
 
     expect(idsInBar()).toEqual(["a", "c"]);
@@ -567,9 +540,8 @@ describe("OverflowBar per-item width observation", () => {
     const item = observerOf("item");
     const bar = observerOf("bar");
 
-    // Hosts: a flex-constrained region doesn't resize when a child grows.
-    // Regions: an item is max-width:100% of its region, so a wider gap shrinks
-    // the region under several hosts without changing their own widths.
+    // A flex-constrained region doesn't resize when a child grows. A wider gap shrinks the region
+    // but not its hosts.
     const hosts = [
       ...document.querySelectorAll('[data-dtb-part="region"] > [data-dtb-part="item"]'),
     ];
@@ -587,8 +559,7 @@ describe("OverflowBar per-item width observation", () => {
     const item = observerOf("item");
     const bar = observerOf("bar");
 
-    // b and c collapsed into the popup (different part name); only `a` remains
-    // an item host in a region. Regions stay observed throughout regardless.
+    // Collapsed chips have a different part name. Regions stay observed throughout.
     const observed = () =>
       [...item.getTargets()]
         .filter((node) => part(node) === "item")
@@ -625,22 +596,16 @@ describe("OverflowBar per-item width observation", () => {
 
     expect(flip(900)).toEqual(["a", "c"]);
 
-    // The other half of the 2-cycle returns to a decision already held while
-    // the one in hand fits — refused, so the bar settles on the fitting side
-    // rather than wherever a flip count lands.
+    // A return to a decision already held is refused while the one in hand fits.
     expect(flip(60)).toEqual(["a", "c"]);
     expect(flip(900)).toEqual(["a", "c"]);
     expect(flip(60)).toEqual(["a", "c"]);
 
-    // Settled isn't frozen: a chip that genuinely grows never returns to a
-    // decision already held, so it's heard even mid-cycle — the case a flat
-    // flip count couldn't tell from the cycle, previously leaving chips clipped.
-    //   a at 950, b collapsed:      950 + 60 + 2 + 2 + 28 = 1042 > 998
-    //   a at 950, b and c collapsed: 950 + 2 + 28 = 980 ≤ 998
+    // A chip that genuinely grows is heard even mid-cycle. a at 950, b collapsed: 1042 > 998. b and
+    // c collapsed: 980 ≤ 998.
     expect(flip(950)).toEqual(["a"]);
 
-    // The bar's own observer forgets the cycle outright; its `read()`
-    // re-measures, finally acting on the width set during the refused passes.
+    // The bar's own observer forgets the cycle and acts on the width set during the refused passes.
     layout!.resize(999, false);
     layout!.setItemWidth("a", 900, false);
     act(() => bar.flush());
@@ -654,11 +619,8 @@ describe("OverflowBar per-item width observation", () => {
     const bar = observerOf("bar");
     expect(idsInBar()).toEqual(["a", "b", "c"]);
 
-    // `a` is 900 wide while `b` is in the bar, 60 once `b` collapses — different
-    // on the very next layout, with no ResizeObserver delivery in between.
-    // Before the layout effect's readings were filtered too, this looped into
-    // React's "Maximum update depth exceeded". An instance getter, so the fake
-    // layout in `src/testing/layout.ts` stays untouched.
+    // Different on the very next layout, with no delivery in between. This once looped into
+    // "Maximum update depth exceeded".
     const host = document.querySelector<HTMLElement>('[data-dtb-ext-id="a"]')!;
     Object.defineProperty(host, "offsetWidth", {
       configurable: true,
@@ -666,18 +628,15 @@ describe("OverflowBar per-item width observation", () => {
         document.querySelector('[data-dtb-part="region"] > [data-dtb-ext-id="b"]') ? 900 : 60,
     });
 
-    // One delivery starts it, and it converges inside the act: ∅ → {b} → ∅ →
-    // {b}, and the next return to ∅ is refused because ∅ was already held and
-    // {b} fits (992 ≤ 998, against 1024 > 998 for everything in the bar).
+    // ∅ → {b} → ∅ → {b}, and the next return to ∅ is refused: it was already held, and {b} fits.
     act(() => item.flush());
     expect(idsInBar()).toEqual(["a", "c"]);
 
-    // Settled: more deliveries change nothing, and the tree is still mounted.
+    // Settled: more deliveries change nothing.
     act(() => item.flush());
     expect(idsInBar()).toEqual(["a", "c"]);
 
-    // The bar's own observer forgets the cycle, so the loop runs again — and
-    // lands on the fitting side again (992 ≤ 997 at the narrower bar).
+    // The bar's own observer forgets the cycle, so it runs again and settles again.
     layout!.resize(999, false);
     act(() => bar.flush());
     expect(idsInBar()).toEqual(["a", "c"]);
@@ -705,8 +664,7 @@ describe("OverflowBar per-item width observation", () => {
     renderBar();
 
     expect(layout!.getObservers()).toEqual([]);
-    // The window-resize fallback still measures, so the collapse is real; what
-    // must not exist is a polling timer keeping a dead host busy.
+    // The window-resize fallback still measures. What must not exist is a polling timer.
     expect(idsInBar()).toEqual(["a"]);
   });
 });

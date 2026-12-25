@@ -1,25 +1,6 @@
 /**
- * `/ext/a11y`'s `presentation` option, against the real shell.
- *
- * a11y is the first of Group A (the five extensions that route their bar
- * control through the kit `Chip`), so two things get settled here that the
- * other four copy:
- *
- * 1. The parts go in as `Chip`'s children, not its `icon`/`label`/`value`
- *    slots — `ctx.fallback` must be a children tree, so `render` replaces the
- *    control's children, never the `Chip` itself, keeping the dot and
- *    `data-dtb-status` out of the consumer's hands. `/ext/metrics` made the
- *    same call; both directions are pinned below.
- * 2. A preset operates on the short bar word: `label` stays the overflow and
- *    accessible-name identity under every preset, replacing the old
- *    `isOverflowed ? label : "a11y"` swing written by hand.
- *
- * The default output is pinned as two literal strings (bar and `⋮` menu).
- * `resolveCompactParts` answering `null` for `"default"` is what makes
- * byte-identity structural; the string is what makes it evidence.
- *
- * `loadOn: "scan"` throughout so nothing imports axe-core — these tests are
- * about the chip's markup, with the report staying `pending`.
+ * The parts are the `Chip`'s children, not its slots, so `render` can't take the dot or
+ * `data-dtb-status`. `loadOn: "scan"` throughout, so nothing imports axe-core.
  *
  * [dev-toolbar/plans/bar-presentation-icons-v1 §4]
  */
@@ -31,11 +12,7 @@ import { a11y } from "../index";
 import type { A11yOptions } from "../index";
 import type { A11yReport, AxeLike } from "../types";
 
-/**
- * Tears down any already-mounted toolbar first — the testing helpers query
- * the document rather than one root, so a leftover toolbar would answer for
- * the new one.
- */
+/** Tears down first: the testing helpers query the document, not one root. */
 const mount = (options: A11yOptions = {}) => {
   cleanupToolbar();
   const extension = a11y({ loadOn: "scan", ...options });
@@ -45,7 +22,6 @@ const mount = (options: A11yOptions = {}) => {
   });
 };
 
-/** The bar chip. */
 const barChip = (options: A11yOptions = {}): HTMLElement => {
   const { toolbar } = mount(options);
   const chip = toolbar.item("a11y")?.querySelector<HTMLElement>('[data-dtb-part="a11y-chip"]');
@@ -60,7 +36,6 @@ const barTrigger = (options: A11yOptions = {}): HTMLElement => {
   return trigger as HTMLElement;
 };
 
-/** The `⋮` row, with the bar collapsed to nothing. */
 const overflowTrigger = (options: A11yOptions = {}): HTMLElement => {
   const { toolbar } = mount(options);
   toolbar.resize(60);
@@ -74,13 +49,7 @@ const overflowTrigger = (options: A11yOptions = {}): HTMLElement => {
 const overflowChip = (options: A11yOptions = {}): HTMLElement =>
   overflowTrigger(options).querySelector('[data-dtb-part="a11y-chip"]') as HTMLElement;
 
-/**
- * The chip's text span, now selected by its `data-dtb-part` rather than
- * structurally (it used to be the one unnamed child span, since naming it
- * would've changed the pinned bytes below — that naming is this commit).
- * No `data-dtb-kind="label"`: that's what the kit sheet tints with
- * `--dtb-muted`, and recolouring this chip is a separate decision.
- */
+/** Deliberately no `data-dtb-kind="label"`: the kit sheet tints it. */
 const text = (chip: Element): string | null =>
   chip.querySelector('[data-dtb-part="a11y-label"]')?.textContent ?? null;
 
@@ -90,7 +59,6 @@ const value = (chip: Element): string | null =>
 const icons = (element: Element): number =>
   element.querySelectorAll('[data-dtb-part="a11y-icon"]').length;
 
-/** A consumer's own inline `<svg>` — the proof that nothing was bundled. */
 const ICON = (
   <svg viewBox="0 0 16 16" data-icon="wheelchair">
     <circle cx="8" cy="8" r="7" />
@@ -100,8 +68,7 @@ const ICON = (
 afterEach(cleanupToolbar);
 
 describe("the default presentation", () => {
-  // The exact markup that shipped before `presentation` existed. Regenerate
-  // only against a deliberate, documented change to a11y's bar DOM.
+  // Regenerate only against a deliberate change to a11y's bar DOM.
   const DEFAULT_TRIGGER =
     '<button type="button" data-dtb-part="trigger" aria-expanded="false"' +
     ' aria-label="Accessibility (a11y), pending" title="Accessibility: click to scan this page">' +
@@ -112,7 +79,7 @@ describe("the default presentation", () => {
     '<span data-dtb-kind="value" data-dtb-severity="unknown" data-dtb-part="a11y-value">' +
     "scan</span></span></button>";
 
-  // The same tree with the full label — the only thing the `⋮` menu changes.
+  // The full label is the only thing the `⋮` menu changes.
   const DEFAULT_OVERFLOW_TRIGGER = DEFAULT_TRIGGER.replace(
     '<span data-dtb-part="a11y-label">a11y</span>',
     '<span data-dtb-part="a11y-label">Accessibility</span>',
@@ -127,8 +94,7 @@ describe("the default presentation", () => {
   });
 
   it('is what an explicit "default" and a bare icon both resolve to', () => {
-    // An icon with no preset that paints it does nothing — the four knobs are
-    // meaningless apart, which is why they are one option.
+    // An icon with no preset that paints it does nothing.
     expect(barTrigger({ presentation: { preset: "default", icon: ICON } }).outerHTML).toBe(
       DEFAULT_TRIGGER,
     );
@@ -138,16 +104,12 @@ describe("the default presentation", () => {
 
 interface PresetRow {
   preset: CompactPreset;
-  /** In the bar, with an icon supplied. */
   bar: { icon: boolean; text: string | null; value: string | null };
-  /** In the `⋮` menu, with an icon supplied. */
   menu: { icon: boolean; text: string | null; value: string | null };
-  /** In the bar, with no icon supplied. */
   bareBar: { text: string | null; value: string | null };
 }
 
-// Every member of the preset union, in both places. The completeness check
-// below fails if a member goes missing.
+// The completeness check below fails if a preset goes missing.
 const PRESETS: readonly PresetRow[] = [
   {
     preset: "default",
@@ -158,8 +120,7 @@ const PRESETS: readonly PresetRow[] = [
   {
     preset: "icon",
     bar: { icon: true, text: null, value: null },
-    // Guarantee 2 forces text in the menu, and only text — losing the readout
-    // the default row paints is intentional, pinned as a decision.
+    // Guarantee 2 forces text only in the menu; losing the readout is intentional.
     menu: { icon: true, text: "Accessibility", value: null },
     // Guarantee 1: an icon-only preset with no icon paints text, never nothing.
     bareBar: { text: "a11y", value: null },
@@ -171,8 +132,7 @@ const PRESETS: readonly PresetRow[] = [
     bareBar: { text: null, value: "scan" },
   },
   {
-    // The short bar word, the full label in the menu: the "which text" rule,
-    // asserted rather than described.
+    // The short word in the bar, the full label in the menu.
     preset: "icon-label",
     bar: { icon: true, text: "a11y", value: null },
     menu: { icon: true, text: "Accessibility", value: null },
@@ -180,7 +140,6 @@ const PRESETS: readonly PresetRow[] = [
   },
   {
     preset: "label",
-    // "label" names no icon, so a supplied one is not painted.
     bar: { icon: false, text: "a11y", value: null },
     menu: { icon: false, text: "Accessibility", value: null },
     bareBar: { text: "a11y", value: null },
@@ -221,7 +180,6 @@ describe("presets", () => {
   });
 
   it.each(PRESETS)("$preset in the bar, with no icon supplied", ({ bareBar, preset }) => {
-    // The bare-preset shorthand, which is the 90% call: `presentation: "icon"`.
     const chip = barChip({ presentation: preset });
     expect(icons(chip)).toBe(0);
     expect(text(chip)).toBe(bareBar.text);
@@ -238,7 +196,7 @@ describe("presets", () => {
       expect(
         chip.querySelector('[data-dtb-part="a11y-dot"]')?.getAttribute("data-dtb-severity"),
       ).toBe("unknown");
-      // A preset changes text, not state — and never the trigger's identity.
+      // A preset changes text, not state.
       expect(trigger.getAttribute("aria-label")).toBe("Accessibility (a11y), pending");
       expect(trigger.getAttribute("aria-expanded")).toBe("false");
       expect(trigger.getAttribute("title")).toBe("Accessibility: click to scan this page");
@@ -257,11 +215,8 @@ describe("presets", () => {
 
 describe("a scanned state", () => {
   /**
-   * Everything above runs in `pending` (dot and value both `"unknown"`), so a
-   * wrong severity *source* would still pass. Here a scan drives the value's
-   * `data-dtb-severity` (written by hand — the price of putting parts in the
-   * chip's children rather than `Chip`'s value slot) and the dot's `Chip
-   * severity` to a real value, proving both sources agree.
+   * Everything above runs in `pending`, where a wrong severity source would still pass. Here a scan
+   * gives the value and the dot a real one.
    */
   const CRITICAL = {
     violations: [
@@ -300,8 +255,7 @@ describe("a scanned state", () => {
     expect(
       chip.querySelector('[data-dtb-part="a11y-dot"]')?.getAttribute("data-dtb-severity"),
     ).toBe("bad");
-    // Outside `pending`: the preset changed the text, not the state — the
-    // status, the dot's severity and the violation count all survive it.
+    // The status, the dot's severity and the violation count all survive the preset.
     expect(chip.getAttribute("data-dtb-status")).toBe("ok");
     expect(trigger.getAttribute("aria-label")).toBe("Accessibility (a11y), 1 violation");
     expect(text(chip)).toBeNull();
@@ -346,8 +300,7 @@ describe("the render callback", () => {
     const trigger = barTrigger({ presentation: { preset: "icon-value", icon: ICON, render } });
     const chip = trigger.querySelector('[data-dtb-part="a11y-chip"]') as HTMLElement;
     expect(chip.querySelector('[data-dtb-part="a11y-custom"]')?.textContent).toBe("pending scan");
-    // The consumer's node replaces only the parts, never the chip — the dot
-    // and state attribute are not the render callback's to lose (see docblock, 1).
+    // Replaces the parts, not the chip.
     expect(chip.querySelector('[data-dtb-part="a11y-dot"]')).not.toBeNull();
     expect(chip.getAttribute("data-dtb-status")).toBe("pending");
     expect(trigger.getAttribute("aria-label")).toBe("Accessibility (a11y), pending");
@@ -357,9 +310,8 @@ describe("the render callback", () => {
     expect(contexts[0]?.isPanelOpen).toBe(false);
     expect(contexts[0]?.icon).toBe(ICON);
 
-    // Honoured in the ⋮ menu too (ADR-004's deviation from "always paint
-    // text", via `isOverflowed`). Unlike metrics' rows, this keeps its own
-    // `aria-label`, so an icon-only callback still leaves a named button.
+    // Honoured in the ⋮ menu too (ADR-004); the row's own `aria-label` still names an icon-only
+    // callback.
     const menu = overflowTrigger({ presentation: { render } });
     expect(menu.querySelector('[data-dtb-part="a11y-custom"]')?.textContent).toBe("pending scan");
     expect(menu.querySelector('[data-dtb-part="a11y-dot"]')).not.toBeNull();
@@ -376,8 +328,7 @@ describe("the render callback", () => {
   });
 
   it("returning ctx.fallback paints exactly what the preset would have", () => {
-    // `fallback` is the same construction rendered as the preset, so deferring
-    // to it is exact by construction, not mimicry.
+    // `fallback` is built the same way as the preset render, so deferring is exact.
     const presetOnly = barTrigger({ presentation: { preset: "icon-value", icon: ICON } });
     const deferred = barTrigger({
       presentation: {
@@ -415,26 +366,15 @@ describe("the accessible-name override", () => {
   });
 
   it("ignores a whitespace-only override rather than leaving the control unnamed", () => {
-    // An icon-only control with no name is exactly what this extension would
-    // flag on the toolbar's own bar.
+    // An icon-only control with no name is what this extension itself reports.
     const trigger = barTrigger({ presentation: { preset: "icon", icon: ICON, name: () => "   " } });
     expect(trigger.getAttribute("aria-label")).toBe("Accessibility (a11y), pending");
   });
 });
 
 /**
- * The accessible name, after the Label-in-Name fix.
- *
- * The trigger used to be named `"Accessibility, pending"` while the bar
- * painted `a11y`, matching nothing for a speech-input user (WCAG 2.5.3). The
- * name is now `${label} (a11y)`, leading with `label` because a screen reader
- * reads "a11y" as "a eleven y" — the parenthesised form still contains the
- * `⋮` row's full text.
- *
- * No `aria-describedby` came with it: the status the visible `scan` stands
- * for is already in the name (`, pending`), and with none, `title` is read as
- * the description. `/ext/metrics` is the one chip that needs the attribute
- * instead.
+ * The bar paints `a11y`, so WCAG 2.5.3 needs that word in the name. No `aria-describedby`: the
+ * status is already in the name.
  */
 describe("the accessible name", () => {
   it("contains the short word the bar paints, led by the label", () => {
@@ -455,9 +395,7 @@ describe("the accessible name", () => {
 
   it("leaves the description to title rather than adding an aria-describedby", () => {
     const trigger = barTrigger();
-    // The name carries the status the span abbreviates; `title` repeats it
-    // with more context, and a browser reads `title` as the description when
-    // nothing else supplies one.
+    // `title` repeats the status with more context, and a browser reads it as the description.
     expect(trigger.getAttribute("aria-label")).toContain("pending");
     expect(trigger.getAttribute("title")).toBe("Accessibility: click to scan this page");
     expect(trigger.getAttribute("aria-describedby")).toBeNull();

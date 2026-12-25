@@ -1,23 +1,12 @@
 /**
- * `/ext/overlays` styles. [dev-toolbar/ext/overlays]
- *
- * Same rules as core and the other extensions: layered under `dev-toolbar`,
- * scoped by `[data-dev-toolbar]`, `--dtb-*` tokens, `ovl-*` parts.
- *
- * Exception: the drawing surface's four `!important` declarations
- * (`pointer-events`, `z-index`, `position`, `inset`). Layered CSS is designed
- * to lose to unlayered author CSS, but a stray unlayered `div {
- * pointer-events: auto }` would re-enable pointer events on the surface and
- * let it swallow every click in the page (review demonstrated exactly that).
- * `!important` reverses layer priority, so this beats it; only a rule
- * deliberately targeting this part inside `@layer dev-toolbar` can still
- * override it.
+ * Styles for `/ext/overlays`. The surface's four `!important` declarations are deliberate: a
+ * stray unlayered `div { pointer-events: auto }` would otherwise let it swallow every click in
+ * the page. Do not remove them.
  */
 import { KIT_CSS, createStyleInjector, ensureKitStyles } from "@nejcm/dev-toolbar/kit";
 
 const OVERLAYS_EXTENSION_CSS = String.raw`@layer dev-toolbar {
   [data-dev-toolbar] [data-dtb-part="ovl-surface"] {
-    /* Four !important declarations — see file header. Do not remove. */
     position: fixed !important;
     inset: 0 !important;
     z-index: -1 !important;
@@ -34,8 +23,6 @@ const OVERLAYS_EXTENSION_CSS = String.raw`@layer dev-toolbar {
     pointer-events: none !important;
   }
 
-  /* ---- Column grid ---- */
-
   [data-dev-toolbar] [data-dtb-part="ovl-grid"] {
     position: absolute;
     inset: 0;
@@ -48,14 +35,11 @@ const OVERLAYS_EXTENSION_CSS = String.raw`@layer dev-toolbar {
   }
 
   [data-dev-toolbar] [data-dtb-part="ovl-grid-columns"] {
-    /* left + translateX(-50%) centres symmetrically without RTL mirroring;
-       inset-inline-start: 50% would NOT be equivalent under dir="rtl". */
+    /* Physical on purpose: inset-inline-start: 50% is not equivalent under rtl. */
     left: 50%;
     right: auto;
     transform: translateX(-50%);
   }
-
-  /* ---- Element inspector ---- */
 
   [data-dev-toolbar] [data-dtb-part="ovl-box"] {
     position: absolute;
@@ -102,8 +86,6 @@ const OVERLAYS_EXTENSION_CSS = String.raw`@layer dev-toolbar {
     color: var(--dtb-muted);
   }
 
-  /* ---- Focus order ---- */
-
   [data-dev-toolbar] [data-dtb-part="ovl-focus-box"] {
     position: absolute;
     box-sizing: border-box;
@@ -140,7 +122,6 @@ const OVERLAYS_EXTENSION_CSS = String.raw`@layer dev-toolbar {
   [data-dev-toolbar] [data-dtb-part="ovl-notice"] {
     position: absolute;
     top: 8px;
-    /* left + translateX(-50%) centres symmetrically without RTL mirroring. */
     left: 50%;
     transform: translateX(-50%);
     padding: 2px 8px;
@@ -150,14 +131,10 @@ const OVERLAYS_EXTENSION_CSS = String.raw`@layer dev-toolbar {
     border: 1px solid var(--dtb-border);
   }
 
-  /* ---- Bar chip ---- */
-
   [data-dev-toolbar] [data-dtb-part="ovl-chip"][data-dtb-active="true"]
     [data-dtb-part="ovl-dot"] {
     background: var(--dtb-accent);
   }
-
-  /* ---- Panel ---- */
 
   [data-dev-toolbar] [data-dtb-part="ovl-panel"] {
     display: flex;
@@ -166,7 +143,7 @@ const OVERLAYS_EXTENSION_CSS = String.raw`@layer dev-toolbar {
     max-width: 720px;
   }
 
-  /* part+kind pair keeps this padding override above the kit's row default. */
+  /* The part and kind pair outranks the kit's row default. */
   [data-dev-toolbar] [data-dtb-part="ovl-row"][data-dtb-kind="row"] {
     grid-template-columns: auto 1fr;
     gap: var(--dtb-space-1) var(--dtb-space-2);
@@ -218,9 +195,7 @@ const OVERLAYS_EXTENSION_CSS = String.raw`@layer dev-toolbar {
     color: var(--dtb-danger);
   }
 
-  /* No data-dtb-bleed here for the same reason as the theme editor's masthead:
-     this panel caps itself at 720px, so its rule belongs to that measure and
-     not to the panel's inline edges. */
+  /* No data-dtb-bleed: this panel caps itself at 720px, so its rule belongs to that measure. */
   [data-dev-toolbar] [data-dtb-part="ovl-actions"] {
     display: flex;
     align-items: center;
@@ -232,7 +207,7 @@ const OVERLAYS_EXTENSION_CSS = String.raw`@layer dev-toolbar {
 }
 `;
 
-// Self-contained manual CSS deliberately repeats KIT_CSS; automatic injection deduplicates it.
+// Repeats KIT_CSS so the export stands alone; automatic injection deduplicates it.
 export const OVERLAYS_CSS = `${KIT_CSS}\n${OVERLAYS_EXTENSION_CSS}`;
 
 const injectOverlaysStyles = createStyleInjector("ext-overlays", OVERLAYS_EXTENSION_CSS);

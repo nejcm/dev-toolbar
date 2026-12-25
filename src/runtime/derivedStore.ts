@@ -1,22 +1,12 @@
-/**
- * Revision-owned snapshot publication. [dev-toolbar/runtime]
- *
- * Compares whole snapshots by default (`snapshotEquals`); `signature` overrides
- * that. Passing revision into the builder prevents export reads from advancing it
- * (see "advances revision only on publish, not on export reads" in
- * src/ext/environment/__tests__/runtime.test.ts). `getSnapshot()` returns
- * published state; `peek()` returns the latest write; `read()` builds fresh
- * state without writing or advancing revision.
- */
 import { snapshotEquals } from "./snapshotEquals";
 import type { SnapshotEqualsOptions } from "./snapshotEquals";
 import { createThrottledStore } from "./throttledStore";
 import type { CreateThrottledStoreOptions, ThrottledStore } from "./throttledStore";
 
 export interface DerivedStore<T> extends ThrottledStore<T> {
-  /** Builds at the current revision without advancing it or writing to the store. */
+  /** Builds fresh state without publishing it or advancing the revision, so exports can call it. */
   read(): T;
-  /** Synchronously advances revision and writes a fresh build, even when the build compares equal. */
+  /** Advances the revision and writes a fresh build, even when it compares equal. */
   rebuild(): void;
 }
 
@@ -26,7 +16,10 @@ export interface CreateDerivedStoreOptions<T>
   signature?: (snapshot: T) => string;
 }
 
-/** Builds initially at revision 0; rebuilds advance revision before building and use the throttle to publish. */
+/**
+ * A throttled store that owns its snapshot's revision. `getSnapshot()` is the published state and
+ * `peek()` the latest write.
+ */
 export function createDerivedStore<T>(
   build: (revision: number) => T,
   options: CreateDerivedStoreOptions<T> = {},

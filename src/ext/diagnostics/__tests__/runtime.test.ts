@@ -1,12 +1,6 @@
 /**
- * The snapshot builder, attacked on purpose.
- *
- * Everything this extension produces goes into a ticket, so the tests that
- * matter are the ones that try to get a credential out of it: nested under an
- * innocent key, hidden in a value shape rather than a key, behind a getter that
- * throws, inside a contribution that will not serialise. And the other half of
- * the job — that a snapshot which could not read something *says so*, in the
- * output, not only in a console nobody will see.
+ * Everything here goes into a ticket, so most tests try to get a credential out of the snapshot.
+ * The rest prove that a snapshot which couldn't read something says so in its output.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { REDACTED } from "../../../runtime";
@@ -37,7 +31,6 @@ const storage = () => {
 
 type Roster = readonly ExtensionDiagnostics[] | (() => readonly ExtensionDiagnostics[]);
 
-/** A minimal `ExtensionRuntimeApi` with a controllable diagnostics roster. */
 const api = (roster: Roster = []): ExtensionRuntimeApi =>
   fakeExtensionApi({
     storage: storage(),
@@ -61,10 +54,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/* -------------------------------------------------------------------------- */
-/* Redaction, adversarially                                                    */
-/* -------------------------------------------------------------------------- */
-
 describe("redaction on the way in", () => {
   it("masks a credential nested under innocent keys, at depth", () => {
     const { runtime, stop } = started({}, [
@@ -86,7 +75,7 @@ describe("redaction on the way in", () => {
 
     expect(json).not.toContain("rt-nested-secret");
     expect(json).toContain(REDACTED);
-    // Not over-masked: the sibling is still readable, or the snapshot is useless.
+    // Not over-masked: the sibling is still readable.
     expect(json).toContain("Ada");
     stop();
   });
@@ -110,16 +99,13 @@ describe("redaction on the way in", () => {
     expect(json).toContain("Bearer [redacted]");
     expect(json).not.toContain("aaaaaaaa.bbbbbbbb.cccccccc");
     expect(json).not.toContain("super-secret");
-    // The rest of the URL survives, so the row is still worth reading.
     expect(json).toContain("page=2");
     stop();
   });
 
   it("does NOT catch a bare secret under an innocent key — the documented limit", () => {
-    // `redact()` is key- and value-shape matching, not a scanner. Pinning the
-    // limit is the point: a test suite that only demonstrated successes would
-    // imply a guarantee this extension does not make, and the panel exists
-    // precisely so a human is the last check.
+    // Known limit, pinned: `redact()` matches keys and value shapes and is not a scanner. The panel
+    // exists so a human is the last check.
     const { runtime, stop } = started({}, [
       { id: "x", label: "X", status: "ok", data: { memo: "tok-live-abcdef" } },
     ]);
@@ -128,11 +114,8 @@ describe("redaction on the way in", () => {
   });
 
   it("redacts before serialising, which is what the Markdown proves", () => {
-    // §11.3's trap: had the builder stringified the contribution and then
-    // redacted the string, every nested key would have been characters in a
-    // value and this token would be in the ticket verbatim. The Markdown is the
-    // interesting side because it fences JSON *inside* text — the exact shape
-    // that tempted the wrong order.
+    // Stringify-then-redact would leak this: every nested key would be characters in a value. The
+    // Markdown fences JSON inside text.
     const { runtime, stop } = started({}, [
       {
         id: "env",
@@ -148,11 +131,8 @@ describe("redaction on the way in", () => {
   });
 
   it("masks the page URL and the referrer by name, not by luck", () => {
-    // The address bar after an OAuth implicit callback is the single most
-    // likely credential carrier in the whole snapshot, so `readPage` calls
-    // `redactUrl` on it explicitly rather than hoping the generic value pass
-    // recognises the string. `history.replaceState` is how jsdom lets a test
-    // put a real query on `location`.
+    // The URL after an OAuth implicit callback is the likeliest credential carrier.
+    // `history.replaceState` lets a test put a real query on `location`.
     const original = `${location.pathname}${location.search}${location.hash}`;
     history.replaceState({}, "", "/cb?access_token=leaky&page=2");
     const referrer = Object.getOwnPropertyDescriptor(Document.prototype, "referrer");
@@ -172,16 +152,14 @@ describe("redaction on the way in", () => {
     expect(json).not.toContain("leaky");
     expect(json).not.toContain("also-leaky");
     expect(snapshot.page.url).toContain("access_token=[redacted]");
-    // Not over-masked: the innocent half of the query survives.
     expect(snapshot.page.url).toContain("page=2");
     expect(snapshot.page.referrer).toContain("client_secret=[redacted]");
     stop();
   });
 
   it("redacts a long task's container attribution", () => {
-    // The monitor already runs `redactUrl` over `containerSrc`; this is the
-    // reader's own pass, which catches a credential-shaped value in the
-    // container *name* — markup the host page controls.
+    // The reader's own pass, for a credential-shaped container name; the monitor already masks
+    // `containerSrc`.
     let emit: ((entries: unknown[]) => void) | null = null;
     class Fake {
       static supportedEntryTypes = ["longtask", "event", "layout-shift"];
@@ -223,22 +201,13 @@ describe("redaction on the way in", () => {
   });
 
   it("redacts a contributor's thrown message, through the real pipeline", () => {
-    // Deliberately routed through `collectDiagnostics` with an extension that
-    // genuinely throws, rather than through a hand-built roster entry.
-    //
-    // The version this replaces handed the reader a *bare* URL as `error` — a
-    // string core never emitted, because core used to join `"Error: " + message`
-    // first. So the test passed while the real pipeline leaked: the anchored
-    // matcher cannot see an `https://` behind a prefix. A fixture that cannot
-    // be produced by the code under test proves nothing about the code under
-    // test, and this one actively reassured a reader that error text carrying a
-    // URL was scrubbed.
+    // Through `collectDiagnostics` with an extension that really throws. A hand-built roster entry
+    // once hid a leak: core never emits a bare URL as `error`.
     const failing: DevToolbarExtension = {
       id: "net",
       label: "Net",
       diagnostics: () => {
-        // What fetch, undici and axios all throw: the request URL in the
-        // message.
+        // What fetch, undici and axios throw: the request URL in the message.
         throw new Error("https://api.test/refresh?refresh_token=super-secret");
       },
     };
@@ -247,7 +216,6 @@ describe("redaction on the way in", () => {
 
     expect(renderJson(snapshot)).not.toContain("super-secret");
     expect(renderMarkdown(snapshot)).not.toContain("super-secret");
-    // The name still survives, in front of the masked message.
     expect(find(snapshot, "net")?.error).toBe(
       "Error: https://api.test/refresh?refresh_token=[redacted]",
     );
@@ -256,9 +224,7 @@ describe("redaction on the way in", () => {
   });
 
   it("redacts the error's name as well as its message", () => {
-    // `error.name` is a writable own property, not a class identifier the
-    // runtime guarantees, so it is foreign data on both sides of a join this
-    // package performs. Masking only the message was half the rule.
+    // `error.name` is a writable own property, so it is foreign data too.
     const named = (name: string, message: string) => {
       const error = new Error(message);
       error.name = name;
@@ -287,7 +253,6 @@ describe("redaction on the way in", () => {
     expect(corpus).not.toContain("aaaaaaaa.bbbbbbbb.cccccccc");
     expect(find(snapshot, "net")?.error).toBe("Bearer [redacted]: boom");
     expect(snapshot.omissions.find((o) => o.id === "app")?.reason).toContain("[redacted]: nope");
-    // An ordinary name is left alone, or every report would be unreadable.
     stop();
   });
 
@@ -305,8 +270,7 @@ describe("redaction on the way in", () => {
   });
 
   it("redacts a source's and an app getter's thrown message", () => {
-    // The two sibling paths through this extension's own `describeParts`,
-    // which had the identical join.
+    // The two sibling paths through `describeParts`.
     const { runtime, stop } = started({
       app: () => {
         throw new Error("https://idp.test/token?access_token=APP-LEAK");
@@ -336,12 +300,7 @@ describe("redaction on the way in", () => {
   });
 
   it("tags a getter that throws while redact() walks it, instead of surfacing its message", () => {
-    // `redact()` used to be able to throw here, and `finish()` caught that and
-    // reported it as a failure (masking the exception's own message via
-    // `describeSafely` → `redactText` first). `redact()` now absorbs the
-    // throw itself and tags the property, so the contribution comes back
-    // "ok" with the one hostile property tagged, instead of the whole
-    // contribution failing.
+    // `redact()` absorbs the throw and tags the property, so the contribution comes back "ok".
     const hostile = {
       get detail(): string {
         throw new Error("https://api.test/x?client_secret=WALK-LEAK");
@@ -357,15 +316,11 @@ describe("redaction on the way in", () => {
   });
 
   it("redacts the failed-snapshot omission reason", () => {
-    // The worst place to miss it: the omissions banner of the very report that
-    // says nothing below it is complete. This path had no redaction at all.
+    // Regression: the omissions banner had no redaction at all.
     vi.spyOn(console, "error").mockImplementation(() => {});
     const runtime = createDiagnosticsRuntime({
       sources: {
-        // Not an array, so the `for…of` in the build throws — and the value it
-        // throws with is under our control here only because `Symbol.iterator`
-        // is the thing missing; the message is the engine's. So force a
-        // credential-carrying message explicitly.
+        // Not an array, so the `for…of` in the build throws, here with a credential in the message.
         [Symbol.iterator]: () => {
           throw new Error("https://api.test/boot?password=BUILD-LEAK");
         },
@@ -380,10 +335,8 @@ describe("redaction on the way in", () => {
   });
 
   it("does not pretend to find a credential embedded in a sentence", () => {
-    // The prose masker's documented limit (`redactProse()` masks a whole-value
-    // credential and every `scheme://…` run, not a bare `Bearer …` inside a
-    // sentence), pinned so nobody reads the test above as a guarantee that
-    // error text is scrubbed.
+    // Known limit, pinned: `redactProse()` masks a whole-value credential and every `scheme://…`
+    // run, not a bare `Bearer …` in a sentence.
     const { runtime, stop } = started({}, [
       {
         id: "net",
@@ -420,27 +373,15 @@ describe("redaction on the way in", () => {
     ]);
     runtime.capture();
     expect(runtime.maskedCount()).toBe(2);
-    // The panel's count and the footer of the very text it displays must agree.
-    // They did not: the footer says ``masked as `[redacted]` `` and the first
-    // version counted occurrences in the rendered Markdown, so it counted its
-    // own sentence. Found in a browser, at 6 against 5.
+    // Regression: the first version counted the footer's own mention of the mask.
     expect(runtime.render("markdown")).toContain("2 values masked");
     expect(runtime.render("json")).toContain("apiKey");
     stop();
   });
 
   it("counts a mask that went into a URL query", () => {
-    // The OAuth-callback shape, which §11.3 and this extension both call the
-    // most likely credential carrier in the whole snapshot. This used to be a
-    // counting bug: `redact()` masked it through `URLSearchParams.set`, which
-    // percent-encoded the mask, so the literal string never appeared — and a
-    // literal count reported *zero maskings* over a snapshot whose only
-    // sensitive datum had just been masked. The footer then read "No values
-    // were masked… none matched here", which is a false statement in the one
-    // document that argues masking is visible. `redactUrl` now writes a
-    // URL-safe mask literally, so the literal count sees it; `countMasked`
-    // still searches the encoded form as well, for a mask that cannot go into
-    // a URL literally (`██`, below).
+    // Regression: the mask was percent-encoded in URLs, so a literal count reported zero.
+    // `countMasked` still searches the encoded form for a mask like `██`.
     const { runtime, stop } = started({}, [
       {
         id: "env",
@@ -453,8 +394,7 @@ describe("redaction on the way in", () => {
     const json = runtime.render("json");
 
     expect(json).not.toContain("super-secret");
-    // The crux: the mask is in the snapshot literally, greppable and equal to
-    // the exported `REDACTED`, not as `%5Bredacted%5D`.
+    // Literal and greppable, not `%5Bredacted%5D`.
     expect(json).toContain(`access_token=${REDACTED}`);
     expect(json).not.toContain("%5Bredacted%5D");
 
@@ -466,11 +406,7 @@ describe("redaction on the way in", () => {
   });
 
   it("counts a mask that a URL still percent-encodes", () => {
-    // The other half of `countMasked`'s two searches, and the reason the
-    // encoded one stays: `██` is non-ASCII, so it is *not* URL-safe and
-    // `redactUrl` writes it into a query percent-encoded, exactly as it wrote
-    // the default mask before that mask became literal. A literal-only count
-    // would report zero over a snapshot whose only sensitive datum was masked.
+    // `██` is not URL-safe, so `redactUrl` percent-encodes it in a query.
     const { runtime, stop } = started({ redactOptions: { mask: "██" } }, [
       {
         id: "env",
@@ -507,9 +443,7 @@ describe("redaction on the way in", () => {
   });
 
   it("does not double-count a mask that percent-encodes to itself", () => {
-    // `[redacted]` encodes to something different, so the two searches never
-    // overlap for the default. A plain-ASCII mask encodes to itself, and
-    // counting both unconditionally would report every masking twice.
+    // A plain-ASCII mask encodes to itself, so counting both forms would report it twice.
     const { runtime, stop } = started({ redactOptions: { mask: "MASKED" } }, [
       { id: "s", label: "S", status: "ok", data: { apiKey: "one" } },
     ]);
@@ -541,10 +475,6 @@ describe("redaction on the way in", () => {
   });
 });
 
-/* -------------------------------------------------------------------------- */
-/* Completeness                                                                */
-/* -------------------------------------------------------------------------- */
-
 describe("omissions are visible", () => {
   it("records a contributor that threw, in the roster and in the banner", () => {
     const { runtime, stop } = started({}, [
@@ -560,7 +490,6 @@ describe("omissions are visible", () => {
       error: "Error: exploded",
     });
     expect(snapshot.omissions.map((entry) => entry.id)).toEqual(["boom"]);
-    // Both output formats say so, and the Markdown says it *before* the data.
     const markdown = renderMarkdown(snapshot);
     expect(markdown).toContain("Incomplete — 1 thing could not be included");
     expect(markdown.indexOf("Incomplete")).toBeLessThan(markdown.indexOf("## Page"));
@@ -586,7 +515,6 @@ describe("omissions are visible", () => {
 
     expect(find(snapshot, "big")?.status).toBe("unserialisable");
     expect(find(snapshot, "big")?.error).toContain("BigInt");
-    // One bad contribution must not cost the reader the whole snapshot.
     expect(find(snapshot, "next")?.status).toBe("ok");
     expect(() => renderJson(snapshot)).not.toThrow();
     expect(renderJson(snapshot)).toContain('"fine": true');
@@ -595,9 +523,7 @@ describe("omissions are visible", () => {
   });
 
   it("turns a contribution whose getter throws into a tagged property, not an omission", () => {
-    // `redact()` now tags a throwing getter (`"[getter threw]"`) rather than
-    // throwing itself, so this no longer costs the reader an omission line —
-    // the contribution comes back "ok" with the one hostile property tagged.
+    // `redact()` tags a throwing getter, so this costs no omission line.
     const hostile = {
       get detail(): string {
         throw new Error("getter exploded");
@@ -636,7 +562,6 @@ describe("omissions are visible", () => {
     expect(snapshot.contributions).toEqual([]);
     expect(snapshot.omissions[0]?.id).toBe("*");
     expect(snapshot.omissions[0]?.reason).toContain("had not started");
-    // And that is not confusable with "everything was fine and empty".
     expect(renderMarkdown(snapshot)).toContain("Incomplete");
   });
 
@@ -664,10 +589,6 @@ describe("omissions are visible", () => {
     stop();
   });
 });
-
-/* -------------------------------------------------------------------------- */
-/* Consumer-supplied context                                                   */
-/* -------------------------------------------------------------------------- */
 
 describe("app context and sources", () => {
   it("reads a function app context and redacts it", () => {
@@ -704,9 +625,7 @@ describe("app context and sources", () => {
     );
     const snapshot = runtime.capture();
     expect(snapshot.app).toBeNull();
-    // First, not merely present: the app context is the section a reader looks
-    // for before anything else, so its absence leads the list. That needs at
-    // least one other omission to mean anything.
+    // The missing app context leads the list, which needs another omission to mean anything.
     expect(snapshot.omissions.map((entry) => entry.id)).toEqual(["app", "quiet"]);
     expect(snapshot.omissions[0]?.reason).toContain("no session yet");
     expect(renderMarkdown(snapshot)).not.toContain("## App context");
@@ -735,10 +654,8 @@ describe("app context and sources", () => {
 
   it("never throws out of capture() when the whole build fails", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    // A plausible consumer mistake — `sources` given as an object rather than
-    // an array — reaches a `for…of` that no inner `try` covers. What matters is
-    // not this particular input but that the outer guard exists and that what
-    // comes back still says, in the output, that it is not complete.
+    // `sources` given as an object reaches a `for…of` that no inner `try` covers, so this tests the
+    // outer guard.
     const runtime = createDiagnosticsRuntime({
       sources: { router: () => 1 } as never,
     });
@@ -752,13 +669,8 @@ describe("app context and sources", () => {
   });
 
   it("produces a failed snapshot even when Date is broken as well", () => {
-    // The regression test this replaces asserted only that `capture()` did not
-    // throw with a patched `Date` — but nothing in it made the *build* fail, so
-    // `failedSnapshot` was never reached and the assertion passed against the
-    // very defect it claimed to pin. Reverting `failedSnapshot`'s `nowIso()` to
-    // `new Date().toISOString()` survived the whole suite. The two conditions
-    // have to be present together: a build that fails, and a clock that fails
-    // while the failure is being reported.
+    // Both conditions are needed: a build that fails, and a clock that fails while that is being
+    // reported.
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const realDate = Date;
     vi.stubGlobal(
@@ -779,8 +691,7 @@ describe("app context and sources", () => {
     vi.stubGlobal("Date", realDate);
 
     const snapshot = captured[0] as DiagnosticSnapshot;
-    // The failed-snapshot path specifically: this is what `failedSnapshot`
-    // stamps, and it is unreachable from `buildSnapshot`.
+    // Stamped only by `failedSnapshot`.
     expect(snapshot.omissions[0]?.label).toBe("The whole snapshot");
     expect(snapshot.generatedAt).toBe("unknown");
     expect(() => renderJson(snapshot)).not.toThrow();
@@ -789,10 +700,8 @@ describe("app context and sources", () => {
   });
 
   it("produces a failed snapshot when the responsiveness monitor throws too", () => {
-    // The other half of the same rule: the failure path reads the monitor, so
-    // a monitor that cannot be read must not turn "the capture failed" into a
-    // throw. Replacing the reader's guard with a bare `monitor.report()` also
-    // survived the suite before this existed.
+    // The failure path reads the monitor, so an unreadable monitor must not turn "the capture
+    // failed" into a throw.
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const runtime = createDiagnosticsRuntime({
       now: () => {
@@ -814,11 +723,8 @@ describe("app context and sources", () => {
   });
 
   it("survives a host whose performance.now throws, end to end", () => {
-    // Not hypothetical: an instrumentation shim or a clock mock left on in a
-    // dev build does this. Three separate clocks are read during one capture —
-    // this module's, the responsiveness monitor's, and the throttled store's —
-    // and the store's is read *after* the build, on the publish, so guarding
-    // only the first two leaves the failure path able to fail.
+    // Three clocks are read during one capture: this module's, the monitor's, and the throttled
+    // store's, which is read after the build.
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.stubGlobal("performance", {
       now: () => {
@@ -831,10 +737,8 @@ describe("app context and sources", () => {
   });
 
   it("degrades rather than throwing when the host has broken Date", () => {
-    // The error path must not be able to fail the same way the happy path can:
-    // `failedSnapshot` used to call `new Date().toISOString()` itself, so a
-    // patched clock turned "the capture failed" into a throw out of a click
-    // handler. Found by this test, not by review.
+    // Regression: `failedSnapshot` called `new Date().toISOString()` itself, so a patched clock
+    // threw out of a click handler.
     const realDate = Date;
     vi.stubGlobal(
       "Date",
@@ -854,10 +758,6 @@ describe("app context and sources", () => {
   });
 });
 
-/* -------------------------------------------------------------------------- */
-/* Rendering, naming, copying, downloading                                     */
-/* -------------------------------------------------------------------------- */
-
 describe("output", () => {
   it("says it is complete, with a count, when nothing was omitted", () => {
     const { runtime, stop } = started({}, [{ id: "a", label: "A", status: "ok", data: 1 }]);
@@ -868,11 +768,8 @@ describe("output", () => {
   });
 
   it("never prints a bare null where a window was simply empty", () => {
-    // The browser found this one, and jsdom could not: jsdom reports every
-    // entry type as unsupported, which short-circuits to `_unknown_`. The
-    // interesting case needs an engine that *is* observing over a quiet window,
-    // where the naive rendering printed "worst null ms (null)" — which reads as
-    // a bug in the tool rather than as a minute in which nothing happened.
+    // jsdom supports no entry type, so an observing engine over a quiet window is faked. The naive
+    // rendering printed "worst null ms (null)".
     class Idle {
       static supportedEntryTypes = ["longtask", "event", "layout-shift"];
       observe() {}
@@ -890,8 +787,7 @@ describe("output", () => {
   });
 
   it("prints the raw entry count beside grouped interactions, singular when one", () => {
-    // A hover entry carries interactionId 0: it is an event entry but not an
-    // interaction, so the row must read "0 (1 event entry)", not "1".
+    // interactionId 0: an event entry but not an interaction.
     let emit: ((entries: unknown[]) => void) | null = null;
     class Fake {
       static supportedEntryTypes = ["longtask", "event", "layout-shift"];
@@ -919,17 +815,14 @@ describe("output", () => {
   });
 
   it("keeps the panel's mask count and the footer's in agreement", () => {
-    // They did not, in a browser, at 6 against 5: `maskedCount` counted
-    // occurrences in the *rendered* text, and the footer of that text contains
-    // the mask in a sentence about itself. Both now derive from the snapshot.
+    // Regression: `maskedCount` counted the rendered text, whose footer names the mask.
     const { runtime, stop } = started({}, [
       { id: "s", label: "S", status: "ok", data: { apiKey: "one" } },
     ]);
     runtime.capture();
     expect(runtime.maskedCount()).toBe(1);
     expect(runtime.render("markdown")).toContain("1 value masked as `[redacted]`");
-    // The rendered Markdown genuinely contains the mask twice — once in the
-    // data, once in the footer's own sentence — which is exactly the trap.
+    // Once in the data, once in the footer's own sentence.
     expect(countOccurrences(runtime.render("markdown"), REDACTED)).toBe(2);
     stop();
   });
@@ -943,23 +836,19 @@ describe("output", () => {
   });
 
   it("measures the longest run rather than assuming four is enough", () => {
-    // A README that itself escapes a fence holds four backticks. A hard-coded
-    // four-backtick fence around it ends early and spills the rest of the
-    // snapshot into the surrounding prose.
+    // This README holds a four-backtick fence, which a hard-coded one would end early.
     const { runtime, stop } = started({}, [
       { id: "md", label: "MD", status: "ok", data: { readme: "````\nx\n````" } },
     ]);
     const markdown = renderMarkdown(runtime.capture());
     expect(markdown).toContain("`````json");
-    // The block still closes after the data, so the sections that follow are
-    // still headings rather than fenced text.
+    // The sections that follow are still headings, not fenced text.
     expect(markdown).toContain("\n---\n");
     stop();
   });
 
   it("escapes pipes and newlines in the Page table", () => {
-    // Every value in that table is foreign. A raw `|` splits the row into extra
-    // columns and a newline ends the table outright.
+    // Every value in the table is foreign: a raw `|` splits the row and a newline ends the table.
     vi.stubGlobal("navigator", {
       userAgent: "Fake/1.0 | evil\n| --- |\n| injected | row |",
       language: "en",
@@ -972,7 +861,6 @@ describe("output", () => {
     );
     expect(table).toContain("Fake/1.0 \\| evil");
     expect(table).not.toContain("| injected | row |");
-    // One header separator, not two.
     expect(table.split("| --- | --- |")).toHaveLength(2);
     stop();
   });
@@ -993,9 +881,7 @@ describe("output", () => {
     const stamp = snapshot.generatedAt.replace(/[:.]/g, "-");
     expect(runtime.filename("json")).toBe(`dev-toolbar-diagnostics-${stamp}.json`);
     expect(runtime.filename("markdown")).toBe(`dev-toolbar-diagnostics-${stamp}.md`);
-    // Stable across calls, because it reads the captured snapshot rather than
-    // the clock: a filename that moved between the button and the toast would
-    // make the download unfindable.
+    // Reads the captured snapshot, not the clock.
     expect(runtime.filename("json")).toBe(runtime.filename("json"));
     stop();
   });
@@ -1049,7 +935,7 @@ describe("output", () => {
     runtime.writeFormat("json");
     expect(store.getItem("format")).toBe("json");
     runtime.writeFormat("markdown");
-    // Storage holds only what differs from the default; the reader agrees.
+    // Storage holds only what differs from the default.
     expect(store.getItem("format")).toBeNull();
     expect(runtime.readFormat()).toBe("markdown");
   });
@@ -1075,8 +961,7 @@ describe("output", () => {
 
 describe("startDownload", () => {
   it("returns null rather than throwing where object URLs do not exist", () => {
-    // jsdom implements `URL.createObjectURL` as of 30, so the absence it once
-    // gave for free is staged. Pins the fail-closed path and `download()` false.
+    // jsdom implements `URL.createObjectURL` as of 30, so its absence is staged.
     vi.stubGlobal("URL", { ...URL, createObjectURL: undefined, revokeObjectURL: undefined });
     const { runtime, stop } = started();
     expect(runtime.download("json")).toBe(false);
@@ -1115,13 +1000,11 @@ describe("startDownload", () => {
       // Firefox has historically ignored click() on a detached anchor.
       inDocument: true,
     });
-    // And it is gone again immediately — the host document is left as found.
     expect(document.querySelectorAll("a[download]")).toHaveLength(0);
-    // Not revoked synchronously: several browsers cancel the download if it is.
+    // Several browsers cancel the download if it is revoked synchronously.
     expect(revoked).toEqual([]);
     revoke?.();
     expect(revoked).toEqual(["blob:fake"]);
-    // Idempotent.
     revoke?.();
     expect(revoked).toEqual(["blob:fake"]);
   });
@@ -1139,26 +1022,20 @@ describe("startDownload", () => {
 
     const { runtime, stop } = started();
     runtime.capture();
-    // More than the old fixed cap of 8. Forcing the oldest revoker at a fixed
-    // depth would have cancelled downloads 1..4 while they were still in
-    // flight — a large snapshot over a slow disk is exactly this shape.
+    // More than the old cap of 8, which would have cancelled downloads still in flight.
     for (let index = 0; index < 12; index += 1) {
       expect(runtime.download("json")).toBe(true);
     }
     expect(revoked).toEqual([]);
 
-    // They are all still tracked, so teardown gets every one of them.
     stop();
     HTMLAnchorElement.prototype.click = realClick;
     expect(revoked).toHaveLength(12);
   });
 
   it("revokes on a timer, and revokes only what is still live on teardown", () => {
-    // Note on what this does *not* pin: the pruning of spent revokers is a
-    // memory-only property with no observable effect, because every revoker is
-    // idempotent — teardown replaying a spent one calls nothing. That is also
-    // why pruning is safe. What is observable, and is asserted here, is that
-    // nothing is revoked early and that everything is revoked in the end.
+    // Pruning spent revokers is memory-only and has no observable effect, so it is not pinned. What
+    // is: nothing is revoked early, and everything is in the end.
     const revoked: string[] = [];
     let n = 0;
     vi.stubGlobal("URL", {
@@ -1173,12 +1050,10 @@ describe("startDownload", () => {
     const { runtime, stop } = started();
     runtime.capture();
     for (let index = 0; index < 5; index += 1) runtime.download("json");
-    // Their own 60 s timers fire, so all five are now spent.
     vi.advanceTimersByTime(61_000);
     expect(revoked).toHaveLength(5);
 
-    // The next download prunes them: teardown revokes only what is still live,
-    // rather than replaying five no-ops it is still holding closures for.
+    // Teardown revokes only what is still live.
     runtime.download("json");
     stop();
     vi.useRealTimers();
@@ -1206,8 +1081,8 @@ describe("startDownload", () => {
 
     vi.stubGlobal("setTimeout", realTimeout);
     HTMLAnchorElement.prototype.click = realClick;
-    // The download is the user's click; a missing revocation timer is not a
-    // reason to refuse it. The URL is revoked on teardown instead.
+    // A missing revocation timer is no reason to refuse the download: the URL is revoked on
+    // teardown.
     expect(clicked).toBe(true);
     expect(revoke).not.toBeNull();
     expect(revoke?.spent()).toBe(false);

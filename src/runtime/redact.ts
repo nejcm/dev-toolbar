@@ -1,40 +1,20 @@
 /**
- * `redact()` masks values that must not be screenshotted or copied from a
- * diagnostics panel. Core has no identity, session or server, so it is a
- * hygiene helper, not a security boundary: it matches on key names, so a
- * secret stored under `data` stays visible.
+ * Masks values that must not be screenshotted or copied. A hygiene helper, not a security boundary:
+ * it matches key names, so a secret stored under `data` stays visible.
  */
 
-/**
- * The default replacement value. Written literally even inside a URL (a
- * masked URL contains `[redacted]`, not `%5Bredacted%5D`) — see `maskUrl` and
- * `RedactOptions.mask` for the custom masks that can't be written that way.
- */
+/** The default mask, written literally even inside a URL. */
 export const REDACTED = "[redacted]";
 
-/**
- * What `redactProse()` returns when it could not run at all — the input was
- * not a string, or the anchored `redact()` pass over the whole text threw.
- * Replaces the *whole* text, so nothing uninspectable is shown; the URL sweep
- * that follows is a separate, per-match concern — see `redactProse`.
- */
+/** What `redactProse()` returns in place of the whole text when it could not run. */
 export const UNREADABLE = "[unreadable]";
 
 /**
- * Matched case-insensitively against the key's **word segments** (split on
- * separators, case and letter/digit boundaries — see `isSensitiveKey`), so
- * `token` covers `Token`, `access_token`, `X-Access-Token`, `accessToken`,
- * and `apikey` covers `apiKey`/`api_key`/`X-Api-Key`, without `auth` also
- * matching `author`.
+ * Matched case-insensitively against the key's word segments, so `token` covers `accessToken` and
+ * `X-Access-Token` without `auth` matching `author`.
  *
- * Whole-word entries (`authorization`, `bearer`, `token`, `secret`, …) match
- * that segment wherever it sits. Concatenation entries (`apikey`,
- * `sessionid`, `accesstoken`, `jsessionid`, …) exist for run-together keys
- * with no separator or case boundary, which segment to one piece and match
- * only because the exact concatenation is listed — a compound not listed
- * (`bearertoken`) is a gap to fill via `extraKeys`. A few entries
- * (`clientsecret`, `refreshtoken`) are redundant with `secret`/`token` but
- * kept to document the shapes this list targets.
+ * A run-together key (`bearertoken`) matches only when that exact concatenation is listed. Fill
+ * gaps with `extraKeys`.
  */
 export const DEFAULT_SENSITIVE_KEYS: readonly string[] = [
   "authorization",
@@ -63,7 +43,7 @@ export const DEFAULT_SENSITIVE_KEYS: readonly string[] = [
   "xsrf",
   "xauth",
   "signature",
-  // Azure SAS (`?sv=…&sig=…`) and other signed links put the signature here.
+  // Azure SAS and other signed links put the signature here.
   "sig",
   "privatekey",
   "accesskey",
@@ -91,10 +71,8 @@ export const DEFAULT_SENSITIVE_KEYS: readonly string[] = [
 
 export interface RedactOptions {
   /**
-   * Replaces the default list outright. An entry matches one or more
-   * *adjacent* whole segments of the key (a run, not the whole key), so
-   * `"token"` matches `refreshToken` and `x-auth-token` alike. See
-   * `isSensitiveKey` for segmenting; `allowKeys` matches differently.
+   * Replaces the default list. An entry matches one or more adjacent whole segments of the key, so
+   * `"token"` matches `refreshToken`.
    */
   keys?: readonly string[];
   /** Added to whichever list is in force. Matched the same way as `keys`. */
@@ -102,28 +80,19 @@ export interface RedactOptions {
   /**
    * Keys that survive even when they match. Wins over the lists above.
    *
-   * Unlike `keys`/`extraKeys`, an entry here must match the key's **entire**
-   * canonicalised form, not just a run inside it: `allowKeys: ["sessionName"]`
-   * exempts `session-name`/`SESSION_NAME` but not `sessionNameV2`, and naming
-   * just `"session"` doesn't exempt `sessionName` either. The trailing-`s`
-   * tolerance `keys`/`extraKeys` get isn't extended here either — name the
-   * exact key shape you mean to exempt.
+   * An entry must match the whole key, unlike `keys`: `"sessionName"` exempts `session-name`, but
+   * not `sessionNameV2`, and `"session"` exempts neither.
    */
   allowKeys?: readonly string[];
   /**
    * Replacement value. Default `"[redacted]"`.
    *
-   * Written literally into a URL when URL-safe (ASCII alphanumerics plus
-   * punctuation that can't change parsing — see `URL_SAFE_MASK`), which the
-   * default is. Otherwise percent-encoded: a mask with a delimiter (`&`,
-   * `=`, `#`, `%`, space) would rewrite the URL's structure, and a non-ASCII
-   * mask (`██`) wouldn't survive `new URL`'s re-encoding on reparse.
+   * Percent-encoded inside a URL when it holds a delimiter, a space or a non-ASCII character.
    */
   mask?: string;
   /**
-   * Objects deeper than this become `"[truncated]"`. Default `8`. A
-   * non-finite, negative, or fractional value falls back to the default —
-   * see `sanitizeCount`.
+   * Objects deeper than this become `"[truncated]"`. Default `8`. A non-finite, negative or
+   * fractional value falls back to the default.
    */
   maxDepth?: number;
   /**
@@ -132,49 +101,32 @@ export interface RedactOptions {
    */
   maxArrayLength?: number;
   /**
-   * Caps the total number of objects, arrays and class-like instances walked
-   * across one top-level `redact()` call. Default `50_000`. Sanitised the
-   * same way as `maxDepth`.
+   * Caps the objects and arrays walked across one `redact()` call. Default `50_000`; the rest
+   * become `"[truncated]"`.
    *
-   * `maxDepth`/`maxArrayLength` bound a single path, but not how many times a
-   * **shared** reference is walked: the cycle guard is scoped per-path, so a
-   * DAG where several keys alias the same child costs `k^d` walks for `k`
-   * keys at each of `d` levels — `k=8, d=7` measured 1268 ms and ~2.1M walks,
-   * within `maxDepth: 8`'s default. `maxNodes` caps that shared total
-   * instead, without changing correctness. Once spent, every remaining node
-   * (sibling keys included) becomes `"[truncated]"` too.
+   * `maxDepth` alone does not bound shared references: `k` keys aliasing one child cost `k^d`
+   * walks.
    */
   maxNodes?: number;
   /**
-   * Also mask string *values* that look like credentials regardless of key:
-   * `Bearer …`/`Basic …`/`Digest …` scheme headers, bare JWTs, and absolute
-   * URLs (any registered scheme) with a sensitive query/fragment parameter —
-   * the OAuth-callback shape, where key matching can't find the secret. A
-   * URL parameter counts as sensitive by its name *or* by its value's shape,
-   * so `?assertion=<JWT>` is masked like `?token=<JWT>`; `redactUrl()` applies
-   * the same rule.
-   * Relative references and non-URL header values are out of scope here —
-   * call `redactUrl()` on those. Default `true`. A URL with nothing to mask
-   * is returned byte-for-byte unchanged.
+   * Also mask string values that look like credentials whatever their key:
+   * `Bearer`/`Basic`/`Digest` headers, bare JWTs, and absolute URLs with a sensitive parameter name
+   * or value. Default `true`.
+   *
+   * Call `redactUrl()` on relative references: they are out of scope here.
    */
   values?: boolean;
 }
 
-// Boundaries besides separators, turned into explicit spaces before the split
-// below. `ACRONYM` runs first so `APIKey` breaks as `API`/`Key`, not
-// `APIKe`/`y`. Unicode properties (not `[A-Za-z]`) so `contraseña`, `пароль`,
-// `密码` segment correctly too.
+// `ACRONYM` runs first, so `APIKey` breaks as `API`/`Key`. Unicode properties, so `contraseña` and
+// `пароль` segment too.
 const ACRONYM = /(\p{Lu})(?=\p{Lu}\p{Ll})/gu;
 const CAMEL = /([\p{Ll}\p{N}])(\p{Lu})/gu;
 const LETTER_DIGIT = /(\p{L})(\p{N})/gu;
 const DIGIT_LETTER = /(\p{N})(\p{L})/gu;
 const NOT_WORD = /[^\p{L}\p{N}]+/u;
 
-/**
- * The key's lowercase word segments: `X-Api-Key`/`apiKey` both become
- * `["api", "key"]`, `--sidebar-bg` becomes `["sidebar", "bg"]`. Empty pieces
- * are dropped, so a leading `--` or trailing `[0]` contributes nothing.
- */
+/** `X-Api-Key` and `apiKey` both become `["api", "key"]`. */
 function segments(key: string): string[] {
   return key
     .normalize("NFC")
@@ -187,28 +139,12 @@ function segments(key: string): string[] {
     .filter((segment) => segment.length > 0);
 }
 
-/**
- * One canonical form for a *list entry* and an `allowKeys` entry: the key's
- * segments closed up. `X-Custom-Secret`/`x_custom secret`/`xCustomSecret` all
- * canonicalise to `xcustomsecret`.
- *
- * Entries go through the same segmenter as the keys matched against them —
- * required for reachability, since `matchesAny` compares entries against a
- * run of segments, which can only contain segment characters.
- */
+/** Entries go through the same segmenter as keys, or they could never match a run of segments. */
 const canonical = (key: string): string => segments(key).join("");
 
 /**
- * True when any entry names one or more *adjacent whole* segments of the key.
- *
- * Runs are built from every start position and looked up in the entry set
- * rather than looping the set per run, so cost scales with the key's length
- * times the longest entry, not the list size — keeps a hostile key cheap
- * (`"a-".repeat(50000)` took 160ms with the old per-entry loop).
- *
- * A trailing `s` is tolerated (`credential`/`token`/`cookie`/`secret` also
- * catch their plurals) but only as an equality, not a prefix — `auths` still
- * isn't `author`.
+ * Runs are looked up in the entry set, so a long hostile key stays cheap. A trailing `s` is
+ * tolerated as an equality, not a prefix: `auths` still isn't `author`.
  */
 function matchesAny(
   parts: readonly string[],
@@ -229,13 +165,11 @@ function matchesAny(
 }
 
 interface ResolvedOptions {
-  /** Canonicalised, deduplicated; empty entries (punctuation-only) dropped. */
   keys: Set<string>;
-  /** Longest entry length, i.e. how far a run of segments is worth growing. */
+  /** How far a run of segments is worth growing. */
   longestKey: number;
   allow: string[];
   mask: string;
-  /** Whether `mask` can be written into a URL literally; see `URL_SAFE_MASK`. */
   urlSafeMask: boolean;
   maxDepth: number;
   maxArrayLength: number;
@@ -244,11 +178,8 @@ interface ResolvedOptions {
 }
 
 /**
- * Coerces a numeric option to a safe non-negative integer, falling back to
- * `fallback` for anything that isn't one. Without this, `maxArrayLength: NaN`
- * reaches `new Array(NaN)`, which throws — defeating the guarantee that
- * `redact()` never throws. Falls back to the default rather than "unbounded",
- * since an unbounded node budget is the exploit `maxNodes` exists to close.
+ * `new Array(NaN)` throws, and an unbounded node budget is what `maxNodes` exists to close, so bad
+ * values fall back to the default.
  */
 function sanitizeCount(value: number | undefined, fallback: number): number {
   return Number.isFinite(value) ? Math.max(0, Math.trunc(value as number)) : fallback;
@@ -277,20 +208,12 @@ function resolve(options: RedactOptions | undefined): ResolvedOptions {
   };
 }
 
-/** Options-object identity to its resolved form; see `resolveCached`. */
 const resolvedCache = new WeakMap<RedactOptions, ResolvedOptions>();
-/** The no-options resolution, built lazily on first use; see `resolveCached`. */
 let defaultResolved: ResolvedOptions | undefined;
 
 /**
- * Memoised `resolve`, since `isSensitiveKey` is a public export that may be
- * called per-header or per-key in a hot loop.
- *
- * No options resolves once into a module-level constant; an options object is
- * cached in a `WeakMap` keyed on identity, not contents, so a reused options
- * object resolves once but a fresh literal each call gets no reuse.
- * Resolution is snapshot-once: mutating an already-cached options object's
- * fields doesn't change what later calls with it see.
+ * Cached by options identity, because `isSensitiveKey` may be called per header. Mutating a cached
+ * options object has no effect.
  */
 function resolveCached(options: RedactOptions | undefined): ResolvedOptions {
   if (options === undefined) {
@@ -305,19 +228,9 @@ function resolveCached(options: RedactOptions | undefined): ResolvedOptions {
 }
 
 /**
- * True when a key name should have its value masked. Exported for reuse.
- *
- * The rule: an entry matches when it equals one or more adjacent whole word
- * segments of the key, give or take a trailing `s`. The key is split on
- * separators and case/letter-digit boundaries, so `X-Auth-Token`,
- * `authToken`, `auth_token` all segment to `["auth", "token"]`. `allowKeys`
- * wins and is an exact match against the closed-up segments, not a segment
- * match — see `RedactOptions.allowKeys` for the asymmetry.
- *
- * This used to be `normalise(key).includes(entry)`, which over-redacted
- * ordinary words containing a sensitive substring (`auth` matched `author`,
- * `pin` matched `spinner`) — forced `/ext/theme-editor` to route
- * `--sidebar-bg`/`--spinner-size` around it.
+ * True when a key name should have its value masked: an entry equals one or more adjacent whole
+ * segments of the key, give or take a trailing `s`. `allowKeys` wins, and matches the whole key
+ * only.
  */
 export function isSensitiveKey(key: string, options?: RedactOptions): boolean {
   const resolved = resolveCached(options);
@@ -342,19 +255,16 @@ const TEXT_SCHEME = /\b(?=(bearer|basic|token)(\s+)(\S+))/gi;
 const TEXT_DIGEST = /\bdigest\s+(?=[a-z-]+=)/gi;
 const TEXT_JWT =
   /(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?![A-Za-z0-9_-])/g;
-// An absolute-URL substring inside free text (unanchored, unlike `ABSOLUTE_URL`).
-// The lookbehind keeps it linear on a long alphanumeric run. Closing
-// delimiters `)`/`]`/`.,;:!?` end the match only as its last character, so a
-// wrapped URL stops cleanly without truncating `?ids[]=1&token=…` at the
-// first `]`. Byte-identical to `URL_IN_TEXT` in
-// `ext/metrics/collectors/network.ts` — keep the two in step.
+// An absolute URL inside free text. The lookbehind keeps it linear on a long alphanumeric run.
+// Byte-identical to `URL_IN_TEXT` in `ext/metrics/collectors/network.ts`: keep the two in step.
+// `)`, `]` and punctuation are excluded only as the last character, or `?ids[]=1&token=…` would be
+// cut at the first `]`.
 const TEXT_URL = /(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s"'`<>]*[^\s"'`<>)\].,;:!?]/g;
 
-// `TEXT_URL`'s body, resumed after a quoted parameter value.
 const TEXT_URL_TAIL = /[^\s"'`<>]*[^\s"'`<>)\].,;:!?]/y;
 
-// A quote right after `=` opens a value (`?token="…"&next=…`), unless it also
-// precedes the URL, i.e. delimits a surrounding string or attribute.
+// A quote right after `=` opens a value (`?token="…"`), unless the same quote also precedes the
+// URL.
 function urlEnd(text: string, start: number, end: number): number {
   const surrounding = text[start - 1];
   let quote = text[end];
@@ -384,7 +294,7 @@ interface TextMaskSpan {
   replacement: string;
 }
 
-/** Masks credential shapes and URLs inside text, merging overlaps before replacing anything. */
+/** Masks credential shapes and URLs inside text. */
 export function redactText(text: string, options?: RedactTextOptions): string {
   const resolved = resolveCached(options);
   const spans: TextMaskSpan[] = [];
@@ -410,12 +320,8 @@ export function redactText(text: string, options?: RedactTextOptions): string {
       spans.push({ start: jwt.index, end: jwt.index + jwt[0].length, replacement: resolved.mask });
     }
   }
-  // With `url`, the whole input is tried as one URL — keeps the precise rewrite
-  // (`?token=[redacted]`) where the value really is one URL. The embedded-URL
-  // scan still runs as well, since a value with whitespace parses as one URL
-  // that can hide a second URL's credentials from `maskUrl`. Where both find
-  // something the merge below collapses them to a plain mask; an identical
-  // whole-range match is skipped so the single-URL case keeps its rewrite.
+  // The embedded-URL scan below still runs: text with whitespace can parse as one URL and hide a
+  // second URL's credentials from `maskUrl`.
   let whole = false;
   if (options?.url === true) {
     const pass = maskUrl(text, resolved);
@@ -453,18 +359,12 @@ export function redactText(text: string, options?: RedactTextOptions): string {
   return out + text.slice(cursor);
 }
 
-/**
- * The value-shape half of `redactString`, for a URL parameter's decoded value:
- * a key not on the list can still carry `?assertion=<JWT>` or
- * `?h=Bearer%20…`, and masking those only as object leaves would leave the
- * same credential in clear the moment it travels in a URL.
- */
+/** A key not on the list can still carry `?assertion=<JWT>` or `?h=Bearer%20…`. */
 function looksLikeCredential(value: string, resolved: ResolvedOptions): boolean {
   if (!resolved.values) return false;
   return SCHEME_CREDENTIAL.test(value) || SCHEME_DIGEST.test(value) || JWT.test(value);
 }
 
-// Cheap prefix gate before paying for a URL parse.
 const ABSOLUTE_URL = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/\S+$/;
 
 function redactString(value: string, resolved: ResolvedOptions): string {
@@ -474,9 +374,7 @@ function redactString(value: string, resolved: ResolvedOptions): string {
     return `${scheme} ${resolved.mask}`;
   }
   if (JWT.test(value)) return resolved.mask;
-  // A URL can carry credentials in the value itself (`?access_token=…`),
-  // which key matching alone can't see. Only rewritten if actually masked,
-  // since this is a redactor, not a canonicaliser.
+  // Rewritten only when something was masked: this is a redactor, not a canonicaliser.
   if (ABSOLUTE_URL.test(value)) {
     const pass = maskUrl(value, resolved);
     return pass.masked ? pass.output : value;
@@ -484,12 +382,7 @@ function redactString(value: string, resolved: ResolvedOptions): string {
   return value;
 }
 
-/**
- * Writes one own data property, by definition rather than assignment.
- * `output[key] = value` invokes `Object.prototype`'s `__proto__` setter,
- * which silently drops a key literally named `__proto__` instead of storing
- * it — a value replaced by a lie is what this module exists to prevent.
- */
+/** Defined, not assigned: `output["__proto__"] = value` would drop the key. */
 function define(target: Record<string, unknown>, key: string, value: unknown): void {
   Object.defineProperty(target, key, {
     value,
@@ -523,7 +416,7 @@ export function redact(value: unknown, options?: RedactOptions): unknown {
   return walk(value, resolveCached(options), 0, new WeakSet<object>(), { count: 0 });
 }
 
-/** Mutable node budget shared across one top-level `redact()` call. */
+/** Shared across one top-level `redact()` call. */
 interface Budget {
   count: number;
 }
@@ -559,16 +452,14 @@ function walk(
   }
   if (alreadySeen) return "[circular]";
 
-  // Counted after the cycle check (a cycle spends no budget) and before the
-  // array/object split (so both share one pool); see `RedactOptions.maxNodes`.
+  // After the cycle check, so a cycle spends no budget.
   if (budget.count >= resolved.maxNodes) return "[truncated]";
   budget.count += 1;
 
   if (isArray) {
-    // Local boolean doesn't narrow `value`'s type, so recover it with a cast.
     const array = value as unknown[];
     seen.add(object);
-    // `array` can be a Proxy whose "length" trap throws, or returns what `new Array` rejects.
+    // A Proxy's "length" trap can throw, or return what `new Array` rejects.
     let length: unknown;
     try {
       length = array.length;
@@ -600,20 +491,15 @@ function walk(
     return output;
   }
 
-  // `instanceof` walks the prototype chain via `[[GetPrototypeOf]]`, so it's
-  // trap-observable on a Proxy with a throwing `getPrototypeOf` trap — one
-  // try around the whole cascade, before `seen.add`.
+  // `instanceof` runs a Proxy's `getPrototypeOf` trap, which can throw.
   try {
     if (value instanceof Date) {
-      // `toISOString()` throws `RangeError` on an invalid Date — the one
-      // case here that can throw on ordinary input, not just a hostile trap.
+      // `toISOString()` throws on an invalid Date.
       return Number.isNaN(value.getTime()) ? "[invalid date]" : value.toISOString();
     }
     if (value instanceof Error) {
-      // A subclass or manually constructed Error can shadow `name`/`message`
-      // with a throwing getter. The instance stays in `seen` while those
-      // properties are read and walked so `error.message = error` becomes
-      // `[circular]`, not a depth blow-up.
+      // Either getter can throw. The instance stays in `seen`, so `error.message = error` becomes
+      // `[circular]`.
       seen.add(object);
       const output = {
         name: errorField(value, "name", resolved, depth, seen, budget),
@@ -650,9 +536,7 @@ function walk(
 
   seen.add(object);
   const output: Record<string, unknown> = {};
-  // Enumerating and reading are separate steps: either can throw on data
-  // this module doesn't control. `Object.keys` can throw the same way as a
-  // Proxy's `ownKeys` trap.
+  // `Object.keys` can throw through a Proxy's `ownKeys` trap.
   let keys: string[];
   try {
     keys = Object.keys(value as Record<string, unknown>);
@@ -681,7 +565,7 @@ function walk(
   return output;
 }
 
-// Matched against the key list before the read, like any key, so a sensitive getter never runs.
+// Matched before the read, so a sensitive getter never runs.
 function errorField(
   error: Error,
   key: "name" | "message",
@@ -704,38 +588,26 @@ function errorField(
 
 interface UrlPass {
   output: string;
-  /** False when nothing in the URL matched, i.e. the output is cosmetic only. */
   masked: boolean;
 }
 
-/** The origin every relative reference is resolved against, and un-resolved from. */
+/** Relative references are resolved against this, and un-resolved from it. */
 const BASE = "http://dtb.invalid";
 
 // Leading `/` or `\` — WHATWG treats a backslash as a slash for special
 // schemes, so `\\host\x` is protocol-relative too.
 const SLASHES = /^[/\\]{1,2}/;
 
-// The exact range the URL parser strips before reaching the slashes: leading
-// C0 controls/spaces, then every tab/newline/CR anywhere in the input.
+// What the URL parser strips before the slashes.
 // oxlint-disable-next-line eslint/no-control-regex -- see above
 const LEADING_JUNK = /^[\u0000-\u0020]+/;
 const STRIPPED = /[\t\n\r]/g;
 
 /**
- * How many characters of a resolved serialisation `BASE` contributed in
- * front of a relative reference, so slicing them off restores the original
- * form. A flat `slice(BASE.length)` is wrong for two of the three relative
- * forms: protocol-relative resolves onto *another* host, so only the scheme
- * came from the base (`//cdn.example.com/lib.js` would otherwise lose its
- * host); and a reference with no leading slash (`cb?token=1`, `#top`) gains
- * an extra `/` from `BASE`'s empty path.
+ * How many leading characters `BASE` contributed to a resolved relative reference. Not a flat
+ * `BASE.length`: `//host` takes only the scheme from it, and `cb?token=1` gains a `/`.
  *
- * The count runs over input normalised the way the parser normalises it
- * (leading junk stripped, tabs/newlines removed).
- *
- * Dot segments aren't restored: `../x?token=1` resolves to `x?token=…`
- * because `new URL` collapses `..` with nothing left to recover it from —
- * harmless since only a masked value is rewritten at all.
+ * `..` segments are not restored: `new URL` collapses them.
  */
 function baseContribution(url: string): number {
   const normalised = url.replace(LEADING_JUNK, "").replace(STRIPPED, "");
@@ -745,32 +617,17 @@ function baseContribution(url: string): number {
 }
 
 /**
- * Which masks can be written into a URL literally: ASCII alphanumerics plus
- * punctuation legal unescaped in userinfo, a query and a fragment *at once*,
- * that can't change how the result parses. Deliberately absent: delimiters
- * (`%#?&=/\:@+`), space, control characters, and non-ASCII (`new URL`
- * re-encodes it on reparse). Brackets and braces are the point: the default
- * `[redacted]` passes.
- *
- * A mask that fails keeps percent-encoding — for a mask with a delimiter,
- * that's the difference between masking a value and rewriting the URL.
+ * Characters legal unescaped in userinfo, query and fragment at once that cannot change how the URL
+ * parses. Any other mask is percent-encoded.
  */
 const URL_SAFE_MASK = /^[A-Za-z0-9\-._~!()*[\]{}]+$/;
 
 /**
- * The placeholder a URL-safe mask travels in. `URLSearchParams`'s
- * percent-encode set doesn't contain `[`/`]` (so `searchParams.set` would
- * mangle a bracketed mask), while userinfo's `username`/`password` setters'
- * encode set does — so the mask is written as a placeholder both
- * serialisers pass through untouched (ASCII letters and `*`), then swapped
- * for the literal mask once serialisation is finished.
+ * Stands in for a URL-safe mask while the URL is serialised, since `searchParams.set` would
+ * percent-encode `[` and `]`.
  *
- * The placeholder ends in a run of `*` longer than any run already present
- * (measured against both the serialisation and its escapes decoded one
- * level, since re-serialising can only add `%XX`/`+`, never a letter or
- * `*`), so the swap can't touch anything but the slots this pass wrote.
- * Measured against `parsed.href`, not the argument, since the parser
- * normalises on the way in.
+ * It ends in more `*` than any run in the URL, so the swap back touches only the slots written
+ * here.
  */
 const PLACEHOLDER_PREFIX = "dtb*mask";
 
@@ -778,9 +635,8 @@ const PLACEHOLDER_PREFIX = "dtb*mask";
 const PERCENT_ESCAPE = /%[0-9a-f]{2}/gi;
 
 /**
- * The input with its percent-escapes decoded one level, byte-wise rather
- * than via `decodeURIComponent` — which throws on a malformed escape or
- * invalid UTF-8, and this runs on arbitrary input inside a patched `fetch`.
+ * Byte-wise: `decodeURIComponent` throws on a malformed escape, and this runs inside a patched
+ * `fetch`.
  */
 function looseDecode(url: string): string {
   return url.replace(PERCENT_ESCAPE, (escape) =>
@@ -788,7 +644,6 @@ function looseDecode(url: string): string {
   );
 }
 
-/** The longest run of `*` in `source`; one pass, no allocation. */
 function longestStarRun(source: string): number {
   let longest = 0;
   let run = 0;
@@ -805,26 +660,15 @@ function longestStarRun(source: string): number {
 }
 
 /**
- * A placeholder that cannot occur in `href`; see `PLACEHOLDER_PREFIX`.
- *
- * One pass for the longest `*` run, then use one longer than it — appending
- * `*` and re-scanning until unique was quadratic and reachable from a URL
- * (`?n=dtb*mask` + 300,000 `*` took 11.5s synchronously inside a patched
- * `fetch`).
+ * One pass. Appending `*` and re-scanning was quadratic, and a long `*` run in a URL reached it.
  */
 function placeholderFor(href: string): string {
   const longest = Math.max(longestStarRun(href), longestStarRun(looseDecode(href)));
   return PLACEHOLDER_PREFIX + "*".repeat(longest + 1);
 }
 
-/**
- * The actual work behind `redactUrl`, plus the one bit callers inside this
- * module need and callers outside do not: whether anything was masked.
- */
 function maskUrl(url: string, resolved: ResolvedOptions): UrlPass {
   let parsed: URL;
-  // How many leading characters of the serialisation came from `BASE` rather
-  // than from `url`, i.e. how much to slice back off to un-resolve.
   let contributed = 0;
   try {
     parsed = new URL(url);
@@ -838,13 +682,9 @@ function maskUrl(url: string, resolved: ResolvedOptions): UrlPass {
   }
 
   let masked = false;
-  // What the mask is written as while the URL is being serialised, computed on
-  // the first match so an untouched URL — every URL, in a hot per-request
-  // loop — pays nothing for it.
+  // Computed on the first match, so an untouched URL pays nothing.
   let placeholder: string | undefined;
-  // `parsed.href`, not `url`: the placeholder has to be cleared against the
-  // serialisation the output is built from, which the parser has already
-  // normalised. See `PLACEHOLDER_PREFIX`.
+  // Measured on `parsed.href`, not `url`: the parser normalises on the way in.
   const slot = (): string =>
     (placeholder ??= resolved.urlSafeMask ? placeholderFor(parsed.href) : resolved.mask);
 
@@ -854,7 +694,6 @@ function maskUrl(url: string, resolved: ResolvedOptions): UrlPass {
     masked = true;
   }
 
-  // Copied: `set` below mutates the params being iterated.
   for (const key of Array.from(parsed.searchParams.keys())) {
     if (
       matches(key, resolved) ||
@@ -897,30 +736,15 @@ function maskUrl(url: string, resolved: ResolvedOptions): UrlPass {
 }
 
 /**
- * Masks credentials in a URL: `user:pass@` userinfo, sensitive query
- * parameters, and sensitive parameters in a `#`-fragment query. A parameter
- * is sensitive by its name, or — while `values` is on — by its decoded value
- * looking like a credential (a bare JWT, a `Bearer …`/`Basic …`/`Token …`/
- * `Digest …` value), so `?assertion=<JWT>` is masked like `?token=<JWT>`.
+ * Masks credentials in a URL: `user:pass@` userinfo, and query or `#`-fragment parameters that are
+ * sensitive by name or, while `values` is on, by value.
  *
- * The mask goes in **literally** (`https://[redacted]:[redacted]@a.test/p`,
- * `?token=[redacted]`) so a dump stays greppable, and the result still parses
- * as a URL. See `URL_SAFE_MASK` for custom masks that must stay
- * percent-encoded instead. Every reference form keeps its shape: absolute
- * stays absolute, protocol-relative keeps `//host`, root-relative keeps its
- * leading `/`.
- *
- * A string with nothing to mask comes back byte-for-byte, since
- * `URL.toString()` normalises (adds a missing path, lowercases scheme/host,
- * punycodes) and returning that unconditionally would silently rewrite every
- * innocent URL in a dump — this is a redactor, not a canonicaliser. An
- * unparseable string falls back to a raw query rewrite.
+ * The mask goes in literally, and a URL with nothing to mask comes back byte for byte.
  */
 export function redactUrl(url: string, redactOptions?: RedactOptions): string {
   return redactUrlResolved(url, resolveCached(redactOptions));
 }
 
-/** The resolved-options-taking half of `redactUrl`, for callers already holding one. */
 function redactUrlResolved(url: string, resolved: ResolvedOptions): string {
   const pass = maskUrl(url, resolved);
   return pass.masked ? pass.output : url;
@@ -943,10 +767,8 @@ function maskQueryString(url: string, resolved: ResolvedOptions): UrlPass {
   };
 }
 
-// `decodeURIComponent` throws URIError on a malformed escape ("%zz").
-// `maskPairs` runs synchronously inside a patched `fetch`, so a weird URL must
-// never become an exception in the host app's network layer. Match the raw
-// text instead — worse at unescaping, never worse than throwing.
+// `decodeURIComponent` throws on `%zz`, and an odd URL must never become an exception in the host
+// app's `fetch`.
 function decodeLoosely(text: string): string {
   try {
     return decodeURIComponent(text);
@@ -971,8 +793,6 @@ function maskPairs(source: string, from: number, resolved: ResolvedOptions): Url
         if (!looksLikeCredential(value, resolved)) return pair;
       }
       masked = true;
-      // Literal when the mask is URL-safe, matching what the parsed path
-      // produces; encoded otherwise, for the same reason it is there.
       return `${key}=${resolved.urlSafeMask ? resolved.mask : encodeURIComponent(resolved.mask)}`;
     })
     .join("&");
@@ -984,7 +804,6 @@ export type HeaderLike =
   | Record<string, string | string[] | undefined>
   | readonly (readonly [string, string])[];
 
-/** Masks a header bag of any of the three shapes `fetch` accepts. */
 export function redactHeaders(
   headers: HeaderLike,
   redactOptions?: RedactOptions,
@@ -992,7 +811,8 @@ export function redactHeaders(
   return redactHeadersResolved(headers, resolveCached(redactOptions));
 }
 
-// A repeated header arrives joined with ", ", which hides a `Bearer …` member from the anchored match.
+// A repeated header arrives joined with ", ", which hides a `Bearer …` member from the anchored
+// match.
 function redactHeaderValue(value: string, resolved: ResolvedOptions): string {
   const whole = redactString(value, resolved);
   if (whole !== value || !value.includes(", ")) return whole;
@@ -1002,7 +822,6 @@ function redactHeaderValue(value: string, resolved: ResolvedOptions): string {
     .join(", ");
 }
 
-/** The resolved-options-taking half of `redactHeaders`, for callers already holding one. */
 function redactHeadersResolved(
   headers: HeaderLike,
   resolved: ResolvedOptions,
@@ -1043,48 +862,16 @@ function redactHeadersResolved(
   return output;
 }
 
-/*
- * An absolute URL inside free text, for `redactProse`. The lookbehind keeps
- * scanning linear on a long alphanumeric run with no `://` (naively
- * quadratic: 224ms at 40k letters, 5.3s at 200k) — same fix `TEXT_URL`
- * carries. Group 1 is the run's leading non-letters, kept *outside* the URL,
- * so `500https://x/?token=abc` masks the URL without eating the `500`.
- * `TEXT_URL` is not a drop-in here: its body also stops at a quote, letting
- * `?token="abc"` leak through, where this one's `\S+` keeps the quote inside
- * the URL. Timing regression guard is in `redact.test.ts`.
- */
+/* Unlike `TEXT_URL`, keeps a quote inside the URL, so `?token="abc"` cannot leak. Group 1 is the
+   run's leading non-letters, kept outside it. The lookbehind keeps it linear. */
 const PROSE_URL = /(?<![a-z0-9+.-])([0-9+.-]*)([a-z][a-z0-9+.-]*:\/\/\S+)/gi;
 
 /**
- * Masks credentials in free text that is about to leave the page: an error
- * message on its way into a snapshot, a `title` attribute, a status line, or
- * an agent's report.
+ * Masks credentials in free text about to leave the page, such as an error message: the whole text
+ * when it is a credential, and every `scheme://…` URL inside it. Never throws.
  *
- * 1. `redact()` on the whole string — the anchored pass, so text that *is* a
- *    credential (`Bearer abc`, a bare JWT, a URL with `?access_token=`) is
- *    masked as a value.
- * 2. Every `scheme://…` run inside the text, taken to the next whitespace,
- *    goes through `redactUrl()` — so `failed for https://x/?token=abc` comes
- *    back with `[redacted]` in place of the token.
- *
- * Never throws. The whole text becomes `UNREADABLE` when step 1 can't run at
- * all (non-string input, a `RedactOptions` field that throws when read, or a
- * text that *is* one unrewritable URL). A single URL is handed back as
- * written — the sweep otherwise carrying on — when only its own step-2
- * rewrite throws (an unparseable URL combined with a mask
- * `encodeURIComponent()` rejects); this is pinned by the `redactProse`
- * parity fixtures rather than repaired.
- *
- * This is **defence in depth for outbound error text, not a guarantee** — it
- * is *not* the substring scan `redactText()` performs, and a credential in
- * prose with no URL or assignment syntax (`auth failed: Bearer secret
- * rejected`, `password: hunter2`) is not masked, since `redact()` only masks
- * `Bearer secret` as the *whole* value, not mid-sentence. Other pinned
- * limits: a JWT glued to punctuation isn't masked; adjacent URLs with no
- * whitespace between them parse as one URL, so a later one's credential can
- * survive inside the first one's value; the body runs to the next
- * whitespace, so trailing punctuation glued to a credential is masked with
- * it.
+ * Defence in depth, not a guarantee: `auth failed: Bearer secret` and `password: hunter2` are not
+ * masked mid-sentence. `redactText()` does the substring scan.
  */
 export function redactProse(text: string, options?: RedactOptions): string {
   if (typeof text !== "string") return UNREADABLE;

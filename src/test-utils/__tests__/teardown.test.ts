@@ -1,11 +1,7 @@
-/**
- * `vitest.setup.ts`'s `afterEach`, tested directly: Vitest stops the
- * remaining hooks once one throws, so a throwing step must not skip a later one.
- */
+/** Tested directly because Vitest stops the remaining hooks once one throws. */
 import { describe, expect, it } from "vitest";
 import { resetToolbarTestEnvironment } from "../teardown";
 
-/** Everything the hook is responsible for undoing, other than the injected callables. */
 function dirty(): void {
   document.documentElement.style.setProperty("--probe", "1");
   const style = document.createElement("style");
@@ -33,8 +29,6 @@ describe("resetToolbarTestEnvironment", () => {
       resetMountedInstances: () => ran.push("resetMountedInstances"),
     });
 
-    // Toolbar mounts first so RTL's cleanup() unmounts the trees before the
-    // registry reset checks what they leaked.
     expect(ran).toEqual(["cleanupToolbar", "cleanup", "resetMountedInstances"]);
     expect(world()).toEqual(clean);
   });

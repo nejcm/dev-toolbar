@@ -1,21 +1,10 @@
 /**
- * One assertion, across every first-party extension: the `contractVersion` each
- * one declares equals the `CONTRACT_VERSION` core implements.
+ * Extensions can't import a value from core, so each keeps its own copy of the number, and a missed
+ * bump is silent (ADR-003). `/ext/diagnostics` and `/ext/theme-editor` assert it in their own
+ * suites.
  *
- * §7 forbids an extension from importing a *value* from core, so each one
- * hand-maintains its own copy of the number, and a missed bump is silent in
- * tests (`docs/adr/ADR-003-contract-version-policy.md`'s accepted risk).
- * `/ext/diagnostics` and `/ext/theme-editor` already assert this in their own
- * suites; this file covers the rest.
- *
- * **The roster is derived, not restated**: a list of names checked against
- * another hand-written list is a tautology, so the expected set is read from
- * the filesystem *and* from `package.json`'s `exports`, both required to agree
- * with each other and with the factories below.
- *
- * Lives here rather than beside core's contract tests because
- * `src/core/__tests__/boundary.test.ts` forbids anything under `src/core` from
- * naming `ext/`, tests included.
+ * The roster comes from the filesystem and from `package.json#exports`, not from a list. It lives
+ * here because `src/core` may not name `ext/`, tests included.
  */
 import { describe, expect, it } from "vitest";
 import { CONTRACT_VERSION } from "@nejcm/dev-toolbar";
@@ -34,7 +23,6 @@ import type { DevToolbarExtension } from "../../core/contract";
 
 const roster = extensionRoster();
 
-/** Keyed by subpath name so the keys can be compared against the two derived sets. */
 const FACTORIES: Record<string, () => DevToolbarExtension> = {
   a11y: () => a11y(),
   agent: () => agentBridge({ instanceId: "version-probe" }),
@@ -49,14 +37,13 @@ const FACTORIES: Record<string, () => DevToolbarExtension> = {
 
 describe("every first-party extension declares core's contract version", () => {
   it("covers exactly the extensions that exist on disk", () => {
-    // Fails for a `src/ext/foo/` nobody added below — comparing two
-    // hand-written lists could never catch that.
+    // Fails for a `src/ext/foo/` nobody added above.
     expect(Object.keys(FACTORIES).sort()).toEqual(roster.onDisk);
   });
 
   it("covers exactly the extensions package.json publishes", () => {
-    // The other half: a directory never added to `exports` is unpublishable
-    // (docs/architecture.md §7), and an export without a directory is broken.
+    // A directory missing from `exports` is unpublishable (docs/architecture.md §7), and an export
+    // without a directory is broken.
     expect(Object.keys(FACTORIES).sort()).toEqual(roster.published);
   });
 
@@ -68,8 +55,7 @@ describe("every first-party extension declares core's contract version", () => {
   });
 
   it("keeps the one non-factory copy in step too", () => {
-    // Printed into every outbound bug report, so drift here is a wrong fact in
-    // somebody's ticket about a version they cannot check.
+    // Printed into every outbound bug report.
     expect(TARGET_CONTRACT_VERSION).toBe(CONTRACT_VERSION);
   });
 });

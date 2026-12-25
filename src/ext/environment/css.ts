@@ -1,14 +1,7 @@
-/**
- * `/ext/environment` styles. [dev-toolbar/ext/environment]
- *
- * Same rules as core and `/ext/metrics`: scoped by `[data-dev-toolbar]` inside
- * the `dev-toolbar` cascade layer, `--dtb-*` tokens, `data-dtb-part` names
- * namespaced by kind (`env-*`).
- */
+/** Styles for `/ext/environment`. */
 import { KIT_CSS, createStyleInjector, ensureKitStyles } from "@nejcm/dev-toolbar/kit";
 
 const ENVIRONMENT_EXTENSION_CSS = String.raw`@layer dev-toolbar {
-  /* Impersonation has to be unmistakable, in the bar and in the panel. */
   [data-dev-toolbar] [data-dtb-part="env-alert"] {
     display: inline-flex;
     align-items: center;
@@ -43,16 +36,11 @@ const ENVIRONMENT_EXTENSION_CSS = String.raw`@layer dev-toolbar {
     overflow: auto;
     display: flex;
     flex-direction: column;
-    /* Sections are separated by air and a legend rule, not boxes, so this gap
-       must clearly exceed a section's own row gap. */
+    /* Must clearly exceed a section's own row gap: only air and a legend separate sections. */
     gap: var(--dtb-space-5);
   }
 
-  /* Legend type/rule come from data-dtb-legend (core), so nothing to restate here. */
-
-  /* Grid/gap/dd reset come from the kit's rows kind. This is the one addition
-     this panel needs: an unbreakable token so a hostname/build id wraps
-     instead of widening the value column past the panel. */
+  /* An unbreakable hostname or build id must wrap, not widen the value column. */
   [data-dev-toolbar] [data-dtb-part="env-rows"] dd {
     word-break: break-word;
   }
@@ -80,7 +68,7 @@ const ENVIRONMENT_EXTENSION_CSS = String.raw`@layer dev-toolbar {
     background: var(--dtb-warn-bg);
   }
 
-  /* The part+kind pair keeps this foreground override above the kit's muted default. */
+  /* The part and kind pair outranks the kit's muted default. */
   [data-dev-toolbar] [data-dtb-part="env-empty"][data-dtb-kind="empty"] {
     display: flex;
     flex-direction: column;
@@ -93,8 +81,7 @@ const ENVIRONMENT_EXTENSION_CSS = String.raw`@layer dev-toolbar {
     font-family: var(--dtb-font-mono);
   }
 
-  /* Shares its rule's endpoints with a legend's rule, so the panel reads as
-     one ruled column rather than stacked fragments. */
+  /* Lines up with the legends' rules. */
   [data-dev-toolbar] [data-dtb-part="env-actions"] {
     display: flex;
     align-items: center;
@@ -110,7 +97,6 @@ const ENVIRONMENT_EXTENSION_CSS = String.raw`@layer dev-toolbar {
     outline-offset: -1px;
   }
 
-  /* Inside a ⋮ row, which supplies the padding — see core's overflow-menu-item. */
   [data-dev-toolbar] [data-dtb-part="env-overflow"] {
     display: flex;
     flex-direction: column;
@@ -126,7 +112,7 @@ const ENVIRONMENT_EXTENSION_CSS = String.raw`@layer dev-toolbar {
 }
 `;
 
-// Self-contained manual CSS deliberately repeats KIT_CSS; automatic injection deduplicates it.
+// Repeats KIT_CSS so the export stands alone; automatic injection deduplicates it.
 export const ENVIRONMENT_CSS = `${KIT_CSS}\n${ENVIRONMENT_EXTENSION_CSS}`;
 
 const ENVIRONMENT_STYLE_ENTRY = "ext-environment";
@@ -135,11 +121,6 @@ const injectEnvironmentStyles = createStyleInjector(
   ENVIRONMENT_EXTENSION_CSS,
 );
 
-/**
- * Core's `injectStyles` prop isn't visible to extensions, so this one has its
- * own switch — `environment({ injectStyles: false })` — and exports the
- * self-contained `ENVIRONMENT_CSS` for consumers who ship CSS themselves.
- */
 export function ensureEnvironmentStyles(doc?: Document, nonce?: string): HTMLStyleElement | null {
   ensureKitStyles(doc, nonce);
   return injectEnvironmentStyles(doc, nonce);

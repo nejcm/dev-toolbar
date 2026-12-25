@@ -9,27 +9,13 @@ import { ReactQueryDevtoolsPanel } from "@tanstack/react-query-devtools";
 import { queryClient } from "./embedDemo";
 
 /**
- * The other TanStack recipe in docs/embedding.md: one chip that opens
- * TanStack's *own* devtools shell — the unified host for Query, Router, Form
- * and Pacer — instead of embedding a panel per tool. The shell keeps its UI,
- * its tabs, its settings and its persistence; the toolbar contributes a
- * trigger and nothing else.
- *
- * The channel is the shell's event bus. Its own trigger emits
- * `trigger-toggled { isOpen }` on `@tanstack/devtools-client` and the shell
- * listens for the same event, so an emit from outside opens or closes it, and
- * a subscription mirrors what the hotkey or the panel's close button did. The
- * bus is a global `EventTarget`, so this module's client and the shell's own
- * talk even when the bundler gives them separate instances.
- *
- * Like `embedDemo.tsx`, this is playground code: `@tanstack/*` stay
- * devDependencies of this app alone and the package never names them.
+ * One chip that opens TanStack's own devtools shell, over the shell's global event bus. Recipe in
+ * docs/embedding.md.
  */
 
 /**
- * Where the shell persists its own open state. It restores that on load, and
- * announces nothing when it does, so the chip's first value has to come from
- * the same record. The key and shape are TanStack's, read defensively.
+ * The shell restores its open state from this record on load and announces nothing, so the chip's
+ * first value comes from here too. The key is TanStack's.
  */
 const SHELL_STATE_KEY = "tanstack_devtools_state";
 
@@ -48,7 +34,7 @@ function readPersistedOpen(): boolean {
   }
 }
 
-/** The shell's open state, mirrored from its bus so a collapsed chip cannot miss a toggle. */
+/** Mirrored from the bus, so a collapsed chip can't miss a toggle. */
 let shellOpen = typeof window === "undefined" ? false : readPersistedOpen();
 const listeners = new Set<() => void>();
 
@@ -67,33 +53,26 @@ function subscribe(notify: () => void): () => void {
 const readOpen = () => shellOpen;
 const readServerOpen = () => false;
 
-/** Ask the shell to open or close. The shell answers on the same event, which updates `shellOpen`. */
+/** The shell answers on the same event, which updates `shellOpen`. */
 export function toggleTanStackShell(open = !shellOpen): void {
   devtoolsEventClient.emit("trigger-toggled", { isOpen: open });
 }
 
 /**
- * Built once, at module scope: `TanStackDevtools` re-registers its plugins
- * whenever the array identity changes, and there is nothing here to change.
+ * At module scope: `TanStackDevtools` re-registers its plugins whenever the array identity changes.
  */
 const plugins: TanStackDevtoolsReactPlugin[] = [
   {
     id: "tanstack-query",
     name: "TanStack Query",
-    // The same panel `embedDemo.tsx` hosts directly — TanStack's shell takes
-    // the panel components as plugins, so nothing is written twice.
     render: <ReactQueryDevtoolsPanel client={queryClient} style={{ height: "100%" }} />,
     defaultOpen: true,
   },
 ];
 
 /**
- * Mount once, beside `<DevToolbar>`. `triggerHidden` removes TanStack's own
- * floating button — the chip replaces it; the hotkey (Ctrl+~ by default)
- * keeps working. The shell docks to the bottom, TanStack's default, rising
- * from the same edge as the bar; both settings are persisted in TanStack's
- * own storage after first run, so a later change here only affects a fresh
- * browser profile.
+ * `triggerHidden` removes TanStack's floating button. These settings are persisted after the first
+ * run, so a later change here only affects a fresh browser profile.
  */
 export function TanStackShell(): ReactNode {
   return (
@@ -121,10 +100,7 @@ function ShellChip({ styleNonce }: { styleNonce: string | undefined }): ReactNod
   );
 }
 
-/**
- * No `panel` slot: the surface it opens is TanStack's, outside the toolbar.
- * Core renders a compact-only extension as a plain bar item.
- */
+/** No `panel` slot: the surface it opens is outside the toolbar. */
 export const tanstackDevtools: DevToolbarExtension = {
   id: "tanstack",
   label: "TanStack Devtools",
@@ -133,7 +109,6 @@ export const tanstackDevtools: DevToolbarExtension = {
   compact: ({ styleNonce }) => <ShellChip styleNonce={styleNonce} />,
 };
 
-/** The card that explains the chip on the page. */
 export function TanStackShellCard(): ReactNode {
   return (
     <section className="pg-card">

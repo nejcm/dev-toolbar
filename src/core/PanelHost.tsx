@@ -35,8 +35,8 @@ export interface PanelHostProps {
 const RESIZE_STEP = 16;
 
 /**
- * Core owns the single-active-panel invariant: at most one panel is visible,
- * and a closed panel unmounts unless the extension opts into `keepMounted`.
+ * At most one panel is visible, and a closed panel unmounts unless the extension sets
+ * `keepMounted`.
  */
 export function PanelHost({
   extensions,
@@ -50,33 +50,25 @@ export function PanelHost({
   styleNonce,
 }: PanelHostProps): ReactNode {
   const openedRef = useRef(new Set<string>());
-  // Live height during a drag. Persisting on every pointermove would
-  // JSON-serialize to storage on each mouse event; commit happens on pointerup.
+  // Live height during a drag; persisted on pointerup, not on every pointermove.
   const [dragHeight, setDragHeight] = useState<number | null>(null);
   const height = dragHeight ?? panelHeight;
 
-  // Tears down the in-flight drag's window listeners, if any. Idempotent so
-  // both the pointerup path and unmount cleanup can call it safely.
   const endDragRef = useRef<(() => void) | null>(null);
 
-  // A drag started with `window.addEventListener` outlives the component if
-  // the toolbar unmounts mid-drag, leaving listeners on `window` until the
-  // next pointerup fires `setDragHeight` on an unmounted component.
+  // Without this, unmounting mid-drag leaves the listeners on `window`.
   useEffect(() => {
     return () => {
       endDragRef.current?.();
     };
   }, []);
 
-  // Recorded at commit only, so an abandoned render cannot forget or invent a
-  // `keepMounted` panel; render treats the active id as opened meanwhile.
+  // Written at commit only, so an abandoned render cannot forget or invent a `keepMounted` panel.
   const opened = openedRef.current;
 
   useLayoutEffect(() => {
     if (activePanelId) opened.add(activePanelId);
-    // A hidden extension has been torn down, so its `keepMounted` panel must
-    // not come back holding pre-teardown state when un-hidden. Forget it was
-    // ever opened.
+    // A hidden extension was torn down, so its `keepMounted` panel must not return with old state.
     for (const extension of extensions) {
       if (extension.hidden === true) opened.delete(extension.id);
     }
@@ -84,11 +76,7 @@ export function PanelHost({
 
   const mounted = extensions.filter((extension) => {
     if (typeof extension.panel !== "function") return false;
-    // `hidden` means absent, not unpainted — without this a panel opened
-    // before the extension was hidden keeps rendering. Core also closes
-    // `activePanelId` on the transition; this filter makes the render correct
-    // in the same commit, including for `keepMounted` panels with no active
-    // id to close.
+    // `hidden` means absent. Core also clears `activePanelId`; this keeps the same commit correct.
     if (extension.hidden === true) return false;
     if (extension.id === activePanelId) return true;
     return extension.keepMounted === true && opened.has(extension.id);
@@ -116,8 +104,6 @@ export function PanelHost({
       latest = clampPanelHeight(position === "bottom" ? startHeight - delta : startHeight + delta);
       setDragHeight(latest);
     };
-    // Idempotent: pointerup/pointercancel and unmount cleanup can both call
-    // this without double-removing listeners.
     const removeDragListeners = () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
@@ -139,7 +125,6 @@ export function PanelHost({
   const onResizerKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const grow = position === "bottom" ? "ArrowUp" : "ArrowDown";
     const shrink = position === "bottom" ? "ArrowDown" : "ArrowUp";
-    // Each keypress is its own commit.
     if (event.key === grow) {
       event.preventDefault();
       setPanelHeight(height + RESIZE_STEP);

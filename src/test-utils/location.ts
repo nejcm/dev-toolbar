@@ -1,12 +1,6 @@
 /**
- * Stands a stubbed `window.location` in for one call, then restores the real
- * one. jsdom's `location` isn't assignable, so this needs
- * `Object.defineProperty` and a `finally`-guarded restore to avoid leaking the
- * stub into later tests.
- *
- * The patch spreads over the current `location`, so a stub names only what it
- * changes; suites needing a shape this can't express (a throwing `pathname`
- * getter, an absent `location`) still stub by hand.
+ * Stubs `window.location` for one call. jsdom's `location` isn't assignable, hence
+ * `Object.defineProperty`.
  */
 export function withLocation<T>(patch: Partial<Location>, fn: () => T): T {
   const original = window.location;
@@ -21,20 +15,15 @@ export function withLocation<T>(patch: Partial<Location>, fn: () => T): T {
   }
 }
 
-/** A mutable `location` plus `history.replaceState`, restored afterwards. */
 export interface HistoryUrlStub {
   location: { href: string; search: string; pathname: string; hash: string };
-  /** The `history.state` the stub was installed with. */
   state: { marker: "keep" };
-  /** Arguments of each `replaceState` call. */
   calls: unknown[][];
 }
 
 /**
- * Stands in `location` and `history` for one call. The default `replaceState`
- * applies the next URL onto the stub, which is what a browser does, so a
- * second `start()` sees the stripped param. Async callbacks keep the stub until
- * they settle. Pass `replaceState` to throw or no-op instead.
+ * Stubs `location` and `history` for one call, until async callbacks settle. The default
+ * `replaceState` applies the next URL to the stub.
  */
 export function withHistoryUrl<T>(
   href: string,

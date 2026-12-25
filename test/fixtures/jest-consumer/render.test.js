@@ -1,15 +1,10 @@
 /**
- * Guards the CommonJS/Jest load path of `@nejcm/dev-toolbar/testing`.
- * See README.md in this directory for what has broken here before.
- *
- * Critical detail: this file NEVER calls `setTestingLibrary()`. If
- * `renderWithToolbar()` can't find Testing Library on its own under Jest,
- * these tests fail — that's the regression being guarded.
+ * Never call `setTestingLibrary()` here: `renderWithToolbar()` finding Testing Library on its own
+ * under Jest is what is being tested.
  */
 const React = require("react");
 
-// Required at module scope (not inside a test) so RTL's auto-cleanup can
-// register its `afterAll` hook, which Jest forbids doing inside a test.
+// At module scope: Jest forbids RTL's auto-cleanup registering its `afterAll` inside a test.
 const rtl = require("@testing-library/react");
 
 const {
@@ -58,8 +53,7 @@ test("the fallback returns Jest's registry copy, not a second instance", () => {
   });
   expect(toolbar.root()).not.toBeNull();
 
-  // `cleanup()` comes from this file's require; if renderWithToolbar had
-  // loaded a second RTL copy, this cleanup wouldn't know about it.
+  // If renderWithToolbar had loaded a second RTL copy, this cleanup wouldn't know about it.
   rtl.cleanup();
   expect(document.querySelector('[data-dtb-part="root"]')).toBeNull();
 });

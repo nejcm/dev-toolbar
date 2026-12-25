@@ -1,25 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 /**
- * Media, and what each kind of it makes the bar say.
- *
- * The rest of the playground drives extensions with buttons that do nothing a
- * real app does. This file drives them with the three things every real app is
- * actually made of — images fetched after first paint, a third-party iframe,
- * and an animation loop — because those are what the chips were built to
- * measure and none of them can be simulated by a button that calls
- * `console.error`.
- *
- * Everything here is deliberately **accessible**. `/ext/a11y`'s fixture is the
- * *Break accessibility on purpose* card, and the rules a scan reports (its
- * three, plus the *Drive the overlays* card's `button-name`, `label` and
- * `tabindex`) are asserted by name; an alt-less image added here would add a
- * node to `image-alt`, a title-less iframe would add a sixth rule. Every `<img>` carries `alt`, the `<iframe>` carries
- * `title`, the scrollable table is focusable, and the canvas is
- * `aria-hidden` next to a real text readout.
+ * Everything here is accessible on purpose: the rules an a11y scan reports are asserted by name, so
+ * an alt-less image or an untitled iframe would break e2e.
  */
 
-/** One row of `public/media/gallery.json`. */
 interface GalleryImage {
   src: string;
   width: number;
@@ -29,27 +14,14 @@ interface GalleryImage {
 }
 
 /**
- * How long the gallery waits after its manifest resolves before committing the
- * images.
- *
- * This is not padding. Layout-shift entries carry `hadRecentInput`, set for any
- * shift within 500 ms of a real interaction, and both the playground's
- * `web-vitals` collector and Chrome's own CLS skip those. Render the images
- * straight out of the click handler and the shift is attributed to the click and
- * never counted — the chip stays at `0.000` while the page visibly jumps, which
- * is the one thing about CLS that surprises people. Waiting past the window is
- * also what a real app does: the images arrive when the data does.
+ * Past the 500 ms in which a layout shift counts as caused by input: rendered straight from the
+ * click, the shift would never reach `CLS`.
  */
 const SETTLE_MS = 900;
 
 /**
- * The banner at the top of the page, and on a cold load the page's Largest
- * Contentful Paint element.
- *
- * It is `fetchPriority="high"`, eager, and carries `width`/`height` so it
- * reserves its own box: the `LCP` chip should settle on a number in the low
- * hundreds of milliseconds and `CLS` should stay at `0.000`. Take the
- * dimensions off and it becomes the gallery's problem below.
+ * The page's LCP element on a cold load. It carries `width` and `height`, so it reserves its box
+ * and `CLS` stays at zero.
  */
 export function HeroFigure() {
   return (
@@ -74,18 +46,8 @@ export function HeroFigure() {
 }
 
 /**
- * Images that arrive after first paint, the way images actually arrive.
- *
- * Three switches, one signal each:
- *
- * - **Reserve space** decides whether each `<img>` carries `width`/`height`.
- *   Off, the boxes have no intrinsic ratio, every image jumps the page as it
- *   decodes, and `CLS` in the metrics panel climbs past `0.1`. On, it stays put.
- * - **loading** flips `lazy`/`eager`. Lazy plus a narrow window means the
- *   images below the fold are not requested until you scroll — the network list
- *   grows as you go.
- * - **Load** re-fetches the manifest with a fresh cache-buster, so every press
- *   is a real row in `/ext/metrics`' network list rather than a memory-cache hit.
+ * "Reserve space" sets `width` and `height`: without them every image shifts the page as it
+ * decodes, and `CLS` climbs.
  */
 export function MediaGallery() {
   const [images, setImages] = useState<GalleryImage[]>([]);
@@ -108,9 +70,8 @@ export function MediaGallery() {
     clearTimeout(timer.current);
     setImages([]);
     setStatus("loading");
-    // A real request, so the manifest shows up in the network list next to the
-    // buttons in "Drive the metrics" — the images themselves never will, since
-    // `<img>` loads go through neither `fetch` nor `XMLHttpRequest`.
+    // `<img>` loads go through neither `fetch` nor `XMLHttpRequest`, so only the manifest shows in
+    // the network list.
     void fetch(`/media/gallery.json?v=${Date.now()}`)
       .then((response) => {
         if (!response.ok) throw new Error(`gallery manifest: ${response.status}`);
@@ -177,9 +138,8 @@ export function MediaGallery() {
         </output>
       </div>
 
-      {/* Keyed on the switches so flipping one gives every image a fresh
-          element — React would otherwise keep the decoded, already-laid-out
-          one and there would be nothing to shift. */}
+      {/* A fresh element per switch: React would keep the already-laid-out image, with nothing
+         left to shift. */}
       <div
         className="pg-media-grid"
         data-testid="media-grid"
@@ -212,17 +172,10 @@ export function MediaGallery() {
   );
 }
 
-/** YouTube's oldest public video: short, and unlikely to be taken down. Any id works. */
+/** YouTube's oldest public video: short, and unlikely to be taken down. */
 const DEFAULT_VIDEO_ID = "jNQXAC9IVRw";
 
-/**
- * A third-party `<iframe>`, loaded only when asked.
- *
- * The facade is not a privacy gesture alone, though it is one — nothing reaches
- * `youtube-nocookie.com` until the poster is clicked. It is how the card can
- * show the *before* and the *after* of dropping an opaque, cross-origin,
- * focus-stealing rectangle into a page the toolbar has to keep working over.
- */
+/** Nothing reaches `youtube-nocookie.com` until the poster is clicked. */
 export function VideoEmbed() {
   const [videoId, setVideoId] = useState(DEFAULT_VIDEO_ID);
   const [playing, setPlaying] = useState(false);
@@ -324,24 +277,14 @@ export function VideoEmbed() {
   );
 }
 
-/** Modes the stage can run in. `heavy` is the one the `fps` and `jank` chips are for. */
 type StageMode = "off" | "smooth" | "heavy";
 
-/** Per-frame synchronous work in `heavy` mode — over one 60 Hz frame budget, on purpose. */
+/** Over one 60 Hz frame budget, on purpose. */
 const HEAVY_FRAME_MS = 24;
 
 /**
- * An animation loop, which is the only honest way to make the `fps` and `jank` chips move.
- *
- * *Block 300 ms* in "Drive the metrics" is one long task: the chip spikes once
- * and recovers. This is the other failure, and the more common one — a loop that
- * does slightly too much every frame, so nothing ever blocks for long and the
- * page is simply never smooth. The two look completely different in the panel,
- * and only one of them is what users complain about.
- *
- * The readout is the page counting its own frames. It and the `fps` chip are measuring
- * the same `requestAnimationFrame` callbacks from opposite sides; after five
- * seconds in one mode, a gap wider than rounding means one of them is wrong.
+ * A loop that does slightly too much every frame, unlike the single long task in "Drive the
+ * metrics". It counts the same frames as the `fps` chip.
  */
 export function CanvasStage() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -394,8 +337,7 @@ export function CanvasStage() {
       context.globalAlpha = 1;
 
       if (mode === "heavy") {
-        // Not a sleep: real synchronous work, so the frame is genuinely late
-        // rather than merely idle, and the profiler sees a long task.
+        // Real synchronous work, so the profiler sees a long task.
         const until = performance.now() + HEAVY_FRAME_MS;
         let sink = 0;
         while (performance.now() < until) sink += Math.sqrt(sink + 1);
@@ -454,7 +396,7 @@ export function CanvasStage() {
         </output>
       </div>
       <div className="pg-canvas-stage">
-        {/* Decorative: the number beside it is the accessible version of what it shows. */}
+        {/* Decorative: the number beside it is the accessible version. */}
         <canvas ref={canvasRef} className="pg-canvas" aria-hidden="true" />
       </div>
     </section>

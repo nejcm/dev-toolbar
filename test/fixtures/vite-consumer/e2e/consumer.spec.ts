@@ -1,14 +1,11 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
-// Selectors, not the agent bridge: the bridge is one more `ext/*` entry, and a
-// second React is exactly the failure that makes a bridge read untrustworthy.
-// The parts used are documented styling hooks. Rationale in ../README.md.
+// Selectors, not the agent bridge: a second React makes a bridge read untrustworthy. See
+// ../README.md.
 
-// `node_modules/.vite/deps/`, the mangled `@nejcm_dev-toolbar_kit.js` and `react.js`
-// filenames and the `?v=` hash are Vite optimizer internals, not an API: a Vite
-// upgrade that renames them fails this spec by design, not as a regression. Why the
-// identity proof is taken from the network at all is in ../README.md.
+// These paths and the `?v=` hash are Vite optimizer internals, so a Vite upgrade that renames them
+// fails this spec by design. See ../README.md.
 
 function collectOptimizedDeps(page: Page): { path: string; hash: string | null }[] {
   const deps: { path: string; hash: string | null }[] = [];
@@ -58,8 +55,7 @@ test("one React across core, /kit and ext/* under the optimizer", async ({ page 
   await expect(errorChips).toHaveCount(0);
   expectNoErrors();
 
-  // `aria-expanded`, not the panel's absence: flags keeps its panel mounted while
-  // closed. Opening one is what runs that entry's panel-side hooks.
+  // `aria-expanded`, not the panel's absence: flags keeps its panel mounted while closed.
   for (const trigger of [vendorLive, vendor]) {
     await trigger.click();
     await expect(trigger).toHaveAttribute("aria-expanded", "true");
@@ -79,8 +75,7 @@ test("one React across core, /kit and ext/* under the optimizer", async ({ page 
     await expect(trigger).toHaveAttribute("aria-expanded", "false");
   }
 
-  // A re-optimize mid-page serves the same file under a second `?v=` hash, which
-  // is how a second React reaches the page without any import changing.
+  // A re-optimize mid-page serves the same file under a second `?v=` hash.
   await page.waitForLoadState("networkidle");
   expectNoErrors();
   await expect(errorChips).toHaveCount(0);

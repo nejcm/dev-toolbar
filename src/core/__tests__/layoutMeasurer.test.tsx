@@ -8,11 +8,8 @@ import type { Measurer } from "../measurer";
 import { domMeasurer, ITEM_SELECTOR, MEASURER_SLOT, resolveMeasurer } from "../measurer";
 
 /**
- * Nested `finally`s guarantee the measurer slot is always deleted, even if
- * `cleanup()` throws (an unmounting tree's own effect cleanup can throw). The
- * slot lives in the process-wide symbol registry, so leaving it behind would
- * silently answer a later suite's measurements — Vitest skips remaining
- * `afterEach` hooks once one throws, so `cleanupToolbar()` is not a second net.
+ * The slot is process-wide and Vitest skips the remaining `afterEach` hooks once one throws, so it
+ * must be deleted even if `cleanup()` throws.
  */
 function teardown(): void {
   try {
@@ -29,7 +26,6 @@ function teardown(): void {
 
 afterEach(teardown);
 
-/** A tree whose unmount throws out of Testing Library's `cleanup()`. */
 function ThrowOnCleanup() {
   useEffect(
     () => () => {
@@ -74,15 +70,13 @@ describe("the published layout fake's measurer", () => {
     const button = part("overflow-button");
     const settingsButton = part("settings-button");
     const root = part("root");
-    // The install doesn't patch DOM reads, so the DOM stays at jsdom's zeros
-    // while the measurer reports the configured options.
+    // The install patches no DOM reads.
     const untouched = () => {
       expect(bar.clientWidth).toBe(0);
       expect(a.offsetWidth).toBe(0);
       expect(button.offsetWidth).toBe(0);
       expect(root.getBoundingClientRect().height).toBe(0);
-      // Compared against a control element, not a literal: the assertion is
-      // "no interception", not jsdom's particular initial value.
+      // Against a control element: the assertion is "no interception", not jsdom's initial value.
       expect(getComputedStyle(bar).paddingLeft).toBe(
         getComputedStyle(document.createElement("div")).paddingLeft,
       );
@@ -161,7 +155,7 @@ describe("the published layout fake's measurer", () => {
     outer.restore();
     expect(Object.hasOwn(globalThis, MEASURER_SLOT)).toBe(false);
     expect(resolveMeasurer()).toBe(domMeasurer);
-    // Never patched, so an emptied stack falls back to jsdom's own zero.
+    // Never patched, so this is jsdom's own zero.
     expect(domMeasurer.barWidth(bar)).toBe(0);
 
     reinstallToolbarLayout(outer);
@@ -183,8 +177,7 @@ describe("the published layout fake's measurer", () => {
   });
 
   it("parses a non-finite override away exactly as a computed style would", () => {
-    // Not a realistic option value — the point is that a non-finite override
-    // reads as "unresolved" rather than as a pixel count.
+    // A non-finite override reads as "unresolved".
     const bar = part("bar");
     bar.append(part("region"));
     const layout = installToolbarLayout();
@@ -289,22 +282,17 @@ describe("the published layout fake's measurer", () => {
       observers.map((observer) =>
         observer.getTargets().map((node) => (node as HTMLElement).dataset["dtbPart"]),
       ),
-      // The middle observer holds the item hosts and both regions: hosts catch
-      // a chip resizing itself, regions catch a gap-only change that resizes
-      // no host when several share a region.
+      // Hosts catch a chip resizing itself; regions catch a gap-only change that resizes no host.
     ).toEqual([["bar"], ["item", "item", "item", "region", "region"], ["root"]]);
     const [bar, items, height] = observers;
     expect(visibleIds()).toEqual(["a", "b", "c"]);
     layout.resize(120, false);
-    // Isolated: feeds `--dev-toolbar-height` and nothing the collapse machine reads.
+    // Feeds `--dev-toolbar-height` and nothing the collapse machine reads.
     act(() => height!.flush());
     expect(visibleIds()).toEqual(["a", "b", "c"]);
-    // Deliberately not isolated from the bar's width: its callback takes a
-    // full bar reading, so it collapses on this flush against the new
-    // `barWidth` instead of deciding from a stale gap.
+    // Its callback takes a full bar reading, so it already collapses against the new `barWidth`.
     act(() => items!.flush());
     expect(visibleIds()).toEqual(["a"]);
-    // Nothing left for the bar's own delivery to change.
     act(() => bar!.flush());
     expect(visibleIds()).toEqual(["a"]);
     act(() => layout.setRootHeight(57));
@@ -319,20 +307,16 @@ describe("the published layout fake's measurer", () => {
   });
 
   it("hands the slot back even when the teardown's own cleanup throws", () => {
-    // A fake registered before the install (so the install's baseline restores
-    // it, not nothing), plus a tree whose effect cleanup throws out of
-    // `cleanup()`. `teardown()` is invoked directly rather than through
-    // `afterEach`, since an `afterEach` that throws fails the *next* test.
+    // `teardown()` is called directly, because an `afterEach` that throws fails the next test.
     const prior: Measurer = { ...domMeasurer, barWidth: () => 17 };
     (globalThis as { [MEASURER_SLOT]?: Measurer | undefined })[MEASURER_SLOT] = prior;
     installToolbarLayout({ barWidth: 400 });
     render(<ThrowOnCleanup />);
 
-    // The original error, unmasked by the teardown machinery.
+    // The original error, unmasked.
     expect(teardown).toThrow("dev-toolbar layout teardown probe");
 
-    // Both process-wide steps still happened: install retired, slot empty
-    // rather than holding the fake the baseline restored.
+    // Install retired, and the slot empty, not holding the fake the baseline restored.
     expect(Object.hasOwn(globalThis, MEASURER_SLOT)).toBe(false);
     expect(resolveMeasurer()).toBe(domMeasurer);
   });

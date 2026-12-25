@@ -2,18 +2,8 @@ import { readdirSync, statSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 /**
- * Stale-dist guard, run once before the suite.
- *
- * The playground consumes the library through `link:../..`, so this suite
- * exercises whatever `dist/` holds, not `src/`. Root `bun run test:e2e`
- * builds first; `bunx playwright test` in here does not, and an agent that
- * edits `src/` and runs the suite from this directory would get a green run
- * over the old build. Mirror of the `src/ is newer than dist/` check in
- * `.claude/skills/verify-dev-toolbar/doctor.sh`, promoted from a warning to a
- * failure because nobody reads a warning above 29 passing tests.
- *
- * `DTB_E2E_SKIP_DIST_CHECK=1` bypasses it for a deliberate run against an
- * older build.
+ * Fails on a stale `dist/`: the playground consumes the library through `link:../..`, so running
+ * this suite without a root build tests the old one. `DTB_E2E_SKIP_DIST_CHECK=1` bypasses it.
  */
 const ROOT = resolve(import.meta.dirname, "../../..");
 const SRC = join(ROOT, "src");
@@ -22,7 +12,7 @@ const HINT =
   "run `bun run build` at the repo root, or use root `bun run test:e2e`, which builds first. " +
   "Set DTB_E2E_SKIP_DIST_CHECK=1 to run against this dist/ anyway.";
 
-/** Newest mtime (ms) under `dir`, recursively; `null` when nothing qualifies. */
+/** `null` when nothing qualifies. */
 function newestMtime(dir: string, skip: (name: string, isDir: boolean) => boolean): number | null {
   let newest: number | null = null;
   for (const entry of readdirSync(dir, { withFileTypes: true })) {

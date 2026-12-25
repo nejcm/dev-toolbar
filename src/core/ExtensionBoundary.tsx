@@ -15,12 +15,7 @@ interface ExtensionBoundaryState {
   error: Error | null;
 }
 
-/**
- * One boundary per extension slot. A throwing `compact` or `panel` degrades to an
- * error chip (with a retry button, since nothing else clears the caught error)
- * while the rest of the bar keeps rendering. The `overlay` chip has no retry — an
- * overlay has no reliable visible surface to click.
- */
+/** The `overlay` chip has no retry button: an overlay has no reliable visible surface to click. */
 export class ExtensionBoundary extends Component<ExtensionBoundaryProps, ExtensionBoundaryState> {
   static override contextType = DevToolbarContext;
 
@@ -29,11 +24,8 @@ export class ExtensionBoundary extends Component<ExtensionBoundaryProps, Extensi
   override state: ExtensionBoundaryState = { error: null };
 
   /**
-   * `instanceof` and `String(error)` both call into the thrown value: a hostile
-   * `getPrototypeOf` trap or `toString` can throw from here. A throw inside
-   * `getDerivedStateFromError` takes the whole React tree down instead of
-   * degrading one slot. Same guard and fallback wording as `describe()` in
-   * `diagnostics.ts`.
+   * A hostile value can throw from `instanceof` or `String()`, and a throw here takes down the
+   * whole React tree. Same guard as `describe()` in `diagnostics.ts`.
    */
   static getDerivedStateFromError(error: unknown): ExtensionBoundaryState {
     try {
@@ -45,7 +37,6 @@ export class ExtensionBoundary extends Component<ExtensionBoundaryProps, Extensi
   }
 
   override componentDidCatch(error: unknown, info: ErrorInfo): void {
-    // eslint-disable-next-line no-console
     console.error(
       `[dev-toolbar] extension "${this.props.extensionId}" crashed in its ${this.props.slot} slot.`,
       error,
@@ -64,7 +55,6 @@ export class ExtensionBoundary extends Component<ExtensionBoundaryProps, Extensi
         componentStack: info.componentStack ?? null,
       });
     } catch (handlerError) {
-      // eslint-disable-next-line no-console
       console.error(
         `[dev-toolbar] onExtensionError handler threw for extension "${this.props.extensionId}".`,
         handlerError,

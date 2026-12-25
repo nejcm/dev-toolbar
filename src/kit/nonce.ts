@@ -1,6 +1,5 @@
 /**
- * Resolve the nonce for an extension surface. The factory option wins, while
- * an empty option defers to the host slot so it cannot blank the host's nonce.
+ * The factory option wins; an empty one defers to the slot, so it cannot blank the host's nonce.
  */
 export function resolveStyleNonce(
   option: string | undefined,

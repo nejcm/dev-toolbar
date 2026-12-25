@@ -1,9 +1,3 @@
-/**
- * `/ext/metrics` against the real shell — the contract's pressure test.
- *
- * Everything here goes through `@nejcm/dev-toolbar/testing`, the same surface a
- * stranger writing an extension would use.
- */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent } from "@testing-library/react";
 import {
@@ -197,7 +191,7 @@ describe("metrics lifecycle against the shell", () => {
       mount({ hidden: true, memory: { read, sampleMs: 20 } });
       const atMount = read.mock.calls.length;
       vi.advanceTimersByTime(500);
-      // One call happens in the factory to probe support; nothing after that.
+      // One call in the factory probes support; nothing after that.
       expect(read.mock.calls.length).toBe(atMount);
     } finally {
       vi.useRealTimers();
@@ -209,8 +203,7 @@ describe("metrics lifecycle against the shell", () => {
     expect(toolbar.item("metrics")).toBeNull();
     toolbar.openPanel("metrics");
     expect(toolbar.panel("metrics")).toBeNull();
-    // The command is the back door that "just not rendering it" leaves open:
-    // metrics.copy puts the request table on the clipboard.
+    // metrics.copy would put the hidden request table on the clipboard.
     expect(toolbar.context().commands).toEqual([]);
   });
 
@@ -230,10 +223,8 @@ describe("metrics lifecycle against the shell", () => {
   });
 });
 
-/*
- * A1 regression: metrics tabs were plain buttons with no ids, aria-controls,
- * roving tabindex, arrow-key focus, or a labelled tabpanel.
- */
+/* Regression: the tabs were plain buttons with no ids, roving tabindex, arrow keys or labelled
+   tabpanel. */
 describe("accessibility", () => {
   it("wires tabs to the panel, roves tabindex, and moves focus on arrow keys", () => {
     const { toolbar } = mount({
@@ -274,10 +265,7 @@ describe("accessibility", () => {
   });
 });
 
-/*
- * 0C: the `tab` preference goes through the runtime, guarded. A throwing
- * adapter must not take the panel down, and the stored value stays a raw id.
- */
+/* A throwing adapter must not take the panel down, and the stored value stays a raw id. */
 describe("the persisted tab", () => {
   const STORAGE_KEY = "dtb:v1:test:ext:metrics:tab";
   const tabs = (panel: HTMLElement | null) => [

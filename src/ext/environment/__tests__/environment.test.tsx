@@ -1,7 +1,3 @@
-/**
- * `/ext/environment` against the real shell, through the same `/testing`
- * surface a stranger writing an extension would use.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "@testing-library/react";
 import { cleanupToolbar, installClipboard, mountToolbar } from "@nejcm/dev-toolbar/testing";
@@ -89,7 +85,7 @@ describe("the compact chip", () => {
     });
     const chip = toolbar.item("environment")?.querySelector('[data-dtb-part="env-chip"]');
     expect(text(chip?.querySelector('[data-dtb-part="env-alert"]'))).toBe("impersonating");
-    // Impersonation outranks the environment: local stops being calm.
+    // Impersonation outranks the environment.
     expect(chip?.getAttribute("data-dtb-severity")).toBe("bad");
   });
 
@@ -206,7 +202,7 @@ describe("the panel", () => {
     const panel = toolbar.panel("environment");
     expect(row(panel, "environment")).not.toBeNull();
     expect(row(panel, "release")).not.toBeNull();
-    // Not merely unpainted — the value never reaches the DOM.
+    // The value never reaches the DOM.
     expect(row(panel, "userId")).toBeNull();
     expect(panel?.innerHTML).not.toContain("usr_123");
   });
@@ -301,7 +297,7 @@ describe("redaction of consumer-supplied data", () => {
     const panel = toolbar.panel("environment");
     expect(row(panel, "userId")?.getAttribute("data-dtb-masked")).toBe("true");
     expect(text(row(panel, "userId"))).toContain("masked");
-    // A value that had nothing to mask is not tagged, or the tag means nothing.
+    // A value with nothing to mask is not tagged.
     expect(row(panel, "extra:buildTool")?.getAttribute("data-dtb-masked")).toBe("false");
     expect(text(panel?.querySelector('[data-dtb-part="env-actions"] [role="status"]'))).toContain(
       "masked",
@@ -309,8 +305,8 @@ describe("redaction of consumer-supplied data", () => {
   });
 
   it("masks a credential nested inside an `extra` object", () => {
-    // Asserted against the DOM, not just the snapshot: stringifying before
-    // redacting used to put the token on screen under a "masked" tag.
+    // Asserted against the DOM: stringifying before redacting put the token on screen under a
+    // "masked" tag.
     const { toolbar } = mount({
       detect: false,
       context: {
@@ -476,8 +472,7 @@ describe("live context", () => {
           },
         },
       });
-      // Not an error chip: `redact()` contains the throw (tags the property
-      // "[getter threw]") instead of it escaping the factory.
+      // `redact()` contains the throw instead of letting it escape the factory.
       expect(toolbar.item("environment")).not.toBeNull();
       toolbar.openPanel("environment");
       expect(text(row(toolbar.panel("environment"), "extra:bad"))).toContain("[getter threw]");
@@ -505,7 +500,7 @@ describe("live context", () => {
   });
 });
 
-// Regression: env-panel was a role-less div with aria-label={label}.
+// Regression: env-panel was a role-less div with an aria-label.
 describe("accessibility", () => {
   it("does not put a bare aria-label on the role-less panel root", () => {
     const { toolbar } = mount({ context: { environment: "staging" } });

@@ -1,32 +1,14 @@
 /**
- * `@nejcm/dev-toolbar/ext/a11y`
+ * `@nejcm/dev-toolbar/ext/a11y`: axe-core on the bar. Violations are grouped by impact and
+ * highlighted over the page.
  *
- * axe-core on the bar: a scan you ask for, violations grouped by impact, and
- * click-to-highlight over the page. Consumes only the public extension
- * contract — no `src/core/*` value imports, types only.
+ * axe-core is an optional peer. Without it the status is `"unsupported"` and nothing throws. A scan
+ * runs on a click, a command or an agent call, never on a timer.
  *
  * ```tsx
- * import { a11y } from "@nejcm/dev-toolbar/ext/a11y";
- *
- * // Build it ONCE, outside render.
+ * // Build it once, outside render.
  * const extensions = [a11y({ rules: { "color-contrast": { enabled: false } } })];
  * ```
- *
- * **axe-core is an optional peer, not a dependency.** It is loaded with
- * `import("axe-core")` when the extension starts — or, with `loadOn: "scan"`,
- * not until the first scan; a consumer who has not installed it gets the
- * `"unsupported"` state — the same word `/ext/metrics` uses for a missing
- * platform API — and nothing throws. Installing it is not free: axe-core is
- * roughly 550 KB and a supply-chain surface of its own, so this is the one
- * place in the package where "zero runtime dependencies" is true of the
- * package and still costs the consumer something.
- *
- * **Nothing runs on a timer.** A full-document axe pass is expensive, so it
- * happens on a click, a command, or an agent call — never on an interval, and
- * not at mount unless `scanOnStart` says so.
- *
- * The toolbar's own DOM is excluded from the default context: the bar is not
- * the app under test.
  */
 import { writeClipboardTextOrThrow } from "@nejcm/dev-toolbar/runtime";
 import {
@@ -56,20 +38,18 @@ export interface A11yOptions extends A11yRuntimeOptions {
   align?: ToolbarAlign;
   order?: number;
   /**
-   * Overflow collapse order. Default `15` — low: a scan is something you go
-   * looking for, and it stays reachable from `⋮` and the command palette.
+   * Overflow collapse order. Default `15`, which is low: a scan stays reachable from `⋮` and the
+   * command palette.
    */
   priority?: number;
   hidden?: boolean;
   /**
-   * Keep the panel mounted after it closes. Default `true`, as in `/ext/flags`
-   * and `/ext/theme-editor`. The report lives in the runtime, not the panel, so
-   * this preserves the groups list's scroll position rather than the scan.
+   * Keep the panel mounted after it closes, to preserve the list's scroll position. Default `true`.
    */
   keepMounted?: boolean;
   /**
-   * Inject this extension's stylesheet. Default `true`. If core's
-   * `injectStyles` is off, turn this off too and ship `A11Y_CSS` yourself.
+   * Inject this extension's stylesheet. Default `true`. If core's `injectStyles` is off, turn this
+   * off too and ship `A11Y_CSS` yourself.
    */
   injectStyles?: boolean;
   /**
@@ -78,31 +58,16 @@ export interface A11yOptions extends A11yRuntimeOptions {
    */
   styleNonce?: string;
   /**
-   * How the bar control presents itself: a preset, your own icon, a render
-   * callback, and an accessible-name override. A bare preset is shorthand —
-   * `presentation: "icon-value"`.
+   * How the bar control presents itself: a preset, your own icon, a render callback and an
+   * accessible-name override.
    *
-   * Each knob is invoked once per render, in the bar and the `⋮` menu alike,
-   * with the same `A11yReport` the panel and `diagnostics()` read. Presets
-   * operate on the short bar word (`"a11y"`): `label` stays the overflow and
-   * accessible-name identity, so `"icon-label"` paints `"a11y"` in the bar and
-   * `"Accessibility"` in the menu.
-   *
-   * `render` supplies the chip's children; the state attributes,
-   * `aria-expanded` and `title` stay the extension's. Returning `undefined`
-   * falls through to the preset. `name` overrides `aria-label` (a
-   * whitespace-only return is ignored) — prefer a name that doesn't change
-   * with the report's `total`, or a screen reader re-announces it every scan.
-   *
-   * The report is serialised for "copy" and for `diagnostics()`, so the icon and
-   * callbacks live in this closure and travel as props, never into the snapshot.
-   *
-   * `docs/adr/ADR-004-per-extension-bar-presentation.md`.
+   * Presets paint the short word `"a11y"`; `label` stays the overflow and accessible name. Prefer a
+   * `name` that doesn't change with `total`, or a screen reader re-announces it every scan.
    */
   presentation?: CompactPresentationInput<A11yReport>;
 }
 
-/** Builds the extension. Call it once — the returned object owns the store and the scan state. */
+/** Builds the extension. Call it once: the returned object owns the scan state. */
 export function a11y(options: A11yOptions = {}): DevToolbarExtension {
   const {
     id = "a11y",
@@ -114,14 +79,10 @@ export function a11y(options: A11yOptions = {}): DevToolbarExtension {
     keepMounted = true,
     injectStyles = true,
     styleNonce: optionNonce,
-    // Pulled out so it isn't spread into `createA11yRuntime` below with the
-    // rest of `options`.
     presentation: presentationOption,
     ...runtimeOptions
   } = options;
 
-  // Resolved once here — the closure the icon and callbacks live in, like
-  // `label` and `injectStyles`.
   const presentation = resolvePresentation(presentationOption);
 
   const runtime = createA11yRuntime(runtimeOptions);
@@ -252,7 +213,6 @@ export function a11y(options: A11yOptions = {}): DevToolbarExtension {
       return runtime.start(api);
     },
 
-    /** The report — the same object the panel renders. */
     diagnostics: () => runtime.diagnostics(),
 
     compact: ({ isOverflowed, isPanelOpen, preset, togglePanel, styleNonce }) => (

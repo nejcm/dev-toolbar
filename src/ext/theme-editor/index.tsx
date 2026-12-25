@@ -1,48 +1,18 @@
 /**
- * `@nejcm/dev-toolbar/ext/theme-editor`
- *
- * Live design-token editing, per `plans/dev-bar.md` §3H. A pure consumer of
- * the public extension contract: nothing here imports a *value* from
- * `src/core/*`, only types, which erase at build time.
+ * `@nejcm/dev-toolbar/ext/theme-editor`: live design-token editing. You hand it the custom
+ * properties your app publishes; it edits them in place and exports the edit as CSS, a recipe,
+ * design tokens or a link.
  *
  * ```tsx
- * import { themeEditor } from "@nejcm/dev-toolbar/ext/theme-editor";
- *
- * // Build it ONCE, outside render.
+ * // Build it once, outside render.
  * const extensions = [
- *   themeEditor({
- *     tokens: [
- *       { name: "--brand-500", label: "Brand", type: "color", group: "Colour" },
- *       { name: "--radius-md", type: "length", defaultValue: "8px" },
- *     ],
- *   }),
+ *   themeEditor({ tokens: [{ name: "--brand-500", type: "color", group: "Colour" }] }),
  * ];
  * ```
  *
- * **The tokens are yours.** This extension owns no design system and generates
- * no palette — you hand it the custom properties your app publishes, it edits
- * them in place, and hands the edit back as CSS, a versioned recipe, a
- * design-tokens export, or a link.
- *
- * - **Kill switch.** Edits persist under
- *   `dtb:v1:<instanceId>:ext:<id>:overrides` and reapply on the next mount.
- *   `?dtb-theme=reset` drops them before any are applied, so a broken edit is
- *   always recoverable even if it makes the panel unreadable. The param is
- *   then removed from the URL; a shared recipe on it is left in place.
- * - **Exact reversal.** Edits are inline custom properties on the surface
- *   element. Prior values are recorded and restored, and an element with no
- *   original `style` attribute ends up with none — `setProperty` then
- *   `removeProperty` would otherwise leave a stray `style=""`.
- * - **Cannot restyle the toolbar.** `--dtb-*` and `--dev-toolbar*` are refused
- *   in code, never written regardless of what a consumer declares.
- *
- * Everything that leaves — panel, exports, share link, clipboard commands,
- * `/ext/diagnostics` — reads one snapshot redacted on the way *in*; there is
- * no unmasked path.
- *
- * Deliberately out of scope (per §14.4, stated in-panel next to the feature):
- * no palette generation from base/accent/contrast, no OKLCH delta model, no
- * Figma plugin — only the deterministic export half of that pipeline.
+ * Edits persist and are re-applied on the next mount, and `?dtb-theme=reset` drops them before any
+ * are applied. The surface is restored exactly. The toolbar's own `--dtb-*` and `--dev-toolbar*`
+ * names are refused.
  */
 import { DEFAULT_THEME_PARAM, createThemeEditorRuntime } from "./runtime";
 import { writeClipboardTextOrThrow } from "../../runtime";
@@ -71,23 +41,14 @@ export interface ThemeEditorOptions extends ThemeEditorRuntimeOptions {
   label?: string;
   align?: ToolbarAlign;
   order?: number;
-  /**
-   * Overflow collapse order. Default `45` — below `/ext/flags` (60) and
-   * `/ext/overlays` (50), above the metrics chips. Collapsing only costs
-   * position: the `⋮` menu renders the same chip, and every action is also
-   * a palette command.
-   */
+  /** Overflow collapse order. Default `45`, below `/ext/flags` and `/ext/overlays`. */
   priority?: number;
   hidden?: boolean;
   /** Keep the panel mounted after it closes, preserving the search and the export choice. Default `true`. */
   keepMounted?: boolean;
   /**
-   * Inject this extension's stylesheet. Default `true`. Core's `injectStyles`
-   * prop isn't visible to extensions, so if you disabled that, disable this
-   * too and ship `THEME_EDITOR_CSS` yourself.
-   *
-   * Only affects the *panel's* styling — the custom properties the editor
-   * writes onto your application are applied either way.
+   * Inject this extension's stylesheet. Default `true`. If core's `injectStyles` is off, turn this
+   * off too and ship `THEME_EDITOR_CSS` yourself. Your own tokens are written either way.
    */
   injectStyles?: boolean;
   /**
@@ -96,31 +57,16 @@ export interface ThemeEditorOptions extends ThemeEditorRuntimeOptions {
    */
   styleNonce?: string;
   /**
-   * How the bar control presents itself: a preset, your own icon, a render
-   * callback and an accessible-name override. A bare preset is the shorthand —
-   * `presentation: "icon-value"`.
+   * How the bar control presents itself: a preset, your own icon, a render callback and an
+   * accessible-name override. Callbacks get a `ThemeEditorBarView`.
    *
-   * One control, invoked with a narrow `ThemeEditorBarView` rather than the
-   * whole `ThemeSnapshot` — the token list, groups and apply errors are
-   * working state a callback shouldn't depend on. Presets operate on the
-   * short bar word (`"theme"`); `label` stays the accessible-name identity.
-   *
-   * `render` supplies the children of the chip carrying `data-dtb-edited` and
-   * `data-dtb-preview` — this chip colours its own dot from exactly those two,
-   * so neither a preset nor a callback can change that colour, only the words
-   * beside it. Returning `undefined` falls through to the preset. `name`
-   * overrides the `aria-label` (a whitespace-only return is ignored); `title`
-   * is not overridable.
-   *
-   * `docs/adr/ADR-004-per-extension-bar-presentation.md`.
+   * Presets paint the short word `"theme"`; `label` stays the accessible name. The dot's colour is
+   * not overridable.
    */
   presentation?: CompactPresentationInput<ThemeEditorBarView>;
 }
 
-/**
- * Builds the extension. Call it once — the returned object owns the store, the
- * edit map and, once started, the hold on the surface element.
- */
+/** Builds the extension. Call it once: the returned object owns the store and the edit map. */
 export function themeEditor(options: ThemeEditorOptions = {}): DevToolbarExtension {
   const {
     id = "theme-editor",
@@ -136,23 +82,14 @@ export function themeEditor(options: ThemeEditorOptions = {}): DevToolbarExtensi
     themeParam = DEFAULT_THEME_PARAM,
   } = options;
 
-  // Resolved once, here, in the factory closure — where the icon and the
-  // callbacks live, same as `label` and `injectStyles`.
   const presentation = resolvePresentation(presentationOption);
 
-  // Built here, not in start(api): slot functions run during the toolbar's
-  // first render, before any effect fires.
+  // Not in start(api): slot functions run before any effect fires.
   //
-  // Passed as `options` in full, not a `...runtimeOptions` rest like other
-  // extensions use: a rest element reads every own property, and
-  // `redactOptions` can be a getter that throws before mount
-  // (`readRedactionProperty` in the runtime is what that guards). The runtime
-  // destructures only the fields it names, so `presentation` is untouched.
+  // Passed whole: a `...rest` would read every property, and a `redactOptions` getter may throw.
   const runtime = createThemeEditorRuntime(options);
 
-  // Refusals come back as thrown reasons rather than a coerced value, matching
-  // the editor: `setOverride` returns why it refused and the panel keeps the
-  // draft instead of writing something the author did not ask for.
+  // A refusal is thrown with its reason, not coerced.
   const setTokenCommand: ToolbarCommand<{ name: string; value?: string }> = {
     id: `${id}.setToken`,
     label: "Set a design token",
@@ -248,7 +185,6 @@ export function themeEditor(options: ThemeEditorOptions = {}): DevToolbarExtensi
       />
     ),
 
-    /** Redacted edit list for `/ext/diagnostics` — display strings, never raw token values. */
     diagnostics: () => runtime.diagnostics(),
 
     commands: () => [
@@ -275,7 +211,7 @@ export function themeEditor(options: ThemeEditorOptions = {}): DevToolbarExtensi
         label: "Copy theme edits as CSS variables",
         group: "Theme",
         keywords: ["theme", "css", "clipboard", "variables"],
-        // Must throw on failure — the palette is this command's only feedback channel.
+        // Must throw on failure: the palette has no other feedback channel.
         run: async () => {
           await writeClipboardTextOrThrow(runtime.cssText());
         },

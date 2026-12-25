@@ -1,15 +1,10 @@
 /**
- * The shared HTTP interceptor. [dev-toolbar/runtime] One wrapper, many sinks —
- * `fetch`/`XMLHttpRequest` are global and shared with the host app, so who
- * patches them is a package-wide question. Method/URL reach a sink raw;
- * redaction is the sink's job. Full contract, including the dual-package
- * hazard and why `/ext/metrics` value-imports this module rather than
- * relatively, is in docs/runtime.md.
+ * The shared `fetch`/`XMLHttpRequest` interceptor: one wrapper, many sinks. Method and URL reach a
+ * sink raw, and redaction is the sink's job. See docs/runtime.md.
  */
 
 import { UNREADABLE } from "./redact";
 
-/** How a completed request is reported back to a sink. */
 export interface NetworkSinkResult {
   status?: number | undefined;
   bytes?: number | undefined;
@@ -75,11 +70,7 @@ function attach(
   };
 }
 
-/**
- * Swallows sink errors on purpose: this runs inside the host app's
- * `fetch`/`XMLHttpRequest`, and a bug here must never surface as a failed
- * request in the app being measured.
- */
+/** Swallows sink errors: this runs inside the host app's `fetch`/`XMLHttpRequest`. */
 function fanIn(sinks: Set<NetworkSink>, method: string, url: string): [NetworkSink, unknown][] {
   const tokens: [NetworkSink, unknown][] = [];
   for (const sink of sinks) {
@@ -103,7 +94,6 @@ function fanOut(tokens: [NetworkSink, unknown][], result: NetworkSinkResult): vo
 }
 
 function reportSinkError(error: unknown): void {
-  // eslint-disable-next-line no-console
   console.error(
     "[dev-toolbar/runtime] a network recorder threw; the request itself is unaffected.",
     error,
@@ -126,11 +116,8 @@ const parseBytes = (raw: string | null | undefined): number | undefined => {
 };
 
 /**
- * Wraps `globalThis.fetch`. Returns an unsubscribe for this sink; the wrapper
- * itself goes away with the last one, and only if nothing patched over it.
- *
- * A no-op returning a no-op unsubscribe where there is no `fetch` — SSR, or a
- * runtime without one — rather than throwing at import time.
+ * Wraps `globalThis.fetch` and returns this sink's unsubscribe. The wrapper goes with the last
+ * sink, unless something patched over it. A no-op where there is no `fetch`.
  */
 export function instrumentFetch(sink: NetworkSink): () => void {
   return attach(
@@ -179,7 +166,6 @@ export function instrumentFetch(sink: NetworkSink): () => void {
 
       globalThis.fetch = wrapper;
       return () => {
-        // If something patched on top of us, leave their wrapper in place.
         if (globalThis.fetch === wrapper) globalThis.fetch = original;
       };
     },
@@ -187,7 +173,7 @@ export function instrumentFetch(sink: NetworkSink): () => void {
   );
 }
 
-/** Wraps `XMLHttpRequest.prototype.open`/`send`. Returns an unsubscribe. */
+/** Wraps `XMLHttpRequest.prototype.open`/`send` and returns this sink's unsubscribe. */
 export function instrumentXhr(sink: NetworkSink): () => void {
   return attach(
     () => xhrPatch,

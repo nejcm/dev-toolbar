@@ -1,8 +1,4 @@
-/**
- * Client half of `docs/architecture.md` §8: server HTML carries no bar;
- * hydrating over it mounts one with no mismatch. Runs under jsdom, since
- * hydration needs a document — the DOM-free half is `ssr.test.tsx`, under `node`.
- */
+/** The client half of architecture.md §8. The DOM-free half is `ssr.test.tsx`. */
 import { act } from "@testing-library/react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
@@ -34,7 +30,6 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-/** Hydrates `html` in a fresh container and returns the console.error calls. */
 const hydrate = (html: string, extensions: readonly DevToolbarExtension[]) => {
   const container = document.createElement("div");
   container.innerHTML = html;
@@ -60,7 +55,7 @@ describe("hydration over server HTML", () => {
 
     const container = hydrate(html, extensions);
 
-    // The bar exists, in the body portal, not inside the hydrated container.
+    // In the body portal, not inside the hydrated container.
     const root = document.body.querySelector("[data-dev-toolbar]");
     expect(root).not.toBeNull();
     expect(root!.parentElement).toBe(document.body);
@@ -73,9 +68,7 @@ describe("hydration over server HTML", () => {
   });
 
   it("keeps the inset agreeing with the server on the first client render", () => {
-    // The inset is the only piece of core present in server HTML, so it's the
-    // only place a mismatch could show up; it holds bottom/0px until the mount
-    // effect picks up the real height variable.
+    // The inset is the only piece of core in server HTML, so the only place a mismatch could show.
     const html = renderToString(app([]));
     expect(html).toContain('data-dtb-position="bottom"');
 
@@ -92,14 +85,11 @@ describe("hydration over server HTML", () => {
 });
 
 /**
- * Regression test: `getSnapshot` was passed to `useSyncExternalStore` as
- * `getServerSnapshot` too, so a server (no storage) rendered defaults while the
- * first client render read persisted values, mismatching every
- * `useDevToolbar()` consumer. `DevToolbarInset` gates on `mounted` and can't
- * show this, hence the plain consumer below.
+ * Regression: the first client render read persisted values where the server rendered defaults.
+ * `DevToolbarInset` gates on `mounted` and can't show it.
  */
 describe("hydration with persisted preferences", () => {
-  /** Values a returning user would already have in localStorage. */
+  /** What a returning user has in localStorage. */
   const persisted = () =>
     createMemoryStorage({
       "dtb:v1:persisted:position": '"top"',
@@ -122,7 +112,7 @@ describe("hydration with persisted preferences", () => {
   );
 
   it("shows a hydrating consumer the defaults, not the persisted values — the server saw defaults", () => {
-    // The server has no storage at all, so its HTML says bottom/320.
+    // The server has no storage, so its HTML says bottom/320.
     const html = renderToString(tree(createMemoryStorage()));
     expect(html).toContain("bottom/320");
 

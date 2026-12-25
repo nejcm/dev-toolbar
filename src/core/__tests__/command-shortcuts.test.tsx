@@ -1,7 +1,6 @@
 /**
- * `<DevToolbar bindCommandShortcuts>` — opt-in binding of `ToolbarCommand.shortcut`
- * (`plans/extension-customization.md` § Phase 4). Default is off because
- * existing `shortcut` strings are often display-only or describe a host's own listener.
+ * `bindCommandShortcuts` is off by default because existing `shortcut` strings are often
+ * display-only.
  */
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -180,8 +179,8 @@ describe("bindCommandShortcuts", () => {
       </DevToolbar>,
     );
 
-    // Once, deliberately: a second press only worked around an ordering bug where
-    // the toggle listener's preventDefault() made the command listener bail before it could warn.
+    // Once: the toggle listener's preventDefault() once stopped the command listener from warning
+    // on the first press.
     fireToggleShortcut();
 
     expect(run).not.toHaveBeenCalled();
@@ -194,8 +193,8 @@ describe("bindCommandShortcuts", () => {
   it("warns on the first press even when visibility is controlled and inert", () => {
     const run = vi.fn();
     render(
-      // Controlled `visible` with no `onVisibleChange` never flips, so the warning
-      // has to come from the first press or never.
+      // Controlled `visible` with no `onVisibleChange` never flips, so only the first press can
+      // warn.
       <DevToolbar
         instanceId="bind-toggle-warn-controlled"
         storage={null}

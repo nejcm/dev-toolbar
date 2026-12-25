@@ -21,19 +21,6 @@ import { OVERLAY_IDS, OVERLAY_META, contentBoxOf } from "./types";
 import type { FocusItem, GridSettings, HoverTarget, OverlaysSnapshot, RectLike } from "./types";
 import type { OverlaysRuntime } from "./runtime";
 
-/**
- * The rendered surfaces. [dev-toolbar/ext/overlays]
- *
- * Everything drawn over the application is React, inside the `overlay` slot —
- * no imperative DOM writing to reverse. The one exception, the host-outline
- * stylesheet, lives in `runtime.ts` and tears down with the listeners.
- *
- * `presentation` arrives already resolved. A consumer's `render` supplies only
- * the chip's children — `Chip` still paints the dot, and the error `Tag`
- * renders after those children under every preset, including a `render`
- * callback: a measurement that threw is state, not presentation (invariant 2).
- */
-
 const box = (rect: RectLike): CSSProperties => ({
   left: `${rect.x}px`,
   top: `${rect.y}px`,
@@ -41,27 +28,13 @@ const box = (rect: RectLike): CSSProperties => ({
   height: `${Math.max(rect.height, 0)}px`,
 });
 
-/* -------------------------------------------------------------------------- */
-/* Bar chip                                                                    */
-/* -------------------------------------------------------------------------- */
-
-/** The short bar word. `label` stays the overflow and accessible-name identity. */
 const SHORT_LABEL = "overlays";
 
-/**
- * Today's tree, expressed as parts — handed to `resolveCompactControl` for
- * `"default"`. The error `Tag` is not in here and cannot be: it's state the
- * extension paints after the parts under every preset.
- */
 const DEFAULTS: CompactDefaults = {
   bar: { icon: false, text: "short", value: true },
   overflow: { icon: false, text: "full", value: true },
 };
 
-/**
- * The icon and the text, as the chip's children rather than `Chip`'s
- * `icon`/`label`/`value` slots (ADR-004).
- */
 function iconAndText(label: string, parts: CompactParts, icon: ReactNode): ReactNode {
   return renderCompactParts({
     parts,
@@ -69,8 +42,7 @@ function iconAndText(label: string, parts: CompactParts, icon: ReactNode): React
     iconProps: { "data-dtb-part": "ovl-icon" },
     short: SHORT_LABEL,
     full: label,
-    // ovl-chip-label, not ovl-label: this extension already owns
-    // data-dtb-part="ovl-label" for the inspector's floating hover label.
+    // Not ovl-label, which is the inspector's floating hover label.
     textProps: { "data-dtb-part": "ovl-chip-label" },
   });
 }
@@ -78,7 +50,6 @@ function iconAndText(label: string, parts: CompactParts, icon: ReactNode): React
 export interface ChipProps {
   runtime: OverlaysRuntime;
   label: string;
-  /** Already through `resolvePresentation`, in the factory closure. */
   presentation: ResolvedCompactPresentation<OverlaysSnapshot>;
   isOverflowed: boolean;
   isPanelOpen: boolean;
@@ -107,7 +78,6 @@ export function OverlaysChip({
   const names = OVERLAY_IDS.filter((id) => snapshot.enabled[id]).map(
     (id) => OVERLAY_META[id].label,
   );
-  // One word for the state, painted by the chip and spoken by the name and title.
   const state = on ? `${snapshot.activeCount} on` : "off";
   const accessibleLabel = [label, state, snapshot.error === null ? null : "error"]
     .filter((part) => part !== null)
@@ -120,7 +90,6 @@ export function OverlaysChip({
   const fallback = (
     <>
       {iconAndText(label, control.parts, control.icon)}
-      {/* This chip passes no severity, so no data-dtb-severity is written — it never did. */}
       {control.parts.value ? (
         <span data-dtb-kind="value" data-dtb-part="ovl-value">
           {state}
@@ -153,17 +122,13 @@ export function OverlaysChip({
           { icon: control.icon, isOverflowed, isPanelOpen },
           fallback,
         )}
-        {/* Invariant 2: outside the preset and render, under every preset —
-            a consumer restyling the chip can't hide that overlays failed. */}
+        {/* State, not presentation: a consumer restyling the chip can't hide that overlays
+           failed. */}
         {snapshot.error === null ? null : <Tag data-dtb-part="ovl-tag">error</Tag>}
       </Chip>
     </button>
   );
 }
-
-/* -------------------------------------------------------------------------- */
-/* Panel                                                                       */
-/* -------------------------------------------------------------------------- */
 
 export interface PanelProps {
   runtime: OverlaysRuntime;
@@ -257,20 +222,13 @@ export function OverlaysPanel({ runtime, label, injectStyles, styleNonce }: Pane
   );
 }
 
-/* -------------------------------------------------------------------------- */
-/* The drawing surface                                                         */
-/* -------------------------------------------------------------------------- */
-
 export interface SurfaceProps {
   runtime: OverlaysRuntime;
   injectStyles: boolean;
   styleNonce?: string;
 }
 
-/**
- * Rendered by the `overlay` slot on every toolbar render; `null` whenever no
- * overlay is on, which is the common case.
- */
+/** `null` when no overlay is on. */
 export function OverlaysSurface({ runtime, injectStyles, styleNonce }: SurfaceProps): ReactNode {
   const snapshot = useExtensionSurface(
     runtime.store,
@@ -287,8 +245,7 @@ export function OverlaysSurface({ runtime, injectStyles, styleNonce }: SurfacePr
     snapshot.enabled.grid ||
     (snapshot.enabled.inspect && snapshot.hover !== null) ||
     (snapshot.enabled.focus && snapshot.focusItems.length > 0);
-  // `boxes` draws through its stylesheet, not here, so a surface with only
-  // `boxes` on has nothing to render.
+  // `boxes` draws through its stylesheet.
   if (!drawsSomething) return null;
 
   return (
@@ -349,8 +306,7 @@ function Inspector({ hover }: { hover: HoverTarget }): ReactNode {
   };
   const contentBox = contentBoxOf(rect, padding, border);
 
-  // Above the box when there's room, below it otherwise, never off the left
-  // edge. `>=` on a rounded rect avoids jitter across the boundary.
+  // Above the box when there's room, else below. `>=` on a rounded rect avoids jitter.
   const above = rect.y >= LABEL_HEIGHT + 4;
   const labelStyle: CSSProperties = {
     left: `${Math.max(2, rect.x)}px`,

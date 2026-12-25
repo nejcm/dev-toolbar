@@ -1,29 +1,6 @@
 /**
- * The pure half of `/ext/overlays`: what an overlay is, what it costs, and every
- * DOM *reading* helper the surfaces share. [dev-toolbar/ext/overlays]
- *
- * Nothing here writes to the document — host-touching code stays small, in one
- * place, and read-only (the runtime owns the one stylesheet exception).
- */
-
-/* -------------------------------------------------------------------------- */
-/* The catalogue                                                               */
-/* -------------------------------------------------------------------------- */
-
-/**
- * §3G lists thirteen candidate overlay modes; these four ship because each
- * answers a question the code alone can't, at a knowable cost (see
- * `OVERLAY_META[…].cost`). The other nine were left out: re-render flash and
- * slow React commits need hooking React internals; component boundaries,
- * design-token violations, feature ownership, and experiment variant need
- * per-element metadata only the app can attach (§3F's `data-source`);
- * stacking-context/scroll-container overlays need `getComputedStyle` on every
- * element on every mutation; style-engine migration is app-specific; offline
- * state is a status signal, not an overlay.
- *
- * Also unimplemented: §3G's *disable overlays before screenshots* — no
- * screenshot facility exists to hook. `disableAll()` is the manual
- * equivalent for a future capture feature to call.
+ * Only overlays that answer a question at a knowable cost. Left out: anything that needs React
+ * internals, per-element metadata from the app, or `getComputedStyle` on every element.
  */
 export type OverlayId = "boxes" | "grid" | "inspect" | "focus";
 
@@ -36,7 +13,7 @@ export interface OverlayMeta {
   label: string;
   /** One line, in the panel. */
   summary: string;
-  /** Honest cost, shown in the panel rather than buried in a doc comment. */
+  /** Shown in the panel. */
   cost: string;
   /** True for the one overlay that reaches outside our own layer. */
   touchesHost?: boolean;
@@ -73,7 +50,6 @@ export const OVERLAY_META: Record<OverlayId, OverlayMeta> = {
   },
 };
 
-/** Which overlays are on. */
 export type OverlayFlags = Record<OverlayId, boolean>;
 
 export const NO_OVERLAYS: OverlayFlags = Object.freeze({
@@ -85,10 +61,6 @@ export const NO_OVERLAYS: OverlayFlags = Object.freeze({
 
 export const countEnabled = (flags: OverlayFlags): number =>
   OVERLAY_IDS.reduce((total, id) => total + (flags[id] ? 1 : 0), 0);
-
-/* -------------------------------------------------------------------------- */
-/* Geometry                                                                    */
-/* -------------------------------------------------------------------------- */
 
 /** Viewport-space rectangle. Plain data so a snapshot can be compared cheaply. */
 export interface RectLike {
@@ -107,11 +79,11 @@ export interface Edges {
 
 const ZERO_EDGES: Edges = { top: 0, right: 0, bottom: 0, left: 0 };
 
-/** What the inspector draws. Built from one element, once per frame. */
+/** What the inspector draws. */
 export interface HoverTarget {
   rect: RectLike;
   margin: Edges;
-  /** Absent means zero; optional so hover objects built before it existed still type-check. */
+  /** Absent means zero. */
   border?: Edges;
   padding: Edges;
   /** `div#main.card.card--wide` */
@@ -133,9 +105,9 @@ export interface FocusItem {
   index: number;
   rect: RectLike;
   tag: string;
-  /** Accessible name, or `null` — which is the thing the overlay is flagging. */
+  /** Accessible name, or `null`, which is what the overlay flags. */
   name: string | null;
-  /** A positive `tabindex`, which reorders the sequence and is worth seeing. */
+  /** A positive `tabindex`, which reorders the sequence. */
   tabIndex: number | null;
   /**
    * True when `aria-hidden="true"` though the element is still a Tab stop —
@@ -158,23 +130,11 @@ export interface OverlaysSnapshot {
   ready: boolean;
   /** False while the bar is hidden: nothing is drawn and nothing is observed. */
   active: boolean;
-  /**
-   * Set when an overlay's own measuring threw. Every overlay is turned off when
-   * this happens — a measurement that throws once throws every frame, and an
-   * extension drawing over an application has no business retrying at 60 Hz.
-   */
+  /** Set when an overlay's own measuring threw. Every overlay is turned off when this happens. */
   error: string | null;
 }
 
-/* -------------------------------------------------------------------------- */
-/* Reading the host document — read-only, everywhere                           */
-/* -------------------------------------------------------------------------- */
-
-/**
- * Everything focusable by `Tab` in practice. `[tabindex]` is matched and then
- * filtered on the parsed value, since `[tabindex="-1"]` is programmatically
- * focusable but not tabbable.
- */
+/** `[tabindex]` is filtered on its parsed value later: `-1` is focusable, but not tabbable. */
 export const TABBABLE_SELECTOR = [
   "a[href]",
   "area[href]",
@@ -190,11 +150,7 @@ export const TABBABLE_SELECTOR = [
   "[tabindex]",
 ].join(",");
 
-/**
- * True for anything belonging to a dev toolbar — ours or another instance's.
- * Every scan and pointer read goes through this, so overlays measure the
- * application and never the tool itself.
- */
+/** Ours or another instance's. Overlays measure the application, never the tool. */
 export function isInToolbar(node: Node | null): boolean {
   if (node === null) return false;
   const element = node.nodeType === 1 ? (node as Element) : (node.parentElement as Element | null);
@@ -219,9 +175,8 @@ export function describeElement(element: Element): string {
 }
 
 /**
- * `textContent`, minus `aria-hidden`/`hidden` subtrees (like `accname` does).
- * Plain `textContent` would read the `×` inside `<button><span
- * aria-hidden="true">×</span></button>` and call it "named".
+ * `textContent` minus hidden subtrees, or the `×` in `<button><span
+ * aria-hidden="true">×</span></button>` would count as a name.
  */
 function visibleText(element: Element): string | null {
   let text = "";
@@ -266,10 +221,8 @@ const trim = (value: string | null | undefined): string | null => {
 };
 
 /**
- * A deliberately partial accessible-name computation (the full `accname`
- * algorithm needs the whole tree) — covers the cases that actually produce an
- * unnamed control, in spec priority order. Documented as a heuristic in the
- * panel: false positives here would make developers stop trusting the badges.
+ * A deliberately partial `accname`, in spec priority order, covering the cases that produce an
+ * unnamed control. The panel says it is a heuristic.
  */
 export function accessibleName(element: Element): string | null {
   const aria = trim(element.getAttribute("aria-label"));
@@ -291,8 +244,7 @@ export function accessibleName(element: Element): string | null {
   const tag = element.tagName.toLowerCase();
 
   if (tag === "img" || tag === "area") {
-    // An empty `alt` is a *decision* — the image is decorative — so it counts as
-    // named. A missing one is the bug.
+    // An empty `alt` is a decision: the image is decorative. A missing one is the bug.
     const alt = element.getAttribute("alt");
     if (alt !== null) return trim(alt) ?? "";
   }
@@ -322,8 +274,7 @@ export function accessibleName(element: Element): string | null {
   if (NAME_FROM_CONTENT.has(tag) || element.getAttribute("role") !== null) {
     const text = visibleText(element);
     if (text !== null) return text;
-    // An icon-only control is the interesting case: no text of its own, but a
-    // titled or labelled descendant still names it.
+    // A titled or labelled descendant still names an icon-only control.
     const inner = element.querySelector("[aria-label],[title],img[alt]");
     if (inner) {
       const nested =
@@ -384,11 +335,7 @@ export const contentBoxOf = (
   height: rect.height - border.top - border.bottom - padding.top - padding.bottom,
 });
 
-/**
- * True when this element is worth a badge: it has a box and is at least
- * partly on screen. `width === 0 && height === 0` is a cheap `display: none`
- * check that avoids a `getComputedStyle` call per element.
- */
+/** Has a box and is at least partly on screen. A zero size is a cheap `display: none` check. */
 export function isPaintedRect(
   rect: RectLike,
   viewport: { width: number; height: number },
@@ -399,14 +346,9 @@ export function isPaintedRect(
   return true;
 }
 
-/* -------------------------------------------------------------------------- */
-/* Persistence                                                                 */
-/* -------------------------------------------------------------------------- */
-
 /**
- * Reads the persisted flag map. Fail-closed: unparseable JSON, a non-object,
- * an unknown id, or a non-boolean value all mean *off* — a corrupted blob
- * must never leave the page covered in outlines with no way back.
+ * Fail-closed: anything invalid means off, or a corrupted value could leave the page covered in
+ * outlines.
  */
 export function parseFlags(raw: string | null): OverlayFlags {
   const flags: OverlayFlags = { ...NO_OVERLAYS };
@@ -430,11 +372,7 @@ export function parseFlags(raw: string | null): OverlayFlags {
 export const serializeFlags = (flags: OverlayFlags): string =>
   JSON.stringify(Object.fromEntries(OVERLAY_IDS.map((id) => [id, flags[id] === true])));
 
-/* -------------------------------------------------------------------------- */
-/* Grid                                                                        */
-/* -------------------------------------------------------------------------- */
-
-/** The column grid's shape. Consumer-supplied; there is no sensible guess. */
+/** The column grid's shape. */
 export interface GridSettings {
   /** Number of columns. Default `12`. */
   columns: number;

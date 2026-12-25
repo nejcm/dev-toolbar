@@ -1,13 +1,6 @@
 /**
- * Teardown, from both ends: what Testing Library's own `cleanup()` reaches, and
- * what `cleanupToolbar()` reaches when nothing else does.
- *
- * `renderWithToolbar({ layout })` writes two `globalThis` slots — core's
- * measurer and the `ResizeObserver` jsdom lacks. A test that never called
- * `unmount()` used to leave those installed for the rest of the file, because
- * `cleanup()` does not call the handle's `unmount` wrapper — it unmounts the
- * tree it rendered. So the teardown is registered where `cleanup()` will find
- * it: an effect cleanup inside that tree.
+ * `cleanup()` unmounts the tree without calling the handle's `unmount`, so the layout teardown is
+ * an effect cleanup inside that tree.
  */
 import { useEffect, useLayoutEffect } from "react";
 import { act, cleanup } from "@testing-library/react";
@@ -33,17 +26,11 @@ const bar = () => {
   return element;
 };
 
-/**
- * The bar width the live install reports to core. Read through the registered
- * measurer, since the fake patches no DOM read — `bar().offsetWidth` is
- * jsdom's zero whether an install is live or not.
- */
+/** Through the measurer: `offsetWidth` is jsdom's zero whether an install is live or not. */
 const measuredBarWidth = () => (globalThis as Slot)[MEASURER_SLOT]?.barWidth(bar());
 
 /**
- * Records what a *consumer's* mount effect sees. `new ResizeObserver()` in an
- * effect is ordinary application code, so the fake has to be installed for
- * every pass of the tree, not merely for the last one.
+ * `new ResizeObserver()` in a mount effect is ordinary code, so the fake must exist for every pass.
  */
 function Measurer({ into }: { into: string[] }): null {
   useEffect(() => {
@@ -77,7 +64,6 @@ function Throws(): null {
   throw new Error("render blew up");
 }
 
-/** Pushes its id when React unmounts it, so teardown order is observable. */
 function Tracker({ id, into }: { id: string; into: string[] }): null {
   useEffect(() => {
     return () => {
@@ -87,11 +73,7 @@ function Tracker({ id, into }: { id: string; into: string[] }): null {
   return null;
 }
 
-/**
- * A tree whose unmount throws, i.e. ordinary application code with a failing
- * effect cleanup. React re-throws it out of `unmount()`, so it lands in
- * `cleanupToolbar()`'s loop.
- */
+/** React re-throws a failing effect cleanup out of `unmount()`. */
 function Boom({ message }: { message: string }): null {
   useEffect(() => {
     return () => {
@@ -121,18 +103,15 @@ describe("Testing Library cleanup()", () => {
       renderOptions: { wrapper: StrictMode },
     });
 
-    // StrictMode runs every cleanup in tree order, then every re-mount, so the
-    // second pass must still see the fake — with the owner rendered after the
-    // toolbar it didn't, throwing ReferenceError.
+    // StrictMode runs every cleanup in tree order, then every re-mount, so the second pass must
+    // still see the fake.
     expect(seen).toEqual(["function", "function"]);
 
-    // The owner effect ran mount → cleanup → mount. A cleanup-only owner would
-    // have unregistered the fake here, mid-test.
+    // The owner effect ran mount → cleanup → mount, so a cleanup-only owner would have unregistered
+    // the fake.
     expect(measuredBarWidth()).toBe(640);
     expect(mounted.toolbar.bar()).not.toBeNull();
 
-    // And the collapse still recomputes, which is the whole reason the fake
-    // layout exists: two 200px items do not fit in 300px.
     expect(mounted.toolbar.overflowedIds()).toEqual([]);
     mounted.toolbar.resize(300);
     expect(mounted.toolbar.overflowedIds()).toContain("b");
@@ -207,7 +186,6 @@ describe("mountToolbar / cleanupToolbar", () => {
     mountToolbar(<Tracker id="second" into={order} />);
 
     first.unmount();
-    // Idempotent, so a test may unmount defensively without bookkeeping.
     first.unmount();
     expect(order).toEqual(["first"]);
 
@@ -223,16 +201,13 @@ describe("mountToolbar / cleanupToolbar", () => {
     cleanupToolbar();
 
     expect(isPristine()).toBe(true);
-    // And with nothing left to do it is still safe to call.
     cleanupToolbar();
     expect(isPristine()).toBe(true);
   });
 });
 
 /**
- * Regression: a throwing `unmount()` used to abort the loop, and the list is
- * already detached — so the entries it never reached were unreachable, their
- * trees stayed mounted, and a fake kept answering the measurer slot.
+ * Regression: a throwing `unmount()` aborted the loop, and the entries after it were unreachable.
  */
 describe("cleanupToolbar() when an unmount throws", () => {
   it("unmounts the rest, restores the layout, and re-throws the failure", () => {
@@ -240,14 +215,12 @@ describe("cleanupToolbar() when an unmount throws", () => {
     mountToolbar(<Tracker id="first" into={order} />);
     mountToolbar(<Boom message="second blew up" />);
     mountToolbar(<Tracker id="third" into={order} />);
-    // A bare install, the case `cleanupToolbar()` is the only net for.
     installToolbarLayout({ barWidth: 321 });
     expect(measuredBarWidth()).toBe(321);
 
     expect(() => cleanupToolbar()).toThrow("second blew up");
 
-    // "first" was queued behind the thrower and is the whole point: it is
-    // already untracked, so nothing else could ever have unmounted it.
+    // Already untracked, so nothing else could have unmounted "first".
     expect(order).toEqual(["third", "first"]);
     expect(isPristine()).toBe(true);
   });
@@ -256,8 +229,8 @@ describe("cleanupToolbar() when an unmount throws", () => {
     mountToolbar(<Boom message="blew up once" />);
 
     expect(() => cleanupToolbar()).toThrow("blew up once");
-    // Retrying teardown over a half-torn-down React root is worse than dropping
-    // it, so the entry is marked done before `unmount()` is attempted.
+    // Marked done before `unmount()`: retrying over a half-torn-down root is worse than dropping
+    // it.
     expect(() => cleanupToolbar()).not.toThrow();
   });
 
@@ -274,9 +247,7 @@ describe("cleanupToolbar() when an unmount throws", () => {
       caught = error;
     }
 
-    // Newest first, matching the teardown order. Re-throwing only the first
-    // would drop the rest, and these are independent trees — one failure is not
-    // a variation on another.
+    // Newest first. These are independent trees, so re-throwing only the first would hide the rest.
     expect(caught).toBeInstanceOf(AggregateError);
     expect((caught as AggregateError).errors.map((error: Error) => error.message)).toEqual([
       "newer blew up",

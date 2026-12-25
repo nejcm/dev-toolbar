@@ -1,34 +1,20 @@
 /**
- * Bounded, allocation-stable ring buffers. [dev-toolbar/runtime]
- *
- * Backs the sparkline histories, so the invariant is "allocates its storage
- * once", not "holds N items": a collector sampling at 60Hz for an hour must
- * not create 216,000 objects for the GC to walk. `push()` writes into an
- * existing slot, and every read that could allocate accepts a caller-owned
- * destination instead.
+ * Bounded ring buffers. Storage is allocated once, so a collector sampling at 60Hz gives the GC
+ * nothing to walk.
  */
 
 /**
- * Upper bound on ring capacity: 1 << 24 (16,777,216 slots) — a 128MB
- * `Float64Array`, far past any sparkline need, but comfortably under every
- * engine's typed-array length limit so allocation here never throws.
+ * Far past any sparkline, and under every engine's typed-array limit, so allocation never throws.
  */
 const MAX_CAPACITY = 1 << 24;
 
-/**
- * Clamps a requested capacity to a sane, allocatable slot count: at least 1,
- * at most `MAX_CAPACITY`. Non-finite input and fractions are folded in the
- * same pass, so a bad value fails predictably here rather than throwing a
- * `RangeError` from `new Array()`/`new Float64Array()`.
- */
+/** Clamps a requested capacity to an integer from 1 to `MAX_CAPACITY`. */
 export function clampCapacity(capacity: number): number {
-  // `NaN > 0` and `-Infinity > 0` are both false, so both take `: 1`.
   if (!Number.isFinite(capacity)) return capacity > 0 ? MAX_CAPACITY : 1;
   return Math.max(1, Math.min(MAX_CAPACITY, Math.floor(capacity) || 1));
 }
 
 export interface RingBuffer<T> {
-  /** Fixed slot count. Never changes after construction. */
   readonly capacity: number;
   /** Slots currently filled, `<= capacity`. */
   readonly size: number;
@@ -49,10 +35,9 @@ export interface RingBuffer<T> {
   clear(): void;
 }
 
-/** `capacity` is clamped by {@link clampCapacity} — see there for why. */
+/** `capacity` is clamped by `clampCapacity`. */
 export function createRingBuffer<T>(capacity: number): RingBuffer<T> {
   const slots = clampCapacity(capacity);
-  // Allocated once, here. Nothing below this line grows it.
   // oxlint-disable-next-line unicorn/no-new-array -- fixed-capacity preallocation, not an element
   const store = new Array<T | undefined>(slots);
   let head = 0;
@@ -125,10 +110,7 @@ export interface NumericRingStats {
 }
 
 /**
- * Read-only view of a {@link NumericRing}: every inspection method, minus
- * `push`/`clear`. `TimeSeries` exposes its two backing rings through this
- * type so a consumer can read `times`/`values` without a route to push or
- * clear one out of step with the other. This is what the sparklines read.
+ * A {@link NumericRing} without `push` and `clear`, so `times` and `values` cannot get out of step.
  */
 export interface NumericRingView {
   readonly capacity: number;
@@ -137,43 +119,26 @@ export interface NumericRingView {
   at(index: number): number;
   last(): number;
   /**
-   * Fills `into` oldest-to-newest and returns how many values were written.
-   *
-   * Writes **up to** `into.length` values, never more: given a destination
-   * shorter than `size` it keeps the *newest* that fit and drops the oldest,
-   * which is what a sparkline wants. Slots past the return value are left as
-   * the caller had them — read only the prefix the return value covers.
+   * Fills `into` oldest to newest and returns how many values were written. When `into` is shorter
+   * than `size`, the newest are kept. Slots past the return value are left as the caller had them.
    */
   copyInto(into: Float64Array | number[]): number;
   /**
-   * Fills and returns `into` when given; allocates a fresh object otherwise.
+   * Fills and returns `into` when given; allocates otherwise.
    *
-   * Non-finite samples are **not** filtered, and count asymmetrically: `NaN`
-   * fails every comparison so it's skipped by `min`/`max` but folded into
-   * `sum`, making `mean` `NaN` as soon as one lands — a loud, un-ignorable
-   * signal that a bad sample was pushed, while `min`/`max` stay usable as a
-   * chart's scale. `±Infinity` participates in all three; `count` is always
-   * `size`. Reject non-finite values at the collector if you'd rather they
-   * never land.
-   *
-   * On an empty ring every field is `NaN` except `count`, which is `0`.
+   * Non-finite samples are not filtered: one `NaN` makes `mean` `NaN`, while `min` and `max` skip
+   * it. An empty ring gives `NaN` for every field but `count`.
    */
   stats(into?: NumericRingStats): NumericRingStats;
   forEach(visit: (value: number, index: number) => void): void;
 }
 
-/**
- * A ring of numbers backed by a `Float64Array`.
- *
- * Structurally allocation-free: a typed array cannot grow, `push` writes a
- * double into a slot, and `stats()` fills a caller-owned object.
- */
+/** A ring of numbers backed by a `Float64Array`. */
 export interface NumericRing extends NumericRingView {
   push(value: number): void;
   clear(): void;
 }
 
-/** `capacity` is clamped by {@link clampCapacity} — see there for why. */
 export function createNumericRing(capacity: number): NumericRing {
   const slots = clampCapacity(capacity);
   const store = new Float64Array(slots);
@@ -253,17 +218,11 @@ export function createNumericRing(capacity: number): NumericRing {
   };
 }
 
-/**
- * Two parallel numeric rings — timestamps and values — the shape every time
- * series in a collector wants. Kept as two `Float64Array`s rather than a
- * ring of `{ at, value }` objects to avoid the per-sample allocation.
- */
+/** Parallel timestamp and value rings, to avoid an object per sample. */
 export interface TimeSeries {
   readonly capacity: number;
   readonly size: number;
-  /** Read-only: push through {@link TimeSeries.push} so it stays paired with `values`. */
   readonly times: NumericRingView;
-  /** Read-only: push through {@link TimeSeries.push} so it stays paired with `times`. */
   readonly values: NumericRingView;
   /** `at` must not decrease between pushes: `valueAt` and `countSince` scan assuming it. */
   push(at: number, value: number): void;

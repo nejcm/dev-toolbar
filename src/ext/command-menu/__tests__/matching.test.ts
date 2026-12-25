@@ -1,8 +1,3 @@
-/**
- * What the palette shows for a given query and a given aggregation. Pure — no
- * DOM — because ordering is the part that is easy to get subtly wrong and hard
- * to see going wrong through a rendered list.
- */
 import { describe, expect, it } from "vitest";
 import { filterCommands, OTHER_SECTION, RECENT_SECTION, scoreCommand, sectionsOf } from "../types";
 import type { ToolbarCommand } from "../../../core/contract";
@@ -87,8 +82,7 @@ describe("filterCommands", () => {
 
   it("drops the headings while searching and orders purely by score", () => {
     const matches = filterCommands(commands, "flag");
-    // Both score the same — "flag" starts a word in each label — so the tie
-    // falls back to aggregation order rather than to anything arbitrary.
+    // Both score the same, so the tie falls back to aggregation order.
     expect(ids(matches)).toEqual(["flags.toggle.a", "flags.clear"]);
     expect(ids(filterCommands(commands, "clear"))).toEqual(["flags.clear"]);
     expect(sectionsOf(matches).map((section) => section.section)).toEqual([""]);
@@ -110,10 +104,7 @@ describe("filterCommands", () => {
     expect(sectionsOf([])).toEqual([]);
   });
 
-  /*
-   * Regression: fieldScore compiled a RegExp per command × field × term on every
-   * keystroke instead of once per distinct term.
-   */
+  /* Regression: a RegExp was compiled per command, field and term on every keystroke. */
   it("compiles one word-start pattern per query term, not per command field", () => {
     const Original = globalThis.RegExp;
     let constructions = 0;

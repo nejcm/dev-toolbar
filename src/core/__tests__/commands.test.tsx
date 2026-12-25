@@ -1,8 +1,4 @@
-/**
- * `commands` accepts `array | (() => array)`. These tests pin that a misbehaving
- * function (throws, returns junk) cannot reach the host, and that a command list
- * which grows after mount is reachable without a reload.
- */
+/** A `commands` function that throws or returns junk must not reach the host. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "@testing-library/react";
 import { cleanupToolbar, makeExtension, mountToolbar } from "@nejcm/dev-toolbar/testing";
@@ -75,7 +71,7 @@ describe("collectCommands", () => {
       commands: [command("b.one"), command("shared")],
     });
     expect(collectCommands([first, second]).map((c) => c.id)).toEqual(["shared", "a.one", "b.one"]);
-    // Stable across passes: a palette's cursor must not move under it.
+    // A palette's cursor must not move under it.
     expect(collectCommands([first, second]).map((c) => c.id)).toEqual(["shared", "a.one", "b.one"]);
   });
 
@@ -92,7 +88,7 @@ describe("collectCommands", () => {
     expect(errors).toHaveLength(1);
     expect(String(errors[0]?.[0])).toContain("broken");
 
-    // Once per extension id, not once per pass — this runs during render.
+    // This runs during render.
     collectCommands([broken, fine]);
     collectCommands([broken, fine]);
     expect(errors).toHaveLength(1);
@@ -110,8 +106,7 @@ describe("collectCommands", () => {
     });
     collectCommands([both]);
     collectCommands([both]);
-    // Two defects, two reports. Keyed by id alone they would share one
-    // suppression slot, so fixing the throw would hide the shape error.
+    // Keyed by id alone, fixing the throw would hide the shape error.
     expect(errors).toHaveLength(2);
     expect(String(errors[0]?.[0])).toContain("threw from commands()");
     expect(String(errors[1]?.[0])).toContain("an array was expected");
@@ -145,8 +140,7 @@ describe("collectCommands", () => {
     const enumerated = vi.fn(() => [command("h.one")]);
     const hidden = makeExtension({ id: "h", hidden: true, commands: enumerated });
     expect(collectCommands([hidden])).toEqual([]);
-    // Not merely filtered afterwards: a hidden extension's enumerator is never
-    // even called, so `hidden` cannot be observed by the extension as traffic.
+    // Never even called, so an extension can't observe `hidden` as traffic.
     expect(enumerated).not.toHaveBeenCalled();
   });
 
@@ -158,8 +152,7 @@ describe("collectCommands", () => {
     };
     expect(collectCommands([recursive])).toEqual([]);
     expect(String(errors[0]?.[0])).toContain("inside a commands()");
-    // Once, not once per render: this is reached during render, and StrictMode
-    // would double it.
+    // Reached during render, and StrictMode would double it.
     collectCommands([recursive]);
     collectCommands([recursive]);
     expect(errors).toHaveLength(1);
@@ -228,12 +221,11 @@ describe("aggregation through a mounted toolbar", () => {
 
     grown = true;
 
-    // No re-render, no remount: the extension list has not changed at all.
+    // The extension list has not changed.
     expect(toolbar.getCommands().map((c) => c.id)).toEqual(["grow.one", "grow.late"]);
     expect(await toolbar.runCommand("grow.late")).toBe(true);
     expect(ran).toEqual(["late"]);
 
-    // The module-level entry point resolves through the same live host.
     await act(async () => {
       expect(await runCommand("grow.late")).toBe(true);
     });
@@ -250,7 +242,6 @@ describe("aggregation through a mounted toolbar", () => {
       start(api) {
         seen = api.getCommands();
         void api.runCommand("other.one");
-        // Later, after the other extension has grown.
         queueMicrotask(() => {
           ranByExtension = api.getCommands().some((c) => c.id === "other.late");
         });

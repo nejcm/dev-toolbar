@@ -1,7 +1,5 @@
 /**
- * Shared by tests that enumerate first-party extensions: reads the source
- * tree and package exports so a new extension cannot disappear from one test
- * suite. `shared` and `__tests__` are support directories, not extensions.
+ * Read from the source tree and package exports, so a new extension cannot be missed by one suite.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";

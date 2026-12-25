@@ -1,15 +1,4 @@
-/**
- * `/ext/a11y` styles. [dev-toolbar/ext/a11y]
- *
- * The highlight surface deliberately repeats `/ext/overlays`' four
- * `!important` declarations (`position`, `inset`, `z-index`, `pointer-events`)
- * rather than importing them: an extension may not import a sibling's
- * stylesheet, and a stray unlayered `div { pointer-events: auto }` would
- * otherwise turn a viewport-sized layer into a click trap.
- *
- * Box geometry is set inline from `getBoundingClientRect()`, so no physical
- * `inset-*` value appears here and nothing needs RTL mirroring.
- */
+/** Styles for `/ext/a11y`. */
 import { KIT_CSS, createStyleInjector, ensureKitStyles } from "@nejcm/dev-toolbar/kit";
 
 const A11Y_EXTENSION_CSS = String.raw`@layer dev-toolbar {
@@ -131,8 +120,8 @@ const A11Y_EXTENSION_CSS = String.raw`@layer dev-toolbar {
     outline: 1px solid var(--dtb-accent);
   }
 
-  /* The highlight surface. See the file header before touching the four
-     !important declarations. */
+  /* !important, so an unlayered div { pointer-events: auto } can't turn this
+     viewport-sized layer into a click trap. Same four declarations as /ext/overlays. */
   [data-dev-toolbar] [data-dtb-part="a11y-surface"] {
     position: fixed !important;
     inset: 0 !important;
@@ -179,7 +168,7 @@ const A11Y_EXTENSION_CSS = String.raw`@layer dev-toolbar {
 }
 `;
 
-// Self-contained manual CSS deliberately repeats KIT_CSS; automatic injection deduplicates it.
+// Repeats KIT_CSS so the export stands alone; automatic injection deduplicates it.
 export const A11Y_CSS = `${KIT_CSS}\n${A11Y_EXTENSION_CSS}`;
 
 const injectA11yStyles = createStyleInjector("ext-a11y", A11Y_EXTENSION_CSS);

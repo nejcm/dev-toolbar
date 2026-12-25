@@ -1,10 +1,4 @@
-/**
- * `/ext/diagnostics` styles. [dev-toolbar/ext/diagnostics]
- *
- * Same rules as core: scoped by `[data-dev-toolbar]`, colours from `--dtb-*`
- * tokens, parts namespaced `diag-*`. Nothing here is safety-load-bearing, so
- * (§14.7) nothing uses `!important`.
- */
+/** Styles for `/ext/diagnostics`. */
 import { KIT_CSS, createStyleInjector, ensureKitStyles } from "@nejcm/dev-toolbar/kit";
 
 const DIAGNOSTICS_EXTENSION_CSS = String.raw`@layer dev-toolbar {
@@ -17,7 +11,6 @@ const DIAGNOSTICS_EXTENSION_CSS = String.raw`@layer dev-toolbar {
     color: var(--dtb-muted);
   }
 
-  /* §1B's badge: the count of what the console tail caught, on the chip. */
   [data-dev-toolbar] [data-dtb-part="diag-errors"] {
     display: inline-flex;
     align-items: center;
@@ -83,7 +76,7 @@ const DIAGNOSTICS_EXTENSION_CSS = String.raw`@layer dev-toolbar {
     padding-inline-start: var(--dtb-space-4);
   }
 
-  /* The review surface — gets the panel's free space; it must be read before copying. */
+  /* Gets the panel's free space: it must be read before copying. */
   [data-dev-toolbar] [data-dtb-part="diag-preview"] {
     flex: 1 1 auto;
     min-height: 0;
@@ -104,7 +97,7 @@ const DIAGNOSTICS_EXTENSION_CSS = String.raw`@layer dev-toolbar {
 }
 `;
 
-// Self-contained manual CSS deliberately repeats KIT_CSS; automatic injection deduplicates it.
+// Repeats KIT_CSS so the export stands alone; automatic injection deduplicates it.
 export const DIAGNOSTICS_CSS = `${KIT_CSS}\n${DIAGNOSTICS_EXTENSION_CSS}`;
 
 const injectDiagnosticsStyles = createStyleInjector("ext-diagnostics", DIAGNOSTICS_EXTENSION_CSS);

@@ -1,5 +1,3 @@
-/** Display formatting. Kept dumb and dependency-free. [dev-toolbar/ext/metrics] */
-
 export const NOT_AVAILABLE = "NA";
 
 export function formatBytes(bytes: number, digits = 0): string {

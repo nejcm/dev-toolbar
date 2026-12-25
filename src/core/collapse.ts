@@ -1,55 +1,25 @@
 /**
- * The collapse decision, as a state machine with no renderer in it.
- *
- * `OverflowBar` feeds it DOM measurements (bar width, padding, gap, `⋮` button
- * width, item widths) and reads back which ids are collapsed. Nothing here
- * touches a DOM global, so a sequence of readings drives it exactly as the
- * bar would.
- *
- * Invariants a caller may rely on:
- *
- * - `collapsed` is the same `Set` instance until the decision changes, so
- *   identity is a cheap "did it flip" test and a safe React state value.
- * - A width that is not a positive number never overwrites a cached one —
- *   a collapsed item isn't in the bar to measure, and jsdom measures
- *   everything as 0.
- * - An *honest* reading (the bar's own box or the roster changing, as opposed
- *   to an item reacting to the decision) always recomputes and forgets every
- *   decision held since the last one. Between honest readings, item
- *   measurements may move the decision to any state not held since, but may
- *   not *return* to one already held unless the current state has
- *   overflowed — this is what terminates a chip whose own width depends on
- *   the decision, and `latched` reports the refusal.
- * - No bar width, or one that is not positive, collapses nothing: a
- *   non-measuring host (SSR, jsdom without a fake layout) renders everything.
+ * The collapse decision as a state machine with no DOM access. `collapsed` keeps its identity until
+ * the decision changes, and a non-positive width never overwrites a cached one. With no positive
+ * bar width nothing collapses.
  */
 
 export interface CollapseItem {
   readonly id: string;
   /** Lowest collapses first; ties break toward the later item. */
   readonly priority: number;
-  /** Which region hosts the item — the inter-region gap depends on it. */
   readonly region: "start" | "end";
 }
 
-/**
- * What one measurement pass observed. Every field is optional: a reading
- * carries only what its source can see, and a field left out keeps the value
- * the machine already has.
- */
+/** A reading carries only what its source can see; an omitted field keeps the previous value. */
 export interface CollapseReading {
-  /** The items in bar order, start region first. */
   readonly items?: readonly CollapseItem[];
   /** The bar's padding-box width (`clientWidth`). A change here reopens the latch. */
   readonly barWidth?: number;
-  /** The bar's horizontal padding, both sides summed. */
   readonly padding?: number;
   /**
-   * The gap between items and between the two regions. A gap *increase*
-   * always arrives, since it narrows the regions; a gap *decrease* while
-   * content already fits resizes nothing, so it can wait for the next bar
-   * reading — leaving the bar more collapsed than it needs to be, with every
-   * item still reachable through the button. See docs/architecture.md §5.
+   * A gap decrease can resize nothing and so wait for the next bar reading (docs/architecture.md
+   * §5).
    */
   readonly gap?: number;
   /** The `⋮` button's width. Ignored unless positive: the button is only rendered once something has collapsed. */
@@ -61,33 +31,16 @@ export interface CollapseReading {
 }
 
 export interface CollapseOptions {
-  /** Gap assumed until a reading reports one. */
   readonly gap: number;
-  /** `⋮` button width assumed until a reading reports one. */
   readonly buttonWidth: number;
 }
 
 const EMPTY: ReadonlySet<string> = new Set<string>();
 
 /**
- * Why item readings are filtered by *cycle detection* rather than debounced
- * or counted.
- *
- * A chip can render to a width that depends on the collapse decision itself
- * (wider in the bar than beside a collapsed neighbour); collapsing it changes
- * its width, which changes the decision, so there's no fixed point for
- * debouncing to converge toward. Left unfiltered this used to loop through
- * the unlatched layout effect into React's "Maximum update depth exceeded".
- *
- * A flat flip-count (the previous design) bounds that loop but can't tell it
- * apart from a live readout that genuinely changes width several times
- * between resizes — past the count the decision froze until the bar's own
- * width changed, leaving chips clipped with no `⋮` to reach them. Remembering
- * the decisions held since the last honest reading tells the two apart: a
- * cycle *returns* to a decision, growth never does. Every decision is a
- * prefix of one fixed priority order, so the set of possible decisions (and
- * so the seen-set) is bounded by the roster size — in practice a 2-cycle
- * settles after one round trip.
+ * A chip's width can depend on the decision itself, so the machine detects cycles: a cycle returns
+ * to a decision held since the last honest reading, real growth never does. Debouncing has no fixed
+ * point here, and a flip count froze the bar on chips that grow.
  */
 export class CollapseMachine {
   #items: readonly CollapseItem[] = [];
@@ -98,7 +51,7 @@ export class CollapseMachine {
   #buttonWidth: number;
   #chromeWidth = 0;
   #collapsed: ReadonlySet<string> = EMPTY;
-  /** Signatures of every decision held since the last honest reading. */
+  /** Every decision held since the last honest reading. */
   readonly #seen = new Set<string>();
   #latched = false;
 
@@ -107,30 +60,23 @@ export class CollapseMachine {
     this.#buttonWidth = options.buttonWidth;
   }
 
-  /** The ids collapsed into the `⋮` menu. Same instance until the decision changes. */
+  /** Same instance until the decision changes. */
   get collapsed(): ReadonlySet<string> {
     return this.#collapsed;
   }
 
   /**
-   * Whether the last item-driven proposal to change the decision was refused
-   * as a return to a decision already held since the last honest reading —
-   * the machine has detected a cycle and settled. Cleared by an honest reading
-   * or by any accepted move, so a chip that then genuinely grows is heard.
+   * Whether the last item-driven change was refused as a cycle. An honest reading or any accepted
+   * move clears it.
    */
   get latched(): boolean {
     return this.#latched;
   }
 
-  /**
-   * Takes a reading and decides again.
-   *
-   * @returns whether the collapsed set changed.
-   */
   measure(reading: CollapseReading): boolean {
     let honest = false;
     if (reading.items !== undefined && !sameRoster(this.#items, reading.items)) {
-      // Copied: the caller keeps its array and may mutate it later.
+      // Copied: the caller may mutate its array later.
       this.#items = [...reading.items];
       honest = true;
     }
@@ -162,12 +108,9 @@ export class CollapseMachine {
   }
 
   /**
-   * `honest` marks a reading that reports the world changing rather than an
-   * item reacting to the decision: the bar's own box, or the roster. It forgets
-   * the decisions held so far and is never refused. Anything else may move the
-   * decision only to a state not held since, or — when the current content has
-   * overflowed — back to a larger one; a return to a state that still fits is
-   * the cycle, and is refused.
+   * `honest` marks a change to the bar's own box or the roster: it forgets past decisions and is
+   * never refused. An item reading may return to a past decision only when the current content has
+   * overflowed.
    */
   #decide(honest: boolean): boolean {
     if (honest) {
@@ -200,7 +143,6 @@ export class CollapseMachine {
     return true;
   }
 
-  /** The decision as a string, in roster order, so two equal sets compare equal. */
   #signature(decision: ReadonlySet<string>): string {
     return JSON.stringify(
       this.#items.filter((item) => decision.has(item.id)).map((item) => item.id),
@@ -208,18 +150,9 @@ export class CollapseMachine {
   }
 
   /**
-   * Width the items may fill: the padding box minus padding, minus any
-   * inter-region gap `computeOverflow`'s per-pair math doesn't already charge
-   * for — both regions reserve a gap since their (possibly empty) elements
-   * are always rendered.
-   *
-   * The two emptiness checks differ on purpose: start is empty when every
-   * start item has *collapsed* (per the current decision); end is empty only
-   * when the roster has no end *items*, since that region also hosts the `⋮`
-   * button and is never emptied by collapsing. Both directions only ever
-   * *shrink* available width as items collapse, which is what stops the
-   * decision oscillating — at the cost of one gap of hysteresis on
-   * re-expansion.
+   * Reserves a gap for an empty region too. Start is empty once its items have collapsed; end only
+   * when the roster has no end items, because it hosts the `⋮`. The width only shrinks as items
+   * collapse, which prevents oscillation.
    */
   #available(): number {
     if (this.#barWidth === undefined) return 0;
@@ -238,13 +171,7 @@ interface MeasuredItem {
   width: number;
 }
 
-/**
- * Decides which item ids collapse into the overflow menu.
- *
- * Lowest `priority` collapses first; ties break toward the later item. Returns
- * an empty set when `available` is not a positive number, so a non-measuring
- * environment renders everything.
- */
+/** Lowest `priority` collapses first; ties break toward the later item. */
 function computeOverflow(
   items: readonly MeasuredItem[],
   available: number,

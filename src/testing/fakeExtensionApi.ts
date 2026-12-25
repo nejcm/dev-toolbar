@@ -1,40 +1,30 @@
 /**
- * `fakeExtensionApi()` builds the `ExtensionRuntimeApi` object core hands to
- * `start()`, for driving an extension's `runtime.ts` without mounting a
- * toolbar. Defaults are the empty, permissionless shape — visible, nothing
- * aggregated, `runCommand` resolving `false`, `invokeCommand` resolving
- * `unknown-command`, fresh in-memory storage — so a test overrides only what
- * it cares about; every override merges over the defaults, `storage` included.
+ * The `ExtensionRuntimeApi` core hands to `start()`, for driving a runtime without mounting a
+ * toolbar. Defaults: visible, no commands or diagnostics, and fresh in-memory storage. Overrides
+ * merge over them.
  */
 import { createMemoryStorage } from "@nejcm/dev-toolbar";
 import type { ExtensionRuntimeApi } from "../core/contract";
 
 export interface FakeExtensionApiOptions extends Partial<ExtensionRuntimeApi> {
-  /**
-   * Initial visibility, for the common case where a test wants a hidden bar
-   * but no control over it afterwards. Ignored when `isVisible` is supplied.
-   * Default `true`.
-   */
+  /** Initial visibility. Default `true`. Ignored when `isVisible` is supplied. */
   visible?: boolean;
 }
 
-/** What `fakeExtensionApi()` returns: the `api`, plus the handles to drive it. */
 export interface FakeExtensionApi {
   /** Pass this to `start()`. */
   api: ExtensionRuntimeApi;
   /**
-   * Flips visibility, keeping every invariant core does except timing: delivery is synchronous,
-   * one call per change, and never coalesced. A runtime must not depend on either timing.
+   * Flips visibility. Delivery is synchronous and never coalesced, unlike core's: a runtime must
+   * not depend on either timing.
    */
   setVisible(visible: boolean): void;
   /**
-   * Aborts the internal controller, which is what core does when the extension
-   * is unregistered or the toolbar unmounts — the teardown path an extension's
-   * cleanup is written against. A test that overrides `signal` keeps its own
-   * signal on `api`; this aborts only the internal controller the listeners follow.
+   * Aborts the internal controller, as core does on unregister or unmount. A `signal` override is
+   * not aborted.
    */
   abort(): void;
-  /** The controller behind `api.signal`, for a test that needs `reason`. Aborting it is `abort()`. */
+  /** The controller behind `api.signal`, for a test that needs `reason`. */
   controller: AbortController;
 }
 
@@ -50,7 +40,7 @@ export function fakeExtensionApi(options: FakeExtensionApiOptions = {}): FakeExt
     isVisible: () => current,
     subscribeVisibility(callback) {
       if (controller.signal.aborted) return () => {};
-      // A wrapper per call, so a callback subscribed twice is two subscriptions, as in core.
+      // A wrapper per call, so subscribing a callback twice makes two subscriptions, as in core.
       const listener = (next: boolean) => callback(next);
       const unsubscribe = () => {
         listeners.delete(listener);
@@ -65,10 +55,8 @@ export function fakeExtensionApi(options: FakeExtensionApiOptions = {}): FakeExt
     getDiagnostics: () => [],
     runCommand: async () => false,
     invokeCommand: async () => ({ ok: false, reason: "unknown-command" }) as const,
-    // Last, so an explicit override wins. Overriding just `isVisible` (not
-    // `subscribeVisibility`) still lets `setVisible` flip the internal flag
-    // and notify, but core would call the overridden `isVisible` — override
-    // both or neither.
+    // Last, so an explicit override wins. Override both `isVisible` and `subscribeVisibility`, or
+    // neither.
     ...overrides,
   };
 
@@ -82,7 +70,6 @@ export function fakeExtensionApi(options: FakeExtensionApiOptions = {}): FakeExt
         try {
           listener(next);
         } catch (error) {
-          // eslint-disable-next-line no-console
           console.error("[dev-toolbar/testing] a subscribeVisibility() callback threw.", error);
         }
       }

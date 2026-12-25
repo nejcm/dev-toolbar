@@ -1,14 +1,10 @@
 /**
- * `/ext/theme-editor` styles. Inside the `dev-toolbar` cascade layer, every
- * selector scoped by `[data-dev-toolbar]` so this file cannot style the
- * application. No `!important`: reserved names are refused outright (see
- * `RESERVED_PREFIXES` in `./types`), so there's never a cascade fight to win.
+ * Styles for `/ext/theme-editor`. No `!important`: reserved names are refused outright
+ * (`RESERVED_PREFIXES`), so there is no cascade to fight.
  */
 import { KIT_CSS, createStyleInjector, ensureKitStyles } from "@nejcm/dev-toolbar/kit";
 
 const THEME_EDITOR_EXTENSION_CSS = String.raw`@layer dev-toolbar {
-  /* ---- Bar chip ---- */
-
   [data-dev-toolbar]
     [data-dtb-part="thm-chip"][data-dtb-edited="true"]
     [data-dtb-part="thm-dot"] {
@@ -25,8 +21,6 @@ const THEME_EDITOR_EXTENSION_CSS = String.raw`@layer dev-toolbar {
     font-family: var(--dtb-font-mono);
   }
 
-  /* ---- Panel ---- */
-
   [data-dev-toolbar] [data-dtb-part="thm-panel"] {
     display: flex;
     flex-direction: column;
@@ -41,8 +35,7 @@ const THEME_EDITOR_EXTENSION_CSS = String.raw`@layer dev-toolbar {
     gap: var(--dtb-space-2);
   }
 
-  /* Geometry, ground and border come from core's field rule; these are the
-     token names and values a developer types, so they stay mono. */
+  /* Core's field rule sets the rest; token names and values stay mono. */
   [data-dev-toolbar] [data-dtb-part="thm-search"],
   [data-dev-toolbar] [data-dtb-part="thm-input"],
   [data-dev-toolbar] [data-dtb-part="thm-select"],
@@ -50,7 +43,7 @@ const THEME_EDITOR_EXTENSION_CSS = String.raw`@layer dev-toolbar {
     font-family: var(--dtb-font-mono);
   }
 
-  /* The part+kind pair keeps the field's intrinsic minimum above the kit's 140px default. */
+  /* The part and kind pair outranks the kit's 140px default. */
   [data-dev-toolbar] [data-dtb-part="thm-search"][data-dtb-kind="search"] {
     min-width: auto;
   }
@@ -92,12 +85,7 @@ const THEME_EDITOR_EXTENSION_CSS = String.raw`@layer dev-toolbar {
     background: var(--dtb-item-active-bg);
   }
 
-  /* ---- Groups and rows ---- */
-
-  /* The heading also carries data-dtb-legend — core owns that treatment, so
-     every extension's sections look alike. */
-
-  /* The part+kind pair keeps this margin override above the kit's zero-margin default. */
+  /* The part and kind pair outranks the kit's zero-margin default. */
   [data-dev-toolbar] [data-dtb-part="thm-list"][data-dtb-kind="list"] {
     margin-block-end: var(--dtb-space-5);
   }
@@ -148,15 +136,8 @@ const THEME_EDITOR_EXTENSION_CSS = String.raw`@layer dev-toolbar {
     color: var(--dtb-danger);
   }
 
-  /* A tinted row owns its tint, and a tag inside one is drawn back on the
-     panel ground rather than on top of it. Stacking translucent layers is what
-     made "edited" inside an overridden row 4.36:1 and "no longer declared"
-     inside a warn row 4.10:1 — the same alpha painted twice, under AA both
-     times. Merely dropping the tag's own tint is not enough: the row's tint
-     still shows through, and on dark an "edited" tag in a warn row lands at
-     4.16:1. An opaque reset puts every tag on the one ground core already
-     measures its colour against. __tests__/contrast.test.ts resolves these
-     grounds out of this sheet, so removing the rule fails there. */
+  /* An opaque reset under every tag: a tag's tint over a tinted row falls below 4.5:1.
+     contrast.test.ts reads these grounds from this sheet. */
   [data-dev-toolbar]
     [data-dtb-part="thm-row"][data-dtb-severity="override"]
     [data-dtb-part="thm-tag"],
@@ -217,8 +198,6 @@ const THEME_EDITOR_EXTENSION_CSS = String.raw`@layer dev-toolbar {
     color: var(--dtb-muted);
   }
 
-  /* ---- Export ---- */
-
   [data-dev-toolbar] [data-dtb-part="thm-output"] {
     max-height: 220px;
     margin: 0;
@@ -234,7 +213,7 @@ const THEME_EDITOR_EXTENSION_CSS = String.raw`@layer dev-toolbar {
 }
 `;
 
-// Self-contained manual CSS deliberately repeats KIT_CSS; automatic injection deduplicates it.
+// Repeats KIT_CSS so the export stands alone; automatic injection deduplicates it.
 export const THEME_EDITOR_CSS = `${KIT_CSS}\n${THEME_EDITOR_EXTENSION_CSS}`;
 
 const injectThemeEditorStyles = createStyleInjector("ext-theme-editor", THEME_EDITOR_EXTENSION_CSS);

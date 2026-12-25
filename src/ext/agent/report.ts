@@ -1,7 +1,6 @@
 /**
- * Pushes the bridge's coalesced, redacted snapshot to an off-page endpoint.
- * The page polls because the server has no channel back; queued commands run
- * on the next check-in. `allowRun` still gates command execution.
+ * Pushes the bridge's redacted snapshot to an off-page endpoint. The page polls because the server
+ * has no channel back.
  */
 import {
   createThrottledStore,
@@ -12,7 +11,7 @@ import {
 import { AGENT_MARKER, AGENT_PROTOCOL_VERSION } from "./types";
 import type { AgentHandle, AgentRunResult, AgentSnapshot } from "./types";
 
-/** A command result that will not serialise, as the published `"threw"` outcome; `detail` must be masked. */
+/** A command result that will not serialise, as a `"threw"` outcome. `detail` must be masked. */
 export const unserialisableResult = (detail: string): AgentRunResult => ({
   ok: false,
   reason: "threw",
@@ -20,21 +19,14 @@ export const unserialisableResult = (detail: string): AgentRunResult => ({
 });
 
 /**
- * What the page sends the server on each check-in. `snapshot` is **absent**
- * when the coalesced state did not change — the common case: an idle page
- * sends a few hundred bytes to ask whether anything was queued for it. The
- * server keeps the last snapshot it was given rather than expecting one
- * every time.
+ * What the page sends on each check-in. `snapshot` is absent when the state did not change, so the
+ * server must keep the last one.
  */
 export interface AgentReportBody {
   /** `AGENT_PROTOCOL_VERSION`, so a receiver can refuse a shape it does not know. */
   protocolVersion: number;
   instanceId: string;
-  /**
-   * Identifies the *page*, not the toolbar. Two tabs of the same app report
-   * the same `instanceId` and different `reporterId`s, so a receiver holding
-   * one slot can tell two pages are writing into it rather than blend them.
-   */
+  /** Identifies the page. Two tabs of one app share an `instanceId` but not a `reporterId`. */
   reporterId: string;
   /** Whether this bridge can run a command at all. The receiver refuses `POST`s when false. */
   allowRun: boolean;
@@ -44,7 +36,6 @@ export interface AgentReportBody {
   results: readonly AgentCommandResult[];
 }
 
-/** One command the server asks the page to run. */
 export interface AgentPendingCommand {
   /** Opaque; echoed back in the result so the server can match it to a waiting request. */
   token: string;
@@ -52,12 +43,7 @@ export interface AgentPendingCommand {
   input?: unknown;
 }
 
-/**
- * `AgentRunResult` plus the one refusal the *reporter* can produce on its
- * own: a command handed to a handle with no `runCommand`. A server that
- * honours `allowRun` never sees it; one that doesn't gets an honest answer
- * instead of a fabricated `"unknown-command"`.
- */
+/** `AgentRunResult`, or a refusal when the handle has no `runCommand`. */
 export type AgentReportRunOutcome = AgentRunResult | { ok: false; reason: "run-not-allowed" };
 
 export interface AgentCommandResult {
@@ -65,16 +51,15 @@ export interface AgentCommandResult {
   outcome: AgentReportRunOutcome;
 }
 
-/** An empty `{}` is a valid reply; other response shapes are ignored. */
+/** An empty `{}` is a valid reply. */
 export interface AgentReportResponse {
   pending?: readonly AgentPendingCommand[];
 }
 
 export interface AgentReportOptions {
   /**
-   * Where to POST. A same-origin dev-server path (`"/__dev-toolbar/state"`),
-   * not a public URL: the snapshot is redacted but it is still your
-   * application's state, and this is a development surface.
+   * Where to POST. Use a same-origin dev-server path: the snapshot is redacted, but it is still
+   * your application's state.
    */
   url: string;
   /**
@@ -83,48 +68,33 @@ export interface AgentReportOptions {
    */
   intervalMs?: number;
   /**
-   * How often the page checks in. Default `500`. This is the pickup latency
-   * for a queued command, and the reason it is shorter than `intervalMs`:
-   * an idle check-in carries no snapshot.
+   * How often the page checks in. Default `500`. This is the pickup latency for a queued command.
    */
   pollMs?: number;
   /** Abandons a check-in the server has not answered after this many milliseconds. Default `5000`. */
   timeoutMs?: number;
   /** Injectable for tests and for a host that would rather not use `globalThis.fetch`. */
   fetch?: typeof globalThis.fetch;
-  /**
-   * One-shot timer handed to the throttled store, returning its own cancel.
-   * Injectable so a test can drive coalescing without global fake timers.
-   */
+  /** One-shot timer for coalescing, returning its own cancel. Injectable for tests. */
   schedule?: (callback: () => void, delayMs: number) => () => void;
-  /**
-   * Repeating timer for the check-in loop, returning its own cancel. Kept
-   * separate from `schedule` (one-shot vs. every `pollMs`) so an injected
-   * fake isn't wrong for one of the two.
-   */
+  /** Repeating timer for the check-in loop, returning its own cancel. */
   pollSchedule?: (callback: () => void, everyMs: number) => () => void;
   /**
-   * One clock for both the throttled store and the check-in loop's staleness
-   * check. When omitted, the store falls back to `performance.now()` and the
-   * loop to `Date.now()` — safe only because neither ever compares a reading
-   * against the other's base. Keep `sentAt` compared only against this same
-   * clock; mixing the two bases would be off by however long the page has
-   * been open.
+   * Clock for coalescing and the staleness check. When omitted the two use different bases, which
+   * is safe only because they are never compared.
    */
   now?: () => number;
   /**
-   * This page's id in every check-in. Defaults to a fresh random one per
-   * reporter — set it only to make a test deterministic; two pages sharing an
-   * id is exactly what it exists to reveal.
+   * This page's id in every check-in. Defaults to a random one; set it only to make a test
+   * deterministic.
    */
   reporterId?: string;
 }
 
-/** The running reporter. `tick()` is exposed for deterministic driving in tests. */
 export interface AgentReporter {
-  /** One check-in: sample, coalesce, POST, run whatever came back. */
+  /** One check-in: sample, coalesce, POST, then run what came back. */
   tick(): Promise<void>;
-  /** Idempotent. Destroys the store and stops posting. */
+  /** Stops posting. Idempotent. */
   stop(): void;
   /** Check-ins that reached the server. The coalescing assertion in the tests. */
   readonly posts: number;
@@ -133,7 +103,6 @@ export interface AgentReporter {
 }
 
 const warn = (message: string): void => {
-  // eslint-disable-next-line no-console -- the only channel an extension has.
   console.warn(`${AGENT_MARKER} ${message}`);
 };
 
@@ -142,7 +111,6 @@ const defaultPollSchedule = (callback: () => void, everyMs: number): (() => void
   return () => clearInterval(handle);
 };
 
-/** A per-page id, using `randomUUID` when available. */
 function newReporterId(): string {
   const crypto = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
   if (typeof crypto?.randomUUID === "function") return crypto.randomUUID();
@@ -158,16 +126,12 @@ const isPendingCommand = (value: unknown): value is AgentPendingCommand =>
 const pendingOf = (response: AgentReportResponse): readonly AgentPendingCommand[] =>
   Array.isArray(response.pending) ? response.pending.filter(isPendingCommand) : [];
 
-/** The snapshot and its serialisation, used to detect changes. */
 interface Sample {
   json: string;
   snapshot: AgentSnapshot;
 }
 
-/**
- * Builds a reporter over a handle. Does not start a timer — `startAgentReporter`
- * does that. Split so a test can drive `tick()` deterministically.
- */
+/** Builds a reporter without starting a timer; `startAgentReporter` does that. */
 export function createAgentReporter(
   handle: AgentHandle,
   options: AgentReportOptions,
@@ -181,19 +145,18 @@ export function createAgentReporter(
   let snapshotPosts = 0;
   let failures = 0;
   let warnedSnapshotSerialisation = false;
-  /** When a snapshot last left the page. Bounds how stale a `GET` can be. */
+  /** Bounds how stale a `GET` can be. */
   let sentAt = Number.NEGATIVE_INFINITY;
-  /** The coalesced snapshot waiting to be sent, or `null` when nothing changed. */
+  /** `null` when nothing changed. */
   let unsent: AgentSnapshot | null = null;
-  /** Outcomes that did not make it back — a failed POST must not lose a caller's answer. */
+  /** A failed POST must not lose a caller's answer. */
   let outbox: AgentCommandResult[] = [];
 
   const store = createThrottledStore<Sample | null>(null, {
     intervalMs,
     ...(now === undefined ? {} : { now }),
     ...(options.schedule === undefined ? {} : { schedule: options.schedule }),
-    // The comparison is the serialisation, so an unchanged snapshot — the
-    // common case on an idle page — publishes nothing and posts nothing.
+    // Compared by serialisation, so an idle page posts nothing.
     equals: (a, b) => a?.json === b?.json,
   });
   store.subscribe(() => {
@@ -227,7 +190,6 @@ export function createAgentReporter(
     }
   };
 
-  /** POSTs one body, returning `null` when the server cannot be reached. */
   const send = async (body: AgentReportBody): Promise<AgentReportResponse | null> => {
     if (post === undefined) return null;
     const json = JSON.stringify(body);
@@ -238,10 +200,9 @@ export function createAgentReporter(
         // forge this check-in without a preflight the receiver does not answer.
         headers: { "content-type": "application/json" },
         body: json,
-        // The check-in carries no credentials and must not be cached.
         credentials: "omit",
         cache: "no-store",
-        // A hung request would otherwise hold the poll's in-flight slot forever.
+        // A hung request would hold the in-flight slot forever.
         signal: AbortSignal.timeout(timeoutMs),
       });
       failures = 0;
@@ -251,10 +212,7 @@ export function createAgentReporter(
       const parsed: unknown = await response.json();
       return parsed !== null && typeof parsed === "object" ? (parsed as AgentReportResponse) : null;
     } catch (error) {
-      // Report a missing/restarting dev server once, not every 500ms poll.
-      // Unmasked on purpose (`docs/architecture.md` §10: the developer's own
-      // console logs raw thrown values) — a `fetch` rejection whose message
-      // is itself a credential would reach an exported console tail as-is.
+      // Reported once, not on every poll. Unmasked on purpose (docs/architecture.md §10).
       failures += 1;
       if (failures === 1) {
         warn(
@@ -268,9 +226,6 @@ export function createAgentReporter(
   };
 
   const run = async (command: AgentPendingCommand): Promise<AgentCommandResult> => {
-    // The server shouldn't queue this when allowRun is false, but keep the
-    // refusal honest if it does. No try/catch needed: the handle turns a
-    // throwing command into a value.
     if (handle.runCommand === undefined) {
       return serialiseOutcome({
         token: command.token,
@@ -290,16 +245,15 @@ export function createAgentReporter(
     try {
       current = handle.read();
     } catch {
-      // Stop when the toolbar unmounts; its handle no longer has state to report.
+      // The toolbar unmounted, so the handle has no state to report.
       stop();
       return;
     }
     const currentSample = sample(current);
     if (currentSample !== null) store.set(currentSample);
 
-    // The store timer and poll can drift. Flush only when no snapshot is queued
-    // and the last send is at least one interval old, bounding staleness without
-    // exceeding the throttle rate.
+    // The store timer and the poll can drift. Flush only when nothing is queued and the last send
+    // is an interval old.
     const clock = options.now ?? Date.now;
     if (unsent === null && clock() - sentAt >= intervalMs) store.flush();
 
@@ -319,13 +273,12 @@ export function createAgentReporter(
     const response = await send(body);
     if (snapshot !== null && response !== null) sentAt = clock();
     if (response === null) {
-      // Retry both the snapshot and outcomes. Preserve a newer `unsent` snapshot
-      // if one arrived while the request was in flight.
+      // Keep a newer `unsent` that arrived while the request was in flight.
       if (unsent === null && snapshot !== null) unsent = snapshot;
       outbox = [...results, ...outbox];
       return;
     }
-    // The server hands out commands on every response, the follow-ups included.
+    // The server hands out commands on every response, follow-ups included.
     const queue = [...pendingOf(response)];
     while (!stopped && queue.length > 0) {
       // In order, one at a time, so a slower earlier write cannot overtake a later one.
@@ -333,15 +286,14 @@ export function createAgentReporter(
       const outcomes = [...outbox, await run(command)];
       outbox = [];
 
-      // Send a fresh snapshot with the outcome. Otherwise an immediate
-      // `GET /state` after `POST /commands/flags.set` would return pre-command
-      // state. Write it to the store too, so the next check-in sees no change.
+      // Sent with the outcome, or a `GET /state` right after a command would return the state
+      // before it.
       let after: AgentSnapshot | undefined;
       let fresh: AgentSnapshot | undefined;
       try {
         fresh = handle.read();
       } catch {
-        // The toolbar unmounted between running and reporting; still return the outcome.
+        // The toolbar unmounted meanwhile; still return the outcome.
       }
       if (fresh !== undefined) {
         const freshSample = sample(fresh);
@@ -352,7 +304,7 @@ export function createAgentReporter(
         }
       }
 
-      // Return each outcome as soon as it exists; its HTTP caller is waiting on a deadline.
+      // At once: the HTTP caller is waiting on a deadline.
       const followUp = await send({
         protocolVersion: AGENT_PROTOCOL_VERSION,
         instanceId: handle.instanceId,
@@ -391,9 +343,8 @@ export function createAgentReporter(
 }
 
 /**
- * Starts a reporter and returns its teardown. A bridge without `report` opens
- * no connection. Overlapping ticks are dropped so a slow round trip cannot
- * build a stale backlog.
+ * Starts a reporter and returns its teardown. Overlapping ticks are dropped, so a slow round trip
+ * cannot build a backlog.
  */
 export function startAgentReporter(handle: AgentHandle, options: AgentReportOptions): () => void {
   const { pollMs = 500 } = options;
@@ -412,9 +363,8 @@ export function startAgentReporter(handle: AgentHandle, options: AgentReportOpti
       });
   };
 
-  // Deferred by a macrotask, not run inline: `start(api)` runs while core is
-  // still committing, so a synchronous first check-in would report
-  // `shell.mounted: false` for about a second.
+  // Deferred: `start(api)` runs while core is still committing, so a check-in now would report
+  // `shell.mounted: false`.
   const first = setTimeout(pump, 0);
   const cancel = schedule(pump, pollMs);
 

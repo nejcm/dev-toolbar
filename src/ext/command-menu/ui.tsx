@@ -15,22 +15,13 @@ import type { CommandMenuRuntime, CommandMenuSnapshot } from "./runtime";
 import { sectionsOf } from "./types";
 
 /**
- * The rendered surface. [dev-toolbar/ext/command-menu]
- *
- * Uses the ARIA combobox pattern (a combobox over a listbox), not a pile of
- * divs: focus never leaves the text field, the active row is named by
- * `aria-activedescendant`, and the dialog is `aria-modal` with the one
- * focusable element it claims.
+ * The ARIA combobox pattern: focus never leaves the text field, and `aria-activedescendant` names
+ * the active row.
  */
-
-/* -------------------------------------------------------------------------- */
-/* Bar trigger                                                                 */
-/* -------------------------------------------------------------------------- */
 
 export interface TriggerProps {
   runtime: CommandMenuRuntime;
   label: string;
-  /** Already through `resolvePresentation`, in the factory closure. */
   presentation: ResolvedCompactPresentation<CommandMenuSnapshot>;
   isOverflowed: boolean;
   injectStyles: boolean;
@@ -38,11 +29,6 @@ export interface TriggerProps {
   apple: boolean;
 }
 
-/**
- * The `⌘` bar item. A convenience, not the way in — the shortcut is bound in
- * `start()`, so it (and the palette, rendered from the never-collapsed
- * `overlay` slot) keeps working even after this chip collapses into `⋮`.
- */
 export function CommandMenuTrigger({
   runtime,
   label,
@@ -61,8 +47,7 @@ export function CommandMenuTrigger({
   const hint = describeHotkey(runtime.shortcut, apple);
   const keyshortcuts = ariaKeyshortcuts(runtime.shortcut, apple);
   const icon = resolveIcon(presentation.icon, snapshot);
-  // Kit's emptiness rule: a function `icon` returning nothing falls back to
-  // the hardcoded `⌘`, not a gap — so `icon: (s) => s.open && <X />` works.
+  // A function `icon` that returns nothing falls back to `⌘`, not a gap.
   const hasIcon = hasPaintableIcon(icon);
 
   return (
@@ -71,9 +56,6 @@ export function CommandMenuTrigger({
       data-dtb-part="trigger"
       aria-haspopup="dialog"
       aria-expanded={snapshot.open}
-      // A whitespace-only override is ignored, so the trigger is never left
-      // unnamed. `title` is not overridable — it explains, not names, and is
-      // the only place the hint is spelled out once the icon replaces it.
       aria-label={resolveAccessibleName(
         presentation.name,
         snapshot,
@@ -85,17 +67,8 @@ export function CommandMenuTrigger({
       }
       onClick={() => runtime.toggle()}
     >
-      {/* The icon replaces only the hardcoded `⌘` — the hotkey hint and label
-          still follow it.
-
-          It gets its own part rather than reusing `cmd-glyph`: that part is
-          every Apple modifier symbol this extension paints (including inside
-          each palette row's `cmd-option-hint`), type-set at 1.18em because the
-          monospace faces lack the glyph — that's text sizing, not `Glyph`'s
-          `data-dtb-kind="glyph"` clamp. Putting the clamp there would scale a
-          consumer's `<svg>` by a ratio meant for a font fallback. So the clamp
-          lands only on this foreign-element node, and `⌘` keeps its own bytes
-          and rules. */}
+      {/* Its own part: `cmd-glyph` type-sets modifier symbols, and would scale a consumer's
+         `<svg>` by a ratio meant for a font. */}
       {hasIcon ? (
         <Glyph data-dtb-part="cmd-icon">{icon}</Glyph>
       ) : (
@@ -114,10 +87,9 @@ export function CommandMenuTrigger({
   );
 }
 
-/** The Apple modifier symbols `describeHotkey()` can emit. */
+/** What `describeHotkey()` can emit. */
 const MODIFIER_GLYPHS = /([⌘⌃⌥⇧])/;
 
-/** Wraps each modifier symbol in its own `cmd-glyph` span, so the stylesheet can set it in a face that draws it to match the letters. */
 function HotkeyHint({ hint }: { hint: string }): ReactNode {
   return hint
     .split(MODIFIER_GLYPHS)
@@ -133,10 +105,6 @@ function HotkeyHint({ hint }: { hint: string }): ReactNode {
     );
 }
 
-/* -------------------------------------------------------------------------- */
-/* Overlay                                                                     */
-/* -------------------------------------------------------------------------- */
-
 export interface OverlayProps {
   runtime: CommandMenuRuntime;
   label: string;
@@ -146,7 +114,6 @@ export interface OverlayProps {
   styleNonce?: string;
 }
 
-/** Rendered by the `overlay` slot on every toolbar render; `null` while closed. */
 export function CommandMenuOverlay(props: OverlayProps): ReactNode {
   const snapshot = useExtensionSurface(
     props.runtime.store,
@@ -159,9 +126,7 @@ export function CommandMenuOverlay(props: OverlayProps): ReactNode {
 }
 
 /**
- * Mounted only while open, so focus handling is a mount effect: it moves in
- * on mount and back on unmount, with no path that opens without focusing or
- * closes without restoring.
+ * Mounted only while open, so it cannot open without taking focus or close without restoring it.
  */
 function Dialog({
   runtime,
@@ -182,8 +147,7 @@ function Dialog({
     const field = inputRef.current;
     field?.focus();
     return () => {
-      // Restore only if still in the document — a command may have unmounted whatever was focused.
-      // And only if focus is still ours (StrictMode's replay leaves it in the field), not a command's.
+      // Not if a command has unmounted the element or moved focus itself.
       const current = document.activeElement;
       const unclaimed = current === null || current === document.body || current === field;
       if (unclaimed && previous && previous.isConnected && typeof previous.focus === "function") {
@@ -192,7 +156,7 @@ function Dialog({
     };
   }, []);
 
-  // Keep the active row on screen; jsdom has no scrollIntoView, hence the guard.
+  // jsdom has no scrollIntoView.
   useEffect(() => {
     const node = listRef.current?.querySelector<HTMLElement>(
       '[data-dtb-part="cmd-option"][aria-selected="true"]',
@@ -203,14 +167,14 @@ function Dialog({
   }, [snapshot.activeIndex, snapshot.results]);
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    // A modified Enter/arrow/Home/End may be the configured shortcut; leave it for the window listener.
+    // A modified key may be the configured shortcut; leave it for the window listener.
     const chord = event.ctrlKey || event.metaKey || event.altKey || event.shiftKey;
     switch (event.key) {
       case "Escape":
-        // An IME uses Escape to cancel a composition; don't discard the query over an abandoned candidate.
+        // Escape also cancels an IME composition.
         if (event.nativeEvent.isComposing) return;
         event.preventDefault();
-        // Core's overflow menu also closes on Escape via a document-level listener; stop it closing underneath the palette.
+        // Core's overflow menu also closes on Escape, from a document listener.
         event.stopPropagation();
         runtime.close();
         return;
@@ -235,13 +199,13 @@ function Dialog({
         runtime.setActiveIndex(snapshot.results.length - 1);
         return;
       case "Enter":
-        // An IME composing a candidate uses Enter to commit it.
+        // Enter also commits an IME candidate.
         if (event.nativeEvent.isComposing || chord) return;
         event.preventDefault();
         void runtime.run();
         return;
       case "Tab":
-        // `aria-modal` claims focus is trapped; the input is the only focusable thing in here, so nowhere to cycle to.
+        // `aria-modal` claims focus is trapped, and the input is the only focusable element.
         event.preventDefault();
         return;
       default:
@@ -253,18 +217,16 @@ function Dialog({
 
   return (
     <>
-      {/* Decorative click-catcher; Escape and the dialog's own controls are the keyboard path out. */}
       <div
         data-dtb-part="cmd-scrim"
-        // A right-click or stylus barrel press isn't a dismissal. `> 0`, not
-        // `!== 0`: jsdom's synthesized pointer events carry no `button` at all.
+        // `> 0`, not `!== 0`: jsdom's pointer events carry no `button`.
         onPointerDown={(event) => {
           if (event.button > 0) return;
           runtime.close();
         }}
         aria-hidden="true"
       />
-      {/* The dialog owns key handling (arrows, Enter, Escape) since focus stays in the input, not the option list. */}
+      {/* Focus stays in the input, so the dialog owns the keys. */}
       {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
       <div
         data-dtb-part="cmd-dialog"
@@ -323,7 +285,7 @@ function Dialog({
                       role="option"
                       aria-selected={selected}
                       aria-busy={snapshot.pending.includes(match.command.id) ? true : undefined}
-                      // pointerdown, not click: mousedown would otherwise blur the input first.
+                      // Before mousedown blurs the input.
                       onPointerDown={(event) => {
                         event.preventDefault();
                         runtime.setActiveIndex(index);

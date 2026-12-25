@@ -1,15 +1,7 @@
 /**
- * The optional peer, proven optional: this fixture never opts into `axe-core`,
- * so requiring `./ext/a11y` and asking it to scan must reach the
- * `"unsupported"` state rather than throwing, rejecting, or hanging.
- *
- * `require.resolve("axe-core")` is deliberately **not** asserted to fail here:
- * Node walks up to the repo root, where axe is a devDependency of the library
- * itself, so a resolution check would be asserting the layout of the checkout
- * rather than this consumer's own dependencies. What this fixture proves is
- * the shape of the failure a CommonJS consumer actually gets — the packaged
- * `.cjs` keeps a native `import("axe-core")`, which under Jest does not
- * produce a module, and the extension has to survive that.
+ * This fixture never installs `axe-core`, so a scan must reach `"unsupported"`, not throw or hang.
+ * Don't assert that `require.resolve("axe-core")` fails: Node walks up to the repo root, where axe
+ * is a devDependency.
  */
 const { a11y } = require("@nejcm/dev-toolbar/ext/a11y");
 const pkg = require("./package.json");
@@ -29,7 +21,6 @@ test("the extension builds and enumerates its commands without the peer", () => 
     "a11y.highlight",
     "a11y.clear",
   ]);
-  // Nothing was loaded, so nothing can have thrown.
   expect(extension.diagnostics().status).toBe("pending");
 });
 

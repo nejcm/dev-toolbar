@@ -1,15 +1,5 @@
 /**
- * `/ext/metrics`' `presentation` option, against the real shell.
- *
- * Metrics is the hardest of the nine — N controls inside one trigger, a
- * different tree in the `⋮` menu, and a function `icon` needing no icon map.
- *
- * Pinned here specifically: default output is byte-identical in both the bar
- * and the menu; a preset changes text, not state (asserted under every
- * preset, icon-only included); a `⋮` row under `"icon"`/`"icon-label"`/
- * `"label"` loses its value since the overflow rule only forces text; the dot
- * survives `render` in both places (it once held only in the bar); and a
- * `name` override reaches each `⋮` row individually, not just the trigger.
+ * N controls inside one trigger, and a different tree in the `⋮` menu.
  *
  * [dev-toolbar/plans/bar-presentation-icons-v1 §3]
  */
@@ -33,10 +23,7 @@ const memoryRead = () => ({
   jsHeapSizeLimit: 128 * 1024 * 1024,
 });
 
-/**
- * One metric, so the trees below are short enough to read as literals. Tears
- * down first: the testing helpers query the document, not one root.
- */
+/** Tears down first: the testing helpers query the document, not one root. */
 const mount = (options: MetricsOptions = {}) => {
   cleanupToolbar();
   const extension = metrics({
@@ -50,7 +37,6 @@ const mount = (options: MetricsOptions = {}) => {
   });
 };
 
-/** The bar chip for one metric. */
 const barChip = (options: MetricsOptions = {}, id = "memory"): HTMLElement => {
   const { toolbar } = mount(options);
   const chip = toolbar
@@ -60,7 +46,6 @@ const barChip = (options: MetricsOptions = {}, id = "memory"): HTMLElement => {
   return chip as HTMLElement;
 };
 
-/** The `⋮` row for one metric, with the bar collapsed to nothing. */
 const overflowRow = (options: MetricsOptions = {}, id = "memory"): HTMLElement => {
   const { toolbar } = mount(options);
   toolbar.resize(60);
@@ -79,7 +64,6 @@ const text = (element: Element, part: string): string | null =>
 const icons = (element: Element): number =>
   element.querySelectorAll('[data-dtb-part="metrics-icon"]').length;
 
-/** A consumer's own inline `<svg>` — the proof that nothing was bundled. */
 const ICON = (
   <svg viewBox="0 0 16 16" data-icon="ram">
     <circle cx="8" cy="8" r="7" />
@@ -89,12 +73,8 @@ const ICON = (
 afterEach(cleanupToolbar);
 
 describe("the default presentation", () => {
-  // The exact markup that shipped before `presentation` existed, plus the
-  // accessible-name repairs since: the `aria-label`, and the generated `id`
-  // on each label/value span the trigger's `aria-describedby` names. The `#`s
-  // are those ids, canonicalised because `useId()`'s format differs between
-  // React 18 and 19 and the peer range is `react: ">=18"`. Regenerate only by
-  // capture, never by hand.
+  // The `#`s are canonicalised ids, because `useId()`'s format differs between React 18 and 19.
+  // Regenerate only by capture, never by hand.
   const DEFAULT_TRIGGER =
     '<button type="button" data-dtb-part="trigger" aria-expanded="false"' +
     ' aria-label="Metrics: mem" aria-describedby="#"' +
@@ -132,7 +112,6 @@ describe("the default presentation", () => {
   it('is what an explicit "default" and a bare icon both resolve to', () => {
     const { toolbar } = mount({ presentation: { preset: "default", icon: ICON } });
     const trigger = toolbar.item("metrics")?.querySelector('[data-dtb-part="trigger"]');
-    // An icon with no preset that paints it does nothing.
     expect(canonicaliseIds(trigger?.outerHTML ?? "")).toBe(DEFAULT_TRIGGER);
     expect(canonicaliseIds(overflowRow({ presentation: "default" }).outerHTML)).toBe(
       DEFAULT_OVERFLOW_ROW,
@@ -142,16 +121,12 @@ describe("the default presentation", () => {
 
 interface PresetRow {
   preset: CompactPreset;
-  /** In the bar, with an icon supplied. */
   bar: { icon: boolean; label: string | null; value: string | null };
-  /** In the `⋮` menu, with an icon supplied. */
   menu: { icon: boolean; label: string | null; value: string | null };
-  /** In the bar, with no icon supplied. */
   bareBar: { label: string | null; value: string | null };
 }
 
-// Every member of the preset union, in both places. The completeness check
-// below fails if a member goes missing.
+// The completeness check below fails if a preset goes missing.
 const PRESETS: readonly PresetRow[] = [
   {
     preset: "default",
@@ -181,7 +156,6 @@ const PRESETS: readonly PresetRow[] = [
   },
   {
     preset: "label",
-    // "label" names no icon, so a supplied one is not painted.
     bar: { icon: false, label: "mem", value: null },
     menu: { icon: false, label: "Memory", value: null },
     bareBar: { label: "mem", value: null },
@@ -222,7 +196,6 @@ describe("presets", () => {
   });
 
   it.each(PRESETS)("$preset in the bar, with no icon supplied", ({ bareBar, preset }) => {
-    // The bare-preset shorthand, which is the 90% call: `presentation: "icon"`.
     const chip = barChip({ presentation: preset });
     expect(icons(chip)).toBe(0);
     expect(text(chip, "metrics-label")).toBe(bareBar.label);
@@ -239,7 +212,7 @@ describe("presets", () => {
     expect(row.getAttribute("data-dtb-metric")).toBe("memory");
     expect(row.getAttribute("data-dtb-severity")).toBe("ok");
     expect(row.querySelector('[data-dtb-part="metrics-dot"]')).not.toBeNull();
-    // The extension keeps the row's own explanation, under every preset.
+    // The row keeps its own explanation under every preset.
     expect(row.getAttribute("title")).toContain("Used JS heap");
   });
 
@@ -288,7 +261,7 @@ describe("a function icon", () => {
       item?.querySelector(`[data-dtb-part="metrics-chip"][data-dtb-metric="${id}"]`) as HTMLElement;
     expect(icons(chip("memory"))).toBe(1);
     expect(text(chip("memory"), "metrics-label")).toBeNull();
-    // Same preset, no icon for this one: guarantee 1 applies per control.
+    // Guarantee 1 applies per control.
     expect(icons(chip("jank"))).toBe(0);
     expect(text(chip("jank"), "metrics-label")).toBe("jank");
   });
@@ -304,7 +277,7 @@ describe("the render callback", () => {
 
     const chip = barChip({ presentation: { preset: "icon-value", icon: ICON, render } });
     expect(text(chip, "metrics-custom")).toBe("48 MB used");
-    // Replaces the parts, not the chip — the dot and state attributes aren't theirs to lose.
+    // Replaces the parts, not the chip.
     expect(chip.querySelector('[data-dtb-part="metrics-dot"]')).not.toBeNull();
     expect(chip.getAttribute("data-dtb-metric")).toBe("memory");
     expect(text(chip, "metrics-value")).toBeNull();
@@ -313,22 +286,17 @@ describe("the render callback", () => {
     expect(contexts[0]?.isPanelOpen).toBe(false);
     expect(contexts[0]?.icon).toBe(ICON);
 
-    // Honoured in the ⋮ menu too — ADR-004's deliberate deviation from "always paint text".
+    // Honoured in the ⋮ menu too: ADR-004's deliberate deviation from "always paint text".
     const row = overflowRow({ presentation: { render } });
     expect(text(row, "metrics-custom")).toBe("48 MB used");
-    // No asymmetry: the dot stays outside the callback's reach here too — a
-    // preset changes text, not state, and neither does a callback. This once
-    // read `toBeNull()` when metrics was the only converted extension; the
-    // other eight are built this way, so the inconsistency was the defect.
+    // The dot is state, so it stays out of the callback's reach here too.
     expect(row.querySelector('[data-dtb-part="metrics-dot"]')).not.toBeNull();
     expect(row.getAttribute("data-dtb-severity")).toBe("ok");
-    // The value span sits outside the chip but `render` still owns it, as in
-    // the bar — painting it too would duplicate the readout ("48 MB used48 MB").
+    // The value span sits outside the chip but `render` still owns it, or the readout would appear
+    // twice.
     expect(text(row, "metrics-value")).toBeNull();
     expect(row.textContent).toBe("48 MB used");
-    // With no `name` override, a `⋮` row carries no `aria-label` of its own —
-    // it's named by its content (naming rows by default is a separate, open
-    // decision — ADR-004). A consumer's own `name` is honoured — see below.
+    // With no `name` override, a `⋮` row is named by its content.
     expect(row.getAttribute("aria-label")).toBeNull();
     expect(contexts.at(-1)?.isOverflowed).toBe(true);
   });
@@ -336,13 +304,11 @@ describe("the render callback", () => {
   it("falls through to the preset when it returns undefined", () => {
     const render = vi.fn(() => undefined);
     const chip = barChip({ presentation: { preset: "icon-label", icon: ICON, render } });
-    // Once per metric per render pass, not once per mount.
     expect(render).toHaveBeenCalledTimes(1);
     expect(icons(chip)).toBe(1);
     expect(text(chip, "metrics-label")).toBe("mem");
 
-    // In the `⋮` menu, falling through restores the value span the row would
-    // otherwise drop for a callback that painted.
+    // Falling through restores the value span the row would otherwise drop.
     const row = overflowRow({ presentation: { render } });
     expect(text(row, "metrics-value")).toBe("48 MB");
     expect(row.textContent).toBe("Memory48 MB");
@@ -436,7 +402,7 @@ describe("the accessible-name override", () => {
   });
 
   it("keeps the configured label when there is no metric to name from", () => {
-    // No collectors, so no `MetricView` to invoke the override with.
+    // No collectors, so there is no `MetricView` to invoke the override with.
     const name = vi.fn(() => "never");
     const { toolbar } = mount({ only: [], label: "Perf", presentation: { name } });
     const trigger = toolbar.item("metrics")?.querySelector('[data-dtb-part="trigger"]');
@@ -446,9 +412,8 @@ describe("the accessible-name override", () => {
 });
 
 describe("an icon that paints nothing", () => {
-  // A `&&` guard returns `false`, not `undefined`; React paints nothing for
-  // `false`, so a naive presence check would leave an empty glyph and no text
-  // — the blank chip guarantee 1 exists to close.
+  // A `&&` guard returns `false`, which React paints as nothing, so a presence check would leave a
+  // blank chip.
   it.each([
     ["false, from a && guard", false],
     ["true", true],
@@ -464,8 +429,7 @@ describe("an icon that paints nothing", () => {
   });
 
   it("is emptiness, not falsiness: 0 is a node that paints", () => {
-    // `<Glyph>0</Glyph>` renders the character `0`. A numeric badge is a
-    // legitimate icon, so the rule cannot be a truthiness test.
+    // `0` paints a character, so the rule can't be a truthiness test.
     const chip = barChip({ presentation: { preset: "icon", icon: () => 0 } });
     expect(icons(chip)).toBe(1);
     expect(chip.querySelector('[data-dtb-part="metrics-icon"]')?.textContent).toBe("0");
@@ -490,7 +454,7 @@ describe("a callback that throws", () => {
 
   const mountWith = (options: MetricsOptions) => {
     cleanupToolbar();
-    // React logs the boundary's caught error; the throw is the assertion.
+    // React logs the boundary's caught error.
     vi.spyOn(console, "error").mockImplementation(() => {});
     return mountToolbar(null, {
       extensions: [
@@ -513,7 +477,7 @@ describe("a callback that throws", () => {
     const { toolbar } = mountWith({ presentation });
     expect(toolbar.bar()).not.toBeNull();
     expect(toolbar.item("bystander")?.textContent).toBe("bystander");
-    // Metrics' slot is replaced by the shell's error chip, not a hole.
+    // The shell's error chip, not a hole.
     const chip = toolbar.errorChip("metrics");
     expect(chip?.getAttribute("title")).toBe("consumer callback blew up");
     expect(chip?.querySelector('[data-dtb-part="error-retry"]')?.getAttribute("aria-label")).toBe(
@@ -521,8 +485,7 @@ describe("a callback that throws", () => {
     );
     expect(toolbar.item("metrics")?.querySelector('[data-dtb-part="trigger"]')).toBeNull();
 
-    // The retry is operable: clicking it re-renders, throws again, and the
-    // chip comes back rather than the bar going down.
+    // The retry re-renders and throws again, and the chip comes back.
     const retry = chip?.querySelector('[data-dtb-part="error-retry"]') as HTMLElement;
     fireEvent.click(retry);
     expect(toolbar.bar()).not.toBeNull();
@@ -533,14 +496,8 @@ describe("a callback that throws", () => {
 });
 
 /**
- * The accessible name and the described readout, after the Label-in-Name fix.
- *
- * The trigger used to be named `"Metrics"` while the bar painted `mem 48 MB`:
- * a speech-input user saying "mem" matched nothing (WCAG 2.5.3), and
- * `aria-label` replaces content, so a screen reader never heard the numbers.
- * The name now carries the collectors' hardcoded short words — a function of
- * configuration, not readout, so it doesn't churn — and `aria-describedby`
- * carries the numbers.
+ * The bar paints `mem`, so WCAG 2.5.3 needs that word in the name. `aria-label` replaces content,
+ * so `aria-describedby` carries the numbers.
  */
 describe("the accessible name and the described readout", () => {
   const triggerOf = (options: MetricsOptions = {}): HTMLElement => {
@@ -562,9 +519,7 @@ describe("the accessible name and the described readout", () => {
   });
 
   it("does not churn as the readout moves", () => {
-    // The same configuration twice, with the second reading a different heap:
-    // the name is identical, the chip's text is not. A name derived from
-    // `view.display` would re-speak on every focus.
+    // A name derived from `view.display` would change with every reading.
     const first = triggerOf();
     const second = triggerOf({
       memory: {
@@ -587,9 +542,7 @@ describe("the accessible name and the described readout", () => {
 
   it("describes each painted metric as its label span then its value span", () => {
     const trigger = triggerOf({ only: ["memory", "delay"] });
-    // One control, N metrics, two spans each: pairing label with value turns
-    // "48 MB NA" into "mem 48 MB delay NA". Measured in Chromium; reasoning
-    // at the call site in `ui.tsx`.
+    // Two spans per metric: pairing label with value turns "48 MB NA" into "mem 48 MB delay NA".
     expect(describedByIds(trigger)).toHaveLength(4);
     expect(describedBy(trigger), "a dangling aria-describedby").not.toContain(null);
     expect(describedBy(trigger).map((target) => target?.getAttribute("data-dtb-part"))).toEqual([
@@ -598,8 +551,7 @@ describe("the accessible name and the described readout", () => {
       "metrics-label",
       "metrics-value",
     ]);
-    // Bar order, and label-before-value within each metric. Written out
-    // rather than derived from a query, so a reversed pair fails here.
+    // Written out rather than derived, so a reversed pair fails here.
     expect(describedBy(trigger).map((target) => target?.textContent)).toEqual([
       "mem",
       "48 MB",
@@ -616,19 +568,15 @@ describe("the accessible name and the described readout", () => {
   });
 
   it("writes no aria-describedby under a preset that paints no value", () => {
-    // `"label"` paints the short word alone. There is no readout to describe,
-    // and a description of the words the name already said would be the name
-    // read back — so the label ids are not written either.
+    // No readout to describe, and describing the label would read the name back.
     const trigger = triggerOf({ presentation: "label" });
     expect(trigger.querySelector('[data-dtb-part="metrics-value"]')).toBeNull();
     expect(describedByIds(trigger)).toEqual([]);
   });
 
   it("describes the value alone under a preset that paints no label", () => {
-    // `"icon-value"` paints a glyph and the number. There is no word on the
-    // bar to point at, so the description falls back to the unpaired sequence
-    // — the best available, and the name still lists the words in the same
-    // order.
+    // No word on the bar to point at, so the description is the bare values, in the order of the
+    // name.
     const trigger = triggerOf({
       only: ["memory", "delay"],
       presentation: { preset: "icon-value", icon: ICON },
@@ -651,9 +599,7 @@ describe("the accessible name and the described readout", () => {
   });
 
   it("keeps the ids distinct across two toolbars on one page", () => {
-    // `useId()` rather than the extension id: `__DEV_TOOLBAR__.instances`
-    // supports two `<DevToolbar>`s, and a duplicate id would make
-    // `aria-describedby` resolve to the other instance's span.
+    // Two `<DevToolbar>`s on a page would share an id derived from the extension.
     const first = triggerOf();
     const firstIds = describedByIds(first);
     mountToolbar(null, {

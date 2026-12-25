@@ -1,11 +1,6 @@
 /**
- * Copies the freshly built `dist/` into this fixture's own `node_modules` as
- * `@nejcm/dev-toolbar`, with a package.json carrying the real `exports` map.
- *
- * A `file:` link would be simpler but wrong: Jest resolves through realpath,
- * so the linked `dist/` would pull React from the repo root's node_modules
- * while the test pulls it from this fixture's, causing an "invalid hook
- * call". Copying keeps one React copy.
+ * Copies the built `dist/` into this fixture's `node_modules`. Not a `file:` link: Jest resolves
+ * through realpath, so the test would load two copies of React.
  */
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";

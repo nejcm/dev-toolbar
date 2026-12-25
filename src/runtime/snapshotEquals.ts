@@ -1,29 +1,12 @@
 /**
- * Structural equality over published snapshots. [dev-toolbar/runtime]
+ * Structural equality over published snapshots, so a new snapshot field cannot be forgotten in a
+ * hand-written comparator. A missing key equals an `undefined` one; functions, class instances and
+ * `Date` compare by identity.
  *
- * A store's `equals` decides whether a snapshot reaches the panel, and a
- * hand-written comparator drifts from its snapshot type the moment a field is
- * added. This compares the snapshot instead: `Object.is` first, arrays
- * elementwise and in order, plain and null-prototype objects by their own
- * enumerable string keys, and everything else — functions, class instances,
- * `Date` — by identity. Two objects with equal contents are equal whether
- * their prototype is `Object.prototype` or `null`.
+ * Supports acyclic plain data that nothing mutates after publication: a cycle exhausts the stack.
  *
- * A key whose value is `undefined` equals a missing key, symmetrically and at
- * every depth, so an optional field compares the way a reader experiences it;
- * an array hole reads as `undefined` the same way. `Object.is(0, -0)` is
- * false, so a sign flip on a zero notifies where a string signature would not,
- * and `Object.is(NaN, NaN)` is true at every depth.
- *
- * Supported input is acyclic plain data that nothing mutates after
- * publication. Outside that contract: a cycle exhausts the stack rather than
- * answering; symbol-keyed, non-enumerable and inherited properties are never
- * compared, nor are extra properties hung on an array; a getter or proxy trap
- * runs as an ordinary read and a throw propagates to whoever published.
- *
- * Exclusions are paths from the snapshot root, never bare key names: flags'
- * `adapterErrors` is keyed by flag name, so "ignore `revision` at any depth"
- * would silently drop a real adapter error for a flag called `revision`.
+ * Exclusions are paths, not key names: flags' `adapterErrors` is keyed by flag name, so a bare
+ * `revision` could drop a real error.
  */
 
 /** A path of keys from the snapshot root. Array indices are not segments: an array's elements share its path. */
@@ -90,7 +73,7 @@ function equal(a: unknown, b: unknown, ignore: IgnoreNode | null): boolean {
   for (const key of Object.keys(left)) {
     const value = left[key];
     if (value === undefined || ignore?.keys.has(key) === true) continue;
-    // Own and enumerable, as counted above: bare `right[key]` could read a prototype or a hidden property.
+    // Bare `right[key]` could read a prototype or a hidden property.
     const other = propertyIsEnumerable.call(right, key) ? right[key] : undefined;
     if (other === undefined) return false;
     if (!equal(value, other, ignore?.children.get(key) ?? null)) return false;
@@ -99,7 +82,7 @@ function equal(a: unknown, b: unknown, ignore: IgnoreNode | null): boolean {
   return unmatched === 0;
 }
 
-/** Builds a comparator over plain-data snapshots; see the module docblock for the supported input and the exclusion paths. */
+/** Builds a comparator over acyclic plain-data snapshots. */
 export function snapshotEquals<T>(options: SnapshotEqualsOptions = {}): (a: T, b: T) => boolean {
   const ignore = buildIgnoreTree(options.ignorePaths ?? []);
   return (a, b) => equal(a, b, ignore);

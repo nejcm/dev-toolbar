@@ -5,18 +5,13 @@ import { ReactQueryDevtoolsPanel } from "@tanstack/react-query-devtools";
 import { embed } from "@nejcm/dev-toolbar/kit";
 
 /**
- * A real third-party devtool on the bar, through the recipe in
- * docs/embedding.md. TanStack Query's devtools panel brings its own
- * stylesheet and wants a definite height; `embed()` supplies the chip and
- * height, and keeps the panel mounted across closes so its own UI state
- * survives. The package never names `@tanstack/*` — both are devDependencies
- * of this playground only, with the `QueryClient` injected.
+ * The recipe in docs/embedding.md, with TanStack Query's panel. `@tanstack/*` are devDependencies
+ * of this playground only.
  */
 export const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 5_000, retry: false } },
 });
 
-/** Live query count for the chip — an element that subscribes to the tool's own state. */
 function QueryCount(): ReactNode {
   const [count, setCount] = useState(() => queryClient.getQueryCache().getAll().length);
   useEffect(
@@ -29,7 +24,7 @@ function QueryCount(): ReactNode {
   return count;
 }
 
-/** Built once, at module scope, like every other factory. */
+/** At module scope, like every other factory. */
 export const tanstackQuery = embed({
   id: "tanstack-query",
   label: "query",
@@ -41,14 +36,14 @@ export const tanstackQuery = embed({
   render: ({ close }) => (
     <ReactQueryDevtoolsPanel
       client={queryClient}
-      // Fill the frame; core owns the height and the frame tracks the resizer.
+      // Core owns the height, and the frame tracks the resizer.
       style={{ height: "100%" }}
       onClose={close}
     />
   ),
 });
 
-/** Provides the same client to the page, so the panel shows this page's queries. */
+/** The same client, so the panel shows this page's queries. */
 export function EmbedDemoProvider({ children }: { children: ReactNode }): ReactNode {
   return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
 }
@@ -68,7 +63,6 @@ async function fetchBroken(): Promise<never> {
   throw new Error("playground: this query is deliberately broken");
 }
 
-/** A card with enough query activity for the devtools panel to have something to show. */
 export function QueryPlayground(): ReactNode {
   const [page, setPage] = useState(1);
   const todos = useQuery({ queryKey: ["todos", page], queryFn: () => fetchTodos(page) });

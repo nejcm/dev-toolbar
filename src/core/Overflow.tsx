@@ -18,14 +18,9 @@ export interface OverflowBarProps {
   settingsMenu?: ReactNode;
 }
 
-/** Fallbacks used only until the DOM has been measured. */
 const DEFAULT_GAP = 10;
 const DEFAULT_OVERFLOW_BUTTON_WIDTH = 28;
 
-/**
- * The bar row itself. Measures rendered items with a `ResizeObserver` and
- * collapses the lowest-priority ones into a `⋮` menu.
- */
 export function OverflowBar({
   startItems,
   endItems,
@@ -40,17 +35,14 @@ export function OverflowBar({
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const itemObserverRef = useRef<MeasurementObserver | null>(null);
   const { open: menuOpen, setOpen: setMenuOpen } = useDisclosure(buttonRef, menuRef);
-  // The decision and everything it depends on live in the machine, which is
-  // only ever fed from committed contexts — effects and observer callbacks,
-  // never render — so what it holds is the committed decision and React state
-  // follows it below. Created once; `gap` seeds it until the DOM reports one.
+  // Fed only from effects and observer callbacks, never render, so it always holds the committed
+  // decision.
   const [machine] = useState(
     () => new CollapseMachine({ gap, buttonWidth: DEFAULT_OVERFLOW_BUTTON_WIDTH }),
   );
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(machine.collapsed);
-  // React follows the machine, never the other way round: a render React
-  // discarded cannot leave the two disagreeing, because the next commit's
-  // layout effect syncs again. Same instance means React has nothing to do.
+  // React follows the machine, never the reverse: an abandoned render cannot leave the two
+  // disagreeing.
   const sync = useCallback(() => setCollapsed(machine.collapsed), [machine]);
   const menuId = `dtb-overflow-menu-${useId()}`;
 
@@ -59,11 +51,7 @@ export function OverflowBar({
     ...endItems.map((extension) => rosterItem(extension, "end")),
   ];
 
-  /**
-   * The CSS-constrained width of every rendered item host, and — as a side effect of
-   * walking the same `NodeList` — the item `ResizeObserver` brought in line
-   * with it.
-   */
+  /** Also re-syncs the item `ResizeObserver` while walking the same `NodeList`. */
   const measureWidths = useCallback((bar: HTMLElement): [string, number][] => {
     const measurer = resolveMeasurer();
     const nodes = bar.querySelectorAll<HTMLElement>(ITEM_SELECTOR);
@@ -78,7 +66,6 @@ export function OverflowBar({
     return widths;
   }, []);
 
-  /** Everything the bar can report about itself, as one reading. */
   const readBar = useCallback(
     (bar: HTMLElement): CollapseReading => {
       const measurer = resolveMeasurer();
@@ -96,9 +83,8 @@ export function OverflowBar({
     [gap, measureWidths],
   );
 
-  // Every commit is a chance to measure what it rendered — a returning item,
-  // the ⋮ button appearing, a start region emptying — and to feed the roster.
-  // Sticky widths inside the machine are what let a collapsed item come back.
+  // Every commit re-measures; sticky widths inside the machine are what let a collapsed item come
+  // back.
   useLayoutEffect(() => {
     const bar = barRef.current;
     if (!bar) return;
@@ -115,25 +101,20 @@ export function OverflowBar({
   useEffect(() => {
     const bar = barRef.current;
     if (!bar) return;
-    // Only to build the subscriptions, which are used here and torn down with
-    // the effect. The two callbacks below deliberately resolve nothing: they
-    // outlive this commit, so they read pixels through `readBar`/`measureWidths`,
-    // which resolve per call — the slot can change between two deliveries.
+    // Used only to subscribe. The callbacks resolve their own measurer: the slot can change between
+    // deliveries.
     const measurer = resolveMeasurer();
 
-    // The bar is fixed-height and full-width, so a new width here means the
-    // viewport moved, never a chip — which is why it is the honest signal that
-    // forgets a cycle. A gap-only change resizes no box of the bar's own, so it
-    // arrives through the observer below instead.
+    // The bar is full-width, so a new width means the viewport moved, never a chip. That makes it
+    // the honest signal that forgets a cycle.
     const read = () => {
       if (machine.measure(readBar(bar))) sync();
     };
 
     read();
 
-    // No ResizeObserver: fall back to window resize only. Polling would burn a
-    // timer forever in every host that lacks the API, for a bar that is mostly
-    // static — the collapse simply stays as measured until the window changes.
+    // No polling fallback without ResizeObserver: the collapse stays as measured until the window
+    // resizes.
     const barObserver = measurer.observe(read);
     if (!barObserver) {
       if (typeof window === "undefined") return;
@@ -143,17 +124,8 @@ export function OverflowBar({
 
     barObserver.sync([bar]);
 
-    // Every delivery reaches the machine, latched or not: a cycling chip is
-    // refused inside it, and one that genuinely grows must still be heard.
-    // A full reading, not just widths, so a `--dtb-item-gap` change carries
-    // the new gap; deciding from a stale gap clips chips under
-    // `overflow: hidden` with no `⋮`.
-    //
-    // Safe only because `barWidth` is viewport-driven here — the root is
-    // `position: fixed; inset-inline: 0` and the bar `flex: 0 0 auto`, so the
-    // bar stretches and its width cannot move because a chip collapsed. A host
-    // that makes the root content-sized would stop `CollapseMachine`
-    // terminating a chip whose width depends on its own collapse.
+    // A full reading, not just widths: deciding from a stale gap clips chips with no `⋮`. Safe only
+    // while the bar's width is viewport-driven (docs/architecture.md §5).
     const itemObserver = measurer.observe(() => {
       const node = barRef.current;
       if (!node) return;
@@ -169,10 +141,8 @@ export function OverflowBar({
     };
   }, [machine, readBar, measureWidths, sync]);
 
-  // Nothing overflows any more, so close the menu. Deriving this during
-  // render instead would silently reopen it the next time the bar narrows.
+  // Deriving this during render would silently reopen the menu the next time the bar narrows.
   useEffect(() => {
-    // oxlint-disable-next-line react/set-state-in-effect
     if (collapsed.size === 0) setMenuOpen(false);
   }, [collapsed, setMenuOpen]);
 
@@ -210,11 +180,8 @@ export function OverflowBar({
         ) : null}
         {settingsMenu}
       </div>
-      {/* A disclosure, not an ARIA menu: entries render their own interactive
-          content, which a `menuitem` may not contain. Instead: `aria-expanded`/
-          `aria-controls` on the button, focus moved in on open, Escape out.
-          Positioned with `inset-inline-end` in styles.css so it mirrors under
-          `dir="rtl"`. */}
+      {/* A disclosure, not an ARIA menu: a `menuitem` may not contain the interactive content
+         entries render. */}
       {menuOpen && overflowed.length > 0 ? (
         <div
           ref={menuRef}
@@ -242,11 +209,7 @@ export function OverflowBar({
 }
 
 /**
- * Every box whose size can move the collapse decision: the item hosts, and the
- * two regions because a gap-only change may resize nothing else. An item is
- * `max-width: 100%` of its *region*, so one host alone in a region narrows
- * with a wider gap, but several keep their widths while their sum overruns the
- * bar. The region is the box that always moves.
+ * The regions are observed too: with several hosts in one region a gap-only change resizes no host.
  */
 function measuredBoxes(bar: HTMLElement, items: Iterable<Element>): Element[] {
   return [...items, ...bar.querySelectorAll<HTMLElement>(REGION_SELECTOR)];

@@ -1,12 +1,5 @@
 /**
- * `/ext/diagnostics` against the real shell, through the same `/testing` surface
- * a stranger writing an extension would use.
- *
- * The assertions worth having here are the cross-extension ones: that the P3
- * aggregation actually reaches this extension through `api.getDiagnostics()`,
- * that a *real* neighbouring extension's contribution lands in the snapshot,
- * and that a neighbour which breaks is named in the output rather than dropped
- * from it.
+ * `/ext/diagnostics` against the real shell, through `/testing`, with real neighbouring extensions.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent } from "@testing-library/react";
@@ -63,8 +56,7 @@ describe("the chip", () => {
     const { toolbar } = mount();
     const chip = toolbar.item("diagnostics");
     expect(chip?.textContent).toContain("capture");
-    // Nothing is built until the panel opens: walking every extension to keep a
-    // number in the bar fresh would charge every consumer for this feature.
+    // Nothing is built until the panel opens.
     expect(preview()).toBeNull();
   });
 
@@ -88,7 +80,6 @@ describe("the panel", () => {
     expect(text).toContain("# Diagnostic snapshot");
     expect(text).toContain("## Page");
     expect(text).toContain("## Responsiveness");
-    // The promise, spelled out on screen.
     expect(document.body.textContent).toContain("Nothing has been sent anywhere");
   });
 
@@ -113,7 +104,6 @@ describe("the panel", () => {
     const banner = document.querySelector('[data-dtb-part="diag-omissions"]');
     expect(banner?.textContent).toContain("Incomplete");
     expect(banner?.textContent).toContain("deliberately broken");
-    // And in the text that actually leaves the machine, which is the point.
     expect(preview()?.textContent).toContain("deliberately broken");
     expect(preview()?.textContent).toContain("Incomplete — 1 thing could not be included");
   });
@@ -226,25 +216,20 @@ describe("the panel", () => {
 
 describe("the contract it uses", () => {
   it("declares the defaults the README documents", () => {
-    // The factory's defaults are public API — they decide where the chip sits
-    // and when it collapses — and they are documented in three places. Pinning
-    // them is how the documentation and the code stay the same thing.
+    // The factory's defaults are public API, documented in three places.
     const extension = diagnostics();
     expect(extension.align).toBe("end");
     expect(extension.order).toBe(10);
     expect(extension.priority).toBe(10);
     expect(extension.keepMounted).toBe(false);
     expect(extension.hidden).toBeUndefined();
-    // The one that is not cosmetic: core warns, once per id, on a mismatch, so
-    // a stale literal here means a warning in every consumer's console.
+    // A stale literal here means a warning in every consumer's console.
     expect(extension.contractVersion).toBe(CONTRACT_VERSION);
   });
 
   it("targets the contract version core actually implements", () => {
-    // §7 stops the extension importing a *value* from core, so this number is
-    // a hand-maintained copy — and it is printed into every outbound bug
-    // report, where a stale one is a wrong fact in somebody's ticket. Tests are
-    // not subject to that rule, so the drift is caught here instead.
+    // The extension can't import a value from core, so this number is a hand-kept copy, and it is
+    // printed into every report.
     expect(TARGET_CONTRACT_VERSION).toBe(CONTRACT_VERSION);
   });
 
@@ -282,7 +267,6 @@ describe("the contract it uses", () => {
       "diagnostics.console.export",
       "diagnostics.console.clear",
     ]);
-    // The chip reflects a capture driven entirely from the palette.
     expect(toolbar.item("diagnostics")?.textContent).toContain("capture");
   });
 
@@ -294,20 +278,16 @@ describe("the contract it uses", () => {
     const copy = commands.find((c) => c.id === "diagnostics.copy");
     const download = commands.find((c) => c.id === "diagnostics.download");
 
-    // A command that resolves is a command the palette closes over. These
-    // could not do what they say, so they say so.
+    // The palette closes over a command that resolves, so one that did nothing must reject.
     await expect(copy?.run()).rejects.toThrow("clipboard is unavailable");
-    // The stubbed `URL` above has no `createObjectURL`: the fail-closed path.
     expect(() => download?.run()).toThrow("Downloads are unavailable");
 
-    // And the capture survives the failed copy, which is the property §15.4
-    // claims: a copy you could not complete — or did not read — is still one
-    // you can go and read, because every command captures into the same store.
+    // Every command captures into the same store, so a failed copy can still be read in the panel.
     expect(toolbar.item("diagnostics")?.textContent).toContain("ready");
     act(() => toolbar.openPanel("diagnostics"));
     expect(preview()?.textContent).toContain("# Diagnostic snapshot");
 
-    // `capture` itself needs neither a clipboard nor a download, so it works.
+    // `capture` needs neither a clipboard nor a download.
     const capture = commands.find((c) => c.id === "diagnostics.capture");
     expect(() => capture?.run()).not.toThrow();
   });
@@ -324,8 +304,7 @@ describe("the contract it uses", () => {
       },
     ]);
     act(() => toolbar.openPanel("diagnostics"));
-    // A broken *slot* is core's problem and it degrades to an error chip; the
-    // extension's `diagnostics()` is a different function and still contributes.
+    // A broken slot is core's problem; the extension's `diagnostics()` still contributes.
     expect(preview()?.textContent).toContain("readable");
   });
 
@@ -334,17 +313,13 @@ describe("the contract it uses", () => {
     act(() => toolbar.setVisible(false));
     act(() => toolbar.setVisible(true));
     act(() => toolbar.openPanel("diagnostics"));
-    // Core reports visibility and never pauses anybody; the long task worth
-    // reporting happened while the developer was using the application.
+    // Hiding the toolbar doesn't pause the monitor.
     expect(preview()?.textContent).toContain("## Responsiveness");
   });
 });
 
-/*
- * A1/D10 regression: the chip aria-label omitted the omission count. The
- * omissions banner keeps role="alert" on purpose — only the chip label changed.
- * Pre-fix chip markup: aria-label={label}.
- */
+/* Regression: the chip's aria-label left out the omission count. The banner keeps role="alert"
+   on purpose. */
 describe("accessibility", () => {
   it("includes the missing count in the chip aria-label and keeps omissions as role=alert", () => {
     const { toolbar } = mount({}, [
@@ -363,7 +338,6 @@ describe("accessibility", () => {
   });
 });
 
-/** A stand-in for a neighbouring extension that owns real state. */
 function mountWithNeighbour() {
   const { toolbar } = mount({}, [
     {

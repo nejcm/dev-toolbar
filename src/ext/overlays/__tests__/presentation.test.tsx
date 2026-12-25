@@ -1,16 +1,6 @@
 /**
- * `/ext/overlays`' `presentation` option, against the real shell.
- *
- * The point of this file is invariant 2: the error `Tag` (a measurement that
- * threw switched every overlay off) is state, not presentation. It sits
- * outside both the preset and `render`, after the contents, under every
- * preset including `"icon"`. Every preset row and the `render` case below
- * assert it in both places.
- *
- * Byte-identity is pinned in two states: `"off"`, and one overlay on (the
- * only state where `data-dtb-active` is `"true"`).
- *
- * `persist: false` throughout, so nothing here reads or writes storage.
+ * The error tag and `data-dtb-active` are state, not presentation: every preset and `render` must
+ * leave them alone, in the bar and in the `⋮` menu.
  *
  * [dev-toolbar/plans/bar-presentation-icons-v1 §4]
  */
@@ -22,7 +12,7 @@ import { overlays } from "../index";
 import type { OverlaysOptions } from "../index";
 import type { OverlaysSnapshot } from "../types";
 
-/** The application under the toolbar. Deliberately has focusable content. */
+/** Deliberately has focusable content. */
 const app = (
   <main data-testid="app">
     <h1>Page</h1>
@@ -52,7 +42,6 @@ const barTrigger = (options: OverlaysOptions = {}): HTMLElement => {
 const barChip = (options: OverlaysOptions = {}): HTMLElement =>
   barTrigger(options).querySelector('[data-dtb-part="ovl-chip"]') as HTMLElement;
 
-/** The `⋮` row, with the bar collapsed to nothing. */
 const overflowTrigger = (options: OverlaysOptions = {}): HTMLElement => {
   const { toolbar } = mount(options);
   toolbar.resize(60);
@@ -67,10 +56,8 @@ const overflowChip = (options: OverlaysOptions = {}): HTMLElement =>
   overflowTrigger(options).querySelector('[data-dtb-part="ovl-chip"]') as HTMLElement;
 
 /**
- * The chip's text span. `ovl-chip-label` rather than `ovl-label`: that name
- * is already this extension's floating inspector label. Deliberately no
- * `data-dtb-kind="label"` — that's what the kit sheet tints, and recolouring
- * this chip is a separate decision.
+ * `ovl-label` is already the floating inspector's. Deliberately no `data-dtb-kind="label"`: the kit
+ * sheet tints it.
  */
 const text = (chip: Element): string | null =>
   chip.querySelector('[data-dtb-part="ovl-chip-label"]')?.textContent ?? null;
@@ -84,7 +71,6 @@ const tag = (element: Element): Element | null =>
 const icons = (element: Element): number =>
   element.querySelectorAll('[data-dtb-part="ovl-icon"]').length;
 
-/** A consumer's own inline `<svg>` — the proof that nothing was bundled. */
 const ICON = (
   <svg viewBox="0 0 16 16" data-icon="layers">
     <circle cx="8" cy="8" r="7" />
@@ -92,8 +78,7 @@ const ICON = (
 );
 
 beforeEach(() => {
-  // Absent in jsdom entirely; the runtime tolerates that, so a test that wants
-  // the inspector has to supply it.
+  // jsdom doesn't implement it, so a test that wants the inspector has to supply it.
   (document as Partial<Document>).elementFromPoint = undefined;
 });
 
@@ -102,11 +87,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/**
- * The failed-measurement state: the inspector is on, the element it measures
- * throws, and every overlay switches off. Adapted from `overlays.test.tsx`'
- * `failWith`.
- */
+/** The inspected element throws, so every overlay switches off. */
 const withError = async (options: OverlaysOptions = {}) => {
   const { toolbar } = mount({ defaults: { inspect: true }, ...options });
   const target = document.querySelector('[data-testid="named"]') as Element;
@@ -125,8 +106,7 @@ const withError = async (options: OverlaysOptions = {}) => {
 };
 
 describe("the default presentation", () => {
-  // The exact markup that shipped before `presentation` existed. Regenerate
-  // only by capture, never by hand.
+  // Regenerate only by capture, never by hand.
   const DEFAULT_TRIGGER =
     '<button type="button" data-dtb-part="trigger" aria-expanded="false"' +
     ' aria-label="Overlays, off" title="Overlays: off — click to choose overlays">' +
@@ -136,7 +116,7 @@ describe("the default presentation", () => {
     '<span data-dtb-kind="value" data-dtb-part="ovl-value">off</span>' +
     "</span></button>";
 
-  // The same tree with the full label — the only thing the `⋮` menu changes.
+  // The full label is the only thing the `⋮` menu changes.
   const DEFAULT_OVERFLOW_TRIGGER = DEFAULT_TRIGGER.replace(
     '<span data-dtb-part="ovl-chip-label">overlays</span>',
     '<span data-dtb-part="ovl-chip-label">Overlays</span>',
@@ -151,7 +131,6 @@ describe("the default presentation", () => {
   });
 
   it('is what an explicit "default" and a bare icon both resolve to', () => {
-    // An icon with no preset that paints it does nothing.
     expect(barTrigger({ presentation: { preset: "default", icon: ICON } }).outerHTML).toBe(
       DEFAULT_TRIGGER,
     );
@@ -208,16 +187,12 @@ describe("the default presentation", () => {
 
 interface PresetRow {
   preset: CompactPreset;
-  /** In the bar, with an icon supplied. */
   bar: { icon: boolean; text: string | null; value: string | null };
-  /** In the `⋮` menu, with an icon supplied. */
   menu: { icon: boolean; text: string | null; value: string | null };
-  /** In the bar, with no icon supplied. */
   bareBar: { text: string | null; value: string | null };
 }
 
-// Every member of the preset union, in both places. The completeness check
-// below fails if a member goes missing.
+// The completeness check below fails if a preset goes missing.
 const PRESETS: readonly PresetRow[] = [
   {
     preset: "default",
@@ -247,7 +222,6 @@ const PRESETS: readonly PresetRow[] = [
   },
   {
     preset: "label",
-    // "label" names no icon, so a supplied one is not painted.
     bar: { icon: false, text: "overlays", value: null },
     menu: { icon: false, text: "Overlays", value: null },
     bareBar: { text: "overlays", value: null },
@@ -288,7 +262,6 @@ describe("presets", () => {
   });
 
   it.each(PRESETS)("$preset in the bar, with no icon supplied", ({ bareBar, preset }) => {
-    // The bare-preset shorthand, which is the 90% call: `presentation: "icon"`.
     const chip = barChip({ presentation: preset });
     expect(icons(chip)).toBe(0);
     expect(text(chip)).toBe(bareBar.text);
@@ -309,7 +282,6 @@ describe("presets", () => {
     }
   });
 
-  /** `data-dtb-active` follows the store, not the preset. */
   it.each(PRESETS)("$preset leaves an active overlay's state alone", ({ preset }) => {
     const trigger = barTrigger({ defaults: { grid: true }, presentation: { preset, icon: ICON } });
     const chip = trigger.querySelector('[data-dtb-part="ovl-chip"]') as HTMLElement;
@@ -318,7 +290,6 @@ describe("presets", () => {
     expect(trigger.getAttribute("title")).toBe("Overlays: Column grid — click to choose overlays");
   });
 
-  /** Invariant 2: the error tag survives every preset, `"icon"` included. */
   it.each(PRESETS)("$preset keeps the error tag, which is state", async ({ preset }) => {
     const toolbar = await withError({ presentation: { preset, icon: ICON } });
     const bar = toolbar
@@ -389,8 +360,7 @@ describe("a function icon", () => {
     });
     expect(seen.at(-1)?.activeCount).toBe(0);
 
-    // Toggled through the command the extension contributes, so the store
-    // moves the way it does for a user rather than by a test writing to it.
+    // Through the extension's own command, as a user would.
     await toolbar.runCommand("overlays.toggle.grid");
     expect(seen.at(-1)?.activeCount).toBe(1);
     expect(seen.at(-1)?.enabled.grid).toBe(true);
@@ -414,7 +384,7 @@ describe("the render callback", () => {
     const trigger = barTrigger({ presentation: { preset: "icon-value", icon: ICON, render } });
     const chip = trigger.querySelector('[data-dtb-part="ovl-chip"]') as HTMLElement;
     expect(chip.querySelector('[data-dtb-part="ovl-custom"]')?.textContent).toBe("0 layers");
-    // Replaces the parts, not the chip — the dot, state attribute and name aren't theirs to lose.
+    // Replaces the parts, not the chip.
     expect(chip.querySelector('[data-dtb-part="ovl-dot"]')).not.toBeNull();
     expect(chip.getAttribute("data-dtb-active")).toBe("false");
     expect(trigger.getAttribute("aria-label")).toBe("Overlays, off");
@@ -424,7 +394,7 @@ describe("the render callback", () => {
     expect(contexts[0]?.isPanelOpen).toBe(false);
     expect(contexts[0]?.icon).toBe(ICON);
 
-    // Honoured in the ⋮ menu too — ADR-004's deliberate deviation from "always paint text".
+    // Honoured in the ⋮ menu too: ADR-004's deliberate deviation from "always paint text".
     const menu = overflowTrigger({ presentation: { render } });
     expect(menu.querySelector('[data-dtb-part="ovl-custom"]')?.textContent).toBe("0 layers");
     expect(menu.querySelector('[data-dtb-part="ovl-dot"]')).not.toBeNull();
@@ -432,7 +402,6 @@ describe("the render callback", () => {
     expect(contexts.at(-1)?.isOverflowed).toBe(true);
   });
 
-  /** Invariant 2 again, against the knob that takes the most away. */
   it("cannot take the error tag with it", async () => {
     const toolbar = await withError({
       presentation: { render: () => <b data-dtb-part="ovl-custom">mine</b> },
@@ -447,7 +416,6 @@ describe("the render callback", () => {
     expect(trigger.getAttribute("aria-label")).toBe("Overlays, off, error");
   });
 
-  /** `render` replaces the chip's contents but not `data-dtb-active` or the name. */
   it("cannot take an active overlay's state with it", () => {
     const trigger = barTrigger({
       defaults: { grid: true },

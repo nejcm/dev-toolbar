@@ -1,10 +1,3 @@
-/**
- * Shared vocabulary for `/ext/a11y`. [dev-toolbar/ext/a11y]
- *
- * `ScanStatus` reuses `/ext/metrics`' status vocabulary: a missing peer is the
- * same fact as a missing platform API, and `"unsupported"` is what the bar
- * already calls it.
- */
 import type { Severity } from "@nejcm/dev-toolbar/kit";
 
 export const A11Y_MARKER = "[dev-toolbar/ext/a11y]";
@@ -24,22 +17,15 @@ export const IMPACT_SEVERITY: Readonly<Record<Impact, Severity>> = {
 export type ScanStatus =
   /** axe-core is not installed, or its module failed to load. */
   | "unsupported"
-  /**
-   * No scan result is held: nothing has been scanned yet, or the last scan was
-   * cleared. Says nothing about axe itself — the import may be in flight, not
-   * yet requested (`loadOn: "scan"`), or long done; `A11ySnapshot.axeLoaded`
-   * is where that lives.
-   */
+  /** No scan result is held. Says nothing about axe itself: see `A11ySnapshot.axeLoaded`. */
   | "pending"
   | "ok"
   /** A scan ran and threw. `A11yReport.error` says what. */
   | "failed";
 
 /**
- * The part of axe-core this extension uses, declared structurally rather than
- * as `import type { ... } from "axe-core"`: the published `.d.ts` would then
- * reference a module the optional peer's absence makes unresolvable, failing
- * typecheck for any consumer without axe installed.
+ * The part of axe-core this extension uses. Structural, because an `import type` would break
+ * typecheck for a consumer without the optional peer.
  */
 export interface AxeLike {
   readonly version?: string;
@@ -48,9 +34,8 @@ export interface AxeLike {
 
 export interface A11yNodeView {
   /**
-   * The selector, masked for display. Never fed back to `querySelector`. Frame
-   * steps are space-separated; a step inside an open shadow root is joined to
-   * its host with ` >> `.
+   * The selector, masked for display. Frame steps are space-separated; a step inside an open shadow
+   * root is joined to its host with ` >> `.
    */
   target: string;
   /** axe's HTML snippet, attribute values masked. */
@@ -77,14 +62,9 @@ export interface A11yGroupView {
   violations: readonly A11yViolationView[];
 }
 
-/**
- * One scan, as both the panel and `diagnostics()` read it. There is no second
- * serialisation: the object below is what the panel renders and what an agent
- * receives, already redacted.
- */
+/** One scan, already redacted, as the panel renders it and `diagnostics()` returns it. */
 export interface A11yReport {
   status: ScanStatus;
-  /** A scan is in flight. */
   running: boolean;
   /** ISO timestamp of the last completed scan. */
   at: string | null;
@@ -127,17 +107,11 @@ export interface A11ySnapshot {
   /** Bumped on every publish. */
   revision: number;
   report: A11yReport;
-  /**
-   * Viewport geometry for the selected element, re-measured on scroll and
-   * resize. Not part of the report: a rect is not a fact worth serialising,
-   * and `report.selected` already says which element it belongs to.
-   */
+  /** Viewport geometry for the selected element, re-measured on scroll and resize. */
   highlight: readonly A11yHighlightView[];
   /**
-   * axe has been imported and exposes `run()`. Not part of the report —
-   * `status` already says `"unsupported"` when the import failed — but under
-   * `loadOn: "scan"` a `"pending"` report exists before axe has been looked
-   * for at all, and the panel needs to say so rather than imply it was found.
+   * axe has been imported and exposes `run()`. Under `loadOn: "scan"`, a report can be `"pending"`
+   * before that.
    */
   axeLoaded: boolean;
 }

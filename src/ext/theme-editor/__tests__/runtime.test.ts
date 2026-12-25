@@ -1,7 +1,6 @@
 /**
- * `/ext/theme-editor`'s runtime, without React. Covers exact reversal of
- * everything written to the host document, and fail-closed treatment of
- * every foreign input — a token name, a token value, a pasted recipe, a URL.
+ * Exact reversal of everything written to the host document, and fail-closed treatment of every
+ * foreign input.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeExtensionApi } from "@nejcm/dev-toolbar/testing";
@@ -54,8 +53,6 @@ afterEach(() => {
   root().removeAttribute("style");
   vi.restoreAllMocks();
 });
-
-/* -------------------------------------------------------------------------- */
 
 describe("consumer redaction getters", () => {
   const properties = [
@@ -190,8 +187,6 @@ describe("name validation — the guard that keeps the toolbar out of it", () =>
   });
 
   it("never writes a reserved name onto the surface, even when declared", () => {
-    // Asserted against the DOM, not the refusal helper — a test that only
-    // compares a rule to itself proves nothing.
     const runtime = createThemeEditorRuntime({
       tokens: [{ name: "--dtb-bg", type: "color", value: "#000" }],
     });
@@ -251,8 +246,6 @@ describe("value validation", () => {
   });
 });
 
-/* -------------------------------------------------------------------------- */
-
 describe("applying and reversing", () => {
   it("writes the custom property onto the surface", () => {
     const runtime = createThemeEditorRuntime({ tokens: TOKENS });
@@ -262,8 +255,7 @@ describe("applying and reversing", () => {
   });
 
   it("restores the document byte-for-byte, style attribute included", () => {
-    // Byte equality, not "no obvious change": `setProperty` then
-    // `removeProperty` leaves `style=""` behind, which this catches.
+    // Byte equality: `setProperty` then `removeProperty` leaves `style=""` behind.
     const before = root().outerHTML.slice(0, 200);
     expect(root().hasAttribute("style")).toBe(false);
 
@@ -295,9 +287,8 @@ describe("applying and reversing", () => {
   });
 
   it("restores an `!important` inline declaration with its priority", () => {
-    // jsdom drops `!important` on custom properties entirely, so the ambient
-    // document can't observe this — a fake `style` object drives the
-    // declaration directly instead, while the browser pass covers the real cascade.
+    // jsdom drops `!important` on custom properties, so a fake `style` object records the
+    // declaration.
     const calls: string[] = [];
     const style = {
       _v: new Map<string, [string, string]>(),
@@ -371,7 +362,7 @@ describe("applying and reversing", () => {
 
     runtime.setPreview(false);
     expect(root().hasAttribute("style")).toBe(false);
-    // Kept, not discarded: that is the whole difference from a reset.
+    // Kept, unlike a reset.
     expect(runtime.overrides()).toEqual({ "--brand-500": "#ff0000" });
     expect(runtime.store.peek().preview).toBe(false);
 
@@ -380,8 +371,8 @@ describe("applying and reversing", () => {
   });
 
   it("keeps the edits applied while the bar is hidden", () => {
-    // Unlike /ext/overlays, which detaches on the same signal: repainting the
-    // application every time the hide shortcut is pressed would be unusable.
+    // Unlike /ext/overlays: repainting the app on every press of the hide shortcut would be
+    // unusable.
     const notify: ((visible: boolean) => void)[] = [];
     const runtime = createThemeEditorRuntime({ tokens: TOKENS });
     runtime.start({
@@ -433,8 +424,6 @@ describe("applying and reversing", () => {
   });
 });
 
-/* -------------------------------------------------------------------------- */
-
 describe("before and after", () => {
   it("keeps showing the application's own value under an edit", () => {
     const runtime = createThemeEditorRuntime({ tokens: TOKENS });
@@ -470,8 +459,8 @@ describe("before and after", () => {
   });
 
   it("captures the computed value before the write when no `value` was supplied", () => {
-    // Once the property is on the element, the computed value *is* the edit,
-    // so re-reading it would falsely claim the application already agreed.
+    // Once the property is on the element, the computed value is the edit, so re-reading it would
+    // claim the app already agreed.
     root().style.setProperty("--computed-only", "rgb(1, 2, 3)");
     const runtime = createThemeEditorRuntime({
       tokens: [{ name: "--computed-only", type: "color" }],
@@ -484,12 +473,10 @@ describe("before and after", () => {
   });
 });
 
-/* -------------------------------------------------------------------------- */
-
 describe("redaction", () => {
   it("leaves colours, lengths and numbers readable whatever they are called", () => {
-    // `--session-panel-bg` normalises to `sessionpanelbg`, matching a
-    // sensitive key by name — masking it would hide the token you most need to see.
+    // `--session-panel-bg` matches a sensitive key by name, and masking it would hide the token you
+    // most need to see.
     const runtime = createThemeEditorRuntime({
       tokens: [
         { name: "--session-panel-bg", type: "color", value: "#123456" },
@@ -562,8 +549,8 @@ describe("redaction", () => {
     expect(runtime.cssText()).toContain("[redacted]");
     expect(runtime.figmaText()).not.toContain("sk-live-should-never-appear");
     expect(JSON.stringify(runtime.diagnostics())).not.toContain("sk-live-should-never-appear");
-    // The recipe is executable, so it omits what it can't represent rather
-    // than carrying the mask into a document a machine applies.
+    // A recipe is applied by a machine, so it omits what it can't represent instead of carrying the
+    // mask.
     const recipe = JSON.parse(runtime.recipeText()) as {
       overrides: Record<string, string>;
       maskedValuesOmitted?: number;
@@ -573,15 +560,12 @@ describe("redaction", () => {
   });
 
   it("does not mask its own structural fields, at any depth", () => {
-    // `redact()` matches key names by word segment, so a field named e.g.
-    // `omittedMaskedTokens` would itself come back as `"[redacted]"` where a
-    // count belongs. Recursive, not top-level: `recipe.overrides`, one level
-    // down and keyed by token names, is exactly where this was missed before.
+    // `redact()` matches key names by word segment, so a field like `omittedMaskedTokens` would
+    // come back masked. Recursive, because `recipe.overrides` was missed before.
     const runtime = createThemeEditorRuntime({
       tokens: [
         { name: "--api-token", type: "string", value: "public" },
-        // Ordinary names whose segments (`session`, `token`, `auth`) are
-        // credential words on their own.
+        // Ordinary names whose segments (`session`, `token`, `auth`) are credential words.
         { name: "--session-panel-bg", type: "color", value: "#ffffff" },
         { name: "--token-color", type: "color", value: "#000000" },
         { name: "--auth-panel-radius", type: "length", value: "2px" },
@@ -611,8 +595,8 @@ describe("redaction", () => {
       }
     };
 
-    // Only documents something *applies* — `diagnostics()` is a human-read
-    // report, where a mask is the feature, not the bug.
+    // Only documents something applies: in `diagnostics()`, which people read, a mask is the
+    // feature.
     walk(JSON.parse(runtime.recipeText()), "recipe");
     const link = runtime.shareLink();
     if (link !== null) {
@@ -623,11 +607,8 @@ describe("redaction", () => {
   });
 
   it("round-trips a colour whose own name is a credential word", () => {
-    // `--session-panel-bg` and `--token-color` collide with the sensitive-key
-    // word list on their own segments. A belt-and-braces `redact()` pass that
-    // re-applied key matching to token names used to mask them here, and
-    // `sanitize()` then refused the mask sentinel and dropped them entirely —
-    // the two-piece split in `executablePayload` is what keeps them out of name matching.
+    // Regression: re-applying key matching to token names masked these, and `sanitize()` then
+    // dropped them.
     const runtime = createThemeEditorRuntime({
       tokens: [
         { name: "--session-panel-bg", type: "color", value: "#ffffff" },
@@ -656,8 +637,7 @@ describe("redaction", () => {
   });
 
   it("keeps the two executable documents in agreement", () => {
-    // The link used to carry raw values while the recipe carried masks; both
-    // are now built by one function, so a difference is impossible.
+    // Regression: the link carried raw values while the recipe carried masks.
     const runtime = createThemeEditorRuntime({
       tokens: [
         { name: "--sidebar-bg", type: "color", value: "#ffffff" },
@@ -672,7 +652,7 @@ describe("redaction", () => {
     const link = runtime.shareLink();
     expect(link).not.toBeNull();
     const fromLink = new URL(link as string).searchParams.get("dtb-theme");
-    // Full equality holds only because the clock is frozen (`now: () => 0`).
+    // Equality holds only because the clock is frozen.
     expect(JSON.parse(fromLink as string)).toEqual(JSON.parse(runtime.recipeText()));
     const parsed = JSON.parse(runtime.recipeText()) as {
       overrides: Record<string, string>;
@@ -683,8 +663,6 @@ describe("redaction", () => {
     expect(fromLink).not.toContain("sk-live-x");
   });
 });
-
-/* -------------------------------------------------------------------------- */
 
 describe("exports", () => {
   const built = () => {
@@ -756,8 +734,6 @@ describe("exports", () => {
   });
 });
 
-/* -------------------------------------------------------------------------- */
-
 describe("foreign recipes", () => {
   const mounted = () => {
     const runtime = createThemeEditorRuntime({ tokens: TOKENS });
@@ -787,8 +763,7 @@ describe("foreign recipes", () => {
   });
 
   it("says how many of the developer's own edits an import replaced", () => {
-    // `adopt()` replaces rather than merges — a recipe is a whole theme —
-    // and there is no undo, so the minimum is to say what happened.
+    // A recipe is a whole theme, so `adopt()` replaces rather than merges, with no undo.
     const runtime = mounted();
     runtime.setOverride("--brand-500", "#111111");
     runtime.setOverride("--radius-md", "1px");
@@ -804,7 +779,6 @@ describe("foreign recipes", () => {
     expect(notice).toContain("1 token applied");
     expect(notice).toContain("2 earlier edits replaced");
     expect(runtime.overrides()).toEqual({ "--scale": "3" });
-    // And the replaced ones are actually off the page, not merely off the map.
     expect(root().style.getPropertyValue("--brand-500")).toBe("");
     expect(root().style.getPropertyValue("--radius-md")).toBe("");
   });
@@ -860,8 +834,6 @@ describe("foreign recipes", () => {
     expect(runtime.applyPreset("Nothing")).toBe(false);
   });
 });
-
-/* -------------------------------------------------------------------------- */
 
 describe("the URL", () => {
   const withSearch = (search: string, run: () => void) =>
@@ -932,8 +904,7 @@ describe("the URL", () => {
       const runtime = createThemeEditorRuntime({ tokens: TOKENS });
       runtime.start(fakeApi(storage));
       expect(runtime.overrides()).toEqual({});
-      // The wedging edit must never reach the page on the reset load, not
-      // merely be removed afterwards.
+      // It must never reach the page on the reset load, not merely be removed afterwards.
       expect(root().style.getPropertyValue("--brand-500")).toBe("");
       expect(storage.getItem(OVERRIDES_KEY)).toBeNull();
     });
@@ -1151,8 +1122,6 @@ describe("the URL", () => {
   });
 });
 
-/* -------------------------------------------------------------------------- */
-
 describe("failing closed", () => {
   it("survives a tokens getter that throws, at factory time", () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -1257,8 +1226,7 @@ describe("failing closed", () => {
     runtime.setOverride("--radius-md", "16px");
 
     const snapshot = runtime.store.peek();
-    // Per token, not one global slot: a success on `--radius-md` must not
-    // erase the failure on `--brand-500`.
+    // Per token: a success on `--radius-md` must not erase the failure on `--brand-500`.
     expect(snapshot.applyErrors["--brand-500"]).toContain("provider offline");
     expect(snapshot.applyErrors["--radius-md"]).toBeUndefined();
     expect(snapshot.tokens.find((token) => token.name === "--brand-500")?.applyError).toBeDefined();
@@ -1333,8 +1301,6 @@ describe("failing closed", () => {
   });
 });
 
-/* -------------------------------------------------------------------------- */
-
 describe("persistence", () => {
   it.each(["all", "preview"])("keeps preview off across a restart when %s reads throw", (reads) => {
     const blocked = () => {
@@ -1371,9 +1337,8 @@ describe("persistence", () => {
   });
 
   it("keeps a session edit across a restart when every storage call throws", () => {
-    // The read fallback is the serialised empty map, so a throw and "nothing
-    // stored" look identical at `start` — overwriting the session map with
-    // that fallback would lose an edit the throwing adapter never persisted.
+    // A throwing read and "nothing stored" look identical at `start`; taking the fallback would
+    // lose the session's edit.
     const blocked = () => {
       throw new Error("blocked");
     };
@@ -1393,8 +1358,7 @@ describe("persistence", () => {
   });
 
   it("clears the session map on a restart when readable storage has no edits", () => {
-    // Storage that answers, with the key gone, is a real "no edits stored"
-    // and must still win over the session.
+    // Storage that answers with the key gone is a real "no edits stored" and wins over the session.
     const storage = createMemoryStorage();
     const runtime = createThemeEditorRuntime({ tokens: TOKENS });
     const stop = runtime.start(fakeApi(storage));
@@ -1423,8 +1387,7 @@ describe("persistence", () => {
   });
 
   it("shows and clears an edit whose token the catalogue no longer declares", () => {
-    // An orphan is still written to the page on every mount, so a panel that
-    // dropped it would make it invisible and unclearable.
+    // An orphan is still written on every mount, so dropping its row would make it unclearable.
     const storage = createMemoryStorage();
     storage.setItem(OVERRIDES_KEY, JSON.stringify({ "--renamed-token": "#ff0000" }));
     const runtime = createThemeEditorRuntime({ tokens: TOKENS });
@@ -1440,8 +1403,8 @@ describe("persistence", () => {
   });
 
   it("drops a reserved name out of storage instead of carrying it forever", () => {
-    // Unlike an orphan, a reserved name is dropped by `vetStored`: it can
-    // never be written, and its row would have no editor and so no per-row clear.
+    // Unlike an orphan, a reserved name can never be written, and its row would have no way to
+    // clear it.
     const storage = createMemoryStorage();
     storage.setItem(
       OVERRIDES_KEY,
@@ -1458,9 +1421,8 @@ describe("persistence", () => {
   });
 
   it("re-applies every edit when the surface element is replaced", () => {
-    // If an SPA re-renders the subtree a surface selects, the hold goes with
-    // the old node — writing only the token just touched would leave every
-    // other row claiming an edit the page had reverted.
+    // If an SPA re-renders the surface, writing only the token just touched would leave every other
+    // row claiming an edit the page had reverted.
     const first = document.createElement("div");
     first.id = "surface";
     document.body.appendChild(first);
@@ -1474,21 +1436,18 @@ describe("persistence", () => {
       runtime.setOverride("--radius-md", "16px");
       expect(first.style.getPropertyValue("--radius-md")).toBe("16px");
 
-      // The application replaces the node the selector resolves to.
       const second = document.createElement("div");
       second.id = "surface";
       first.remove();
       document.body.appendChild(second);
       expect(second.hasAttribute("style")).toBe(false);
 
-      // One further edit, to any token, migrates the hold — and must bring the
-      // others with it.
+      // One further edit, to any token, migrates the hold and must bring the others with it.
       runtime.setOverride("--scale", "2");
       expect(second.style.getPropertyValue("--scale")).toBe("2");
       expect(second.style.getPropertyValue("--brand-500")).toBe("#ff0000");
       expect(second.style.getPropertyValue("--radius-md")).toBe("16px");
 
-      // And the new element is still released exactly.
       runtime.resetAll();
       expect(second.hasAttribute("style")).toBe(false);
     } finally {
@@ -1511,8 +1470,7 @@ describe("persistence", () => {
     expect(second.store.peek().preview).toBe(false);
     expect(root().hasAttribute("style")).toBe(false);
 
-    // Back on is the default, so it removes the key rather than storing "1" —
-    // and reads back as on.
+    // On is the default, so it removes the key instead of storing "1".
     second.setPreview(true);
     expect(storage.getItem(PREVIEW_KEY)).toBeNull();
     const third = createThemeEditorRuntime({ tokens: TOKENS });
@@ -1538,8 +1496,7 @@ describe("persistence", () => {
       // "Chose the default" and "never chose" must stay distinguishable.
       expect(storage.getItem(SURFACE_KEY)).toBe("root");
 
-      // …and when the consumer later puts another surface first, the explicit
-      // pick still wins over the new default.
+      // The explicit pick still wins over a new default.
       const reordered = createThemeEditorRuntime({
         tokens: TOKENS,
         surfaces: [surfaces[1] as ThemeSurface, surfaces[0] as ThemeSurface],
@@ -1577,7 +1534,7 @@ describe("persistence", () => {
         removeItem: () => {},
       },
     });
-    // A null-prototype map across a public API breaks `hasOwnProperty`.
+    // A null-prototype map would break `hasOwnProperty`.
     expect(result.hasOwnProperty("--brand-500")).toBe(true);
   });
 
@@ -1604,17 +1561,13 @@ describe("type inference", () => {
   });
 });
 
-/* -------------------------------------------------------------------------- */
-
 describe("structural validation — the half a character deny list cannot see", () => {
   it("refuses a value whose brackets never close — a truncated `calc(` used to be accepted", () => {
-    // Regression: short-circuiting on the `FUNCTIONAL` prefix before looking
-    // at structure let `calc(` through, where an unclosed function swallows
-    // every declaration after it in `cssText()`.
+    // Regression: short-circuiting on the `FUNCTIONAL` prefix let `calc(` through, which swallows
+    // every later declaration in `cssText()`.
     expect(checkTokenValue("color", "calc(")).toBe("syntax");
     expect(checkTokenValue("length", "clamp(1px, 2vw")).toBe("syntax");
     expect(checkTokenValue("string", "var(--a")).toBe("syntax");
-    // Balanced functional values are untouched.
     expect(checkTokenValue("length", "calc(1px + 2px)")).toBeNull();
     expect(checkTokenValue("color", "color-mix(in oklab, red, blue)")).toBeNull();
   });
@@ -1636,16 +1589,15 @@ describe("structural validation — the half a character deny list cannot see", 
   });
 
   it("refuses a bare `!` but keeps one inside quotes — `!important` is dropped by CSSOM", () => {
-    // CSSOM takes priority as a separate argument, so a conforming browser
-    // drops `red !important` whole while the panel claims it applied.
+    // CSSOM takes priority separately, so a browser drops `red !important` whole.
     expect(checkTokenValue("color", "red !important")).toBe("syntax");
     expect(checkTokenValue("string", "red!important")).toBe("syntax");
     expect(checkTokenValue("string", '"wow!"')).toBeNull();
   });
 
   it("denies a backslash before the scanner sees it — which is why the scanner has no escape state", () => {
-    // Ordering pin: `structurallySound` treats `\` as ordinary, so `"a\("`
-    // reads as balanced on its own — only `VALUE_FORBIDDEN`, which runs first, refuses it.
+    // Ordering pin: `structurallySound` treats `\` as ordinary, so only `VALUE_FORBIDDEN`, which
+    // runs first, refuses this.
     expect(checkTokenValue("string", '"a\\("')).toBe("syntax");
     expect(checkTokenValue("string", '"a\\""')).toBe("syntax");
   });
@@ -1653,9 +1605,8 @@ describe("structural validation — the half a character deny list cannot see", 
 
 describe("write verification — a declaration the page refused is not a success", () => {
   it("records an applyError when the value does not read back off the element", () => {
-    // Regression: `writeOne` ended with an unconditional
-    // `applyErrors.delete(name)`, laundering a declaration CSSOM silently
-    // dropped into a reported success.
+    // Regression: an unconditional `applyErrors.delete(name)` reported a declaration CSSOM had
+    // dropped as a success.
     const runtime = createThemeEditorRuntime({ tokens: TOKENS });
     runtime.start(fakeApi(null));
     const refuse = vi.spyOn(root().style, "setProperty").mockImplementation(() => {});
@@ -1669,7 +1620,6 @@ describe("write verification — a declaration the page refused is not a success
       "The page refused this value — it reads back as empty.",
     );
 
-    // …and a write that does land clears it again.
     refuse.mockRestore();
     expect(runtime.setOverride("--brand-500", "#00ff00")).toBeNull();
     expect(runtime.store.peek().applyErrors["--brand-500"]).toBeUndefined();
@@ -1677,8 +1627,7 @@ describe("write verification — a declaration the page refused is not a success
   });
 
   it("accepts a value the element normalises only in whitespace", () => {
-    // Custom properties round-trip verbatim; the one difference CSSOM may
-    // introduce is whitespace collapsing, which must not read as a refusal.
+    // CSSOM may collapse whitespace, which must not read as a refusal.
     const runtime = createThemeEditorRuntime({
       tokens: [{ name: "--stack", type: "string", value: "a" }],
     });
@@ -1697,9 +1646,7 @@ describe("`readStoredThemeOverrides` — the pre-mount door", () => {
   });
 
   it("vets what it hands back — it used to return raw storage", () => {
-    // Regression: this helper returned `parseOverrides()` verbatim while
-    // `start()` vetted the same bytes, so a consumer feeding the result into
-    // its own theme provider applied values the panel had already refused.
+    // Regression: this helper returned values `start()` would have refused.
     const result = readStoredThemeOverrides({
       instanceId: "test",
       storage: reader({
@@ -1716,9 +1663,7 @@ describe("`readStoredThemeOverrides` — the pre-mount door", () => {
   });
 
   it("reaches the mounted runtime's answer when handed the catalogue, and says where it cannot", () => {
-    // Without `tokens`, every value is checked as the loosest type
-    // (`"string"`), so a value the catalogue would refuse as `number`/`length`
-    // survives here.
+    // Without `tokens`, every value is checked as the loosest type (`"string"`).
     const stored = { "--radius-md": "wide", "--brand-500": "not-a-colour" };
 
     expect(readStoredThemeOverrides({ instanceId: "test", storage: reader(stored) })).toEqual({
@@ -1733,7 +1678,6 @@ describe("`readStoredThemeOverrides` — the pre-mount door", () => {
     });
     expect(withCatalogue).toEqual({ "--brand-500": "not-a-colour" });
 
-    // ...and that is exactly what `start()` keeps out of the same bytes.
     const storage = createMemoryStorage();
     storage.setItem(OVERRIDES_KEY, JSON.stringify(stored));
     const runtime = createThemeEditorRuntime({ tokens: TOKENS });
@@ -1742,8 +1686,7 @@ describe("`readStoredThemeOverrides` — the pre-mount door", () => {
   });
 
   it("falls back to the type-independent check when the catalogue getter throws", () => {
-    // A getter reading application state that has not been built yet is the
-    // plausible pre-mount failure; it must not cost the security pass.
+    // A getter reading app state that isn't built yet must not cost the security pass.
     const result = readStoredThemeOverrides({
       instanceId: "test",
       storage: reader({ "--radius-md": "wide", "--unbalanced": "calc(" }),
@@ -1822,9 +1765,8 @@ describe("surface migration — one reconciler, one owner", () => {
   };
 
   it("moves the edits onto a replaced surface element on publish, not only on the next write", () => {
-    // Regression: migration used to run only inside `writeOne`, so an SPA
-    // re-rendering `#app` stranded every edit on the detached node until the
-    // next write, while the snapshot went on reporting `overridden: true`.
+    // Regression: migration ran only inside `writeOne`, so a re-rendered `#app` stranded every edit
+    // until the next write.
     const first = makeApp();
     const runtime = started();
     runtime.setOverride("--brand-500", "#ff0000");
@@ -1867,8 +1809,8 @@ describe("surface migration — one reconciler, one owner", () => {
   });
 
   it("releases a surface that was retargeted while still on the page — identity, not connectedness", () => {
-    // The case an `isConnected` test cannot see: both elements are live, and
-    // the old one is still wearing our inline values.
+    // `isConnected` can't see this case: both elements are live, and the old one still wears our
+    // values.
     const first = makeApp();
     const runtime = started();
     runtime.setOverride("--brand-500", "#ff0000");
@@ -1883,9 +1825,8 @@ describe("surface migration — one reconciler, one owner", () => {
   });
 
   it("sets no per-token error when the surface is gone, and re-applies when it returns", () => {
-    // A surface missing for one render between two paints must not mark every
-    // row failed; `writable: false` is the truthful signal and the snapshot
-    // already carries it.
+    // A surface missing for one render must not mark every row failed; `writable: false` already
+    // says it.
     const first = makeApp();
     const runtime = started();
     runtime.setOverride("--brand-500", "#ff0000");
@@ -1905,9 +1846,7 @@ describe("surface migration — one reconciler, one owner", () => {
   });
 
   it("polls a static catalogue on a non-root surface — the timer used to need a function", () => {
-    // Regression: the reconcile timer existed only when `tokens` was a
-    // function, so a fixed catalogue on a `#app` surface never noticed the
-    // element being replaced.
+    // Regression: the reconcile timer existed only when `tokens` was a function.
     vi.useFakeTimers();
     try {
       const first = makeApp();
@@ -1963,9 +1902,8 @@ describe("surface migration — the guards on the reconciler itself", () => {
   const detached = (): HTMLElement => document.createElement("div");
 
   /**
-   * A `document` whose `querySelector` hands back a *different* live element
-   * on each of its first few calls, then settles. A proxied document, a shim
-   * or a test double does exactly this; a real one does not.
+   * Returns a different live element on each of its first few calls, then settles, as a proxied
+   * document might.
    */
   const alternatingDocument = (a: HTMLElement, b: HTMLElement, alternations: number) => {
     let calls = 0;
@@ -1974,8 +1912,7 @@ describe("surface migration — the guards on the reconciler itself", () => {
       defaultView: null,
       querySelector: () => {
         calls += 1;
-        // Settles eventually, so an unguarded reconciler terminates here
-        // instead of hanging the suite.
+        // Settles, so an unguarded reconciler terminates instead of hanging the suite.
         if (calls > alternations) return b;
         return calls % 2 === 0 ? a : b;
       },
@@ -1984,10 +1921,8 @@ describe("surface migration — the guards on the reconciler itself", () => {
   };
 
   it("terminates against a resolver that never returns the same element twice", () => {
-    // Without the `migrating` latch, every re-applied write would re-enter
-    // the reconciler with a fresh element and recurse exponentially rather
-    // than overflow the stack quickly. One override keeps the recursion
-    // linear; 300 alternations would not finish this century unguarded.
+    // Without the `migrating` latch every re-applied write re-enters the reconciler. One override
+    // keeps that recursion linear.
     const { target, calls } = alternatingDocument(detached(), detached(), 300);
     const runtime = createThemeEditorRuntime({
       tokens: [{ name: "--brand-500", type: "color", value: "#3355ff" }],
@@ -1998,15 +1933,12 @@ describe("surface migration — the guards on the reconciler itself", () => {
     runtime.setOverride("--brand-500", "#ff0000");
     runtime.refresh();
 
-    // The bound is the evidence: the work is a function of the number of
-    // edits, not of how many times the resolver changed its mind.
+    // The work depends on the number of edits, not on how often the resolver changed its mind.
     expect(calls()).toBeLessThan(60);
   });
 
   it("writes nothing to the page once the runtime has been disposed", () => {
-    // Regression: `publish()`'s `reconcileSurface()` call meant a consumer
-    // holding the runtime handle could re-apply every edit through
-    // `refresh()` after teardown had restored the page.
+    // Regression: `refresh()` after teardown re-applied every edit.
     const element = document.createElement("div");
     element.id = "app";
     document.body.appendChild(element);
@@ -2042,8 +1974,7 @@ describe("surface migration — the guards on the reconciler itself", () => {
   });
 
   it("refuses a newline inside a quoted value — a browser reads it as a bad-string", () => {
-    // Unreachable from the panel's `<input>`, reachable from an imported
-    // recipe, a shared link or storage.
+    // Unreachable from the panel's `<input>`, but not from a recipe, a link or storage.
     expect(checkTokenValue("string", '"a\nb"')).toBe("syntax");
     expect(checkTokenValue("string", '"a b"')).toBeNull();
   });
@@ -2608,8 +2539,6 @@ describe("apply-error publication without token rows", () => {
     log.mockRestore();
   });
 });
-
-/* -------------------------------------------------------------------------- */
 
 describe("a failure's error text reaches the row", () => {
   const hostileGetter = () =>

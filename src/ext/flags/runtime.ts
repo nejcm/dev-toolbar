@@ -1,15 +1,4 @@
-/**
- * Everything `/ext/flags` owns that is not React. [dev-toolbar/ext/flags]
- *
- * Built by `flags()`, not by `start(api)` — slot functions run during the
- * toolbar's first render, before any effect fires, so the store the chip reads
- * must exist by the time the factory returns.
- *
- * This extension mutates the application (an override outlives the tab and is
- * applied by consumer code, so failures are shown, not swallowed, and
- * `?dtb-flags=reset` works before React mounts) and flag values can carry
- * secrets (`redact()` runs once on the way in; nothing reads a raw value).
- */
+/** Every flag value is redacted once, on the way in; nothing rendered reads a raw one. */
 import { createDerivedStore, describeError, redact } from "../../runtime";
 import {
   createPoller,
@@ -35,15 +24,9 @@ import type {
   PromotedFlag,
 } from "./types";
 
-/** The key, inside the extension's own storage scope, the override map lives at. */
 export const OVERRIDES_KEY = "overrides";
 
-/**
- * The override map as it is laid down in storage: the extension's own JSON,
- * stored byte-for-byte, so the raw-string encoding never changes what a
- * consumer already has persisted. The serialised empty map is the fallback,
- * which is what makes "no overrides left" remove the key.
- */
+/** The empty map is the fallback, so clearing the last override removes the key. */
 const OVERRIDES_PREFERENCE: Preference<string> = {
   key: OVERRIDES_KEY,
   encoding: "string",
@@ -56,48 +39,37 @@ export const DEFAULT_RESET_PARAM = "dtb-flags";
 
 export interface FlagsRuntimeOptions {
   /**
-   * What your application resolved, **before local overrides**.
+   * What your application resolved, before local overrides.
    *
-   * Pass a function for values that change; it's re-read every `pollMs` and on
-   * demand. Pass a `Readable` or a `{ getState, subscribe }` store and it is
-   * re-read when that notifies instead, with no timer. The override badge
-   * comes from this extension's own map, not from comparing values, so
-   * nothing breaks if you fold overrides back into this same store.
+   * A function is re-read every `pollMs`; a store is re-read when it notifies.
    */
   flags?: FlagsInput;
   /**
-   * Apply an override to your own flag state. `value === undefined` means the
-   * flag no longer has a local override — fall back to your own resolution.
+   * Apply an override to your own flag state. `undefined` means the flag has no local override any
+   * more.
    *
-   * Omit it *and* `onOverridesChange` and the panel is **read-only**: lists,
-   * searches and copies, no editors.
+   * Omit this and `onOverridesChange`, and the panel is read-only.
    */
   onOverride?(key: string, value: FlagValue | undefined): void;
   /**
-   * The complete, vetted override map after any change — the `start()` replay,
-   * a `?dtb-flags=reset` load (an empty map), every edit and the `flags.set`
-   * command. Called **after** the per-key `onOverride` calls of the same
-   * synchronous change; a throw here is recorded as one map-wide `bulkError`.
-   * Either adapter alone makes the panel writable.
-   *
-   * A fresh copy every time — mutating it changes nothing.
+   * The complete override map after any change, as a fresh copy. Called after the per-key
+   * `onOverride` calls of the same change, and with an empty map on a reset.
    */
   onOverridesChange?(overrides: Readonly<Record<string, FlagValue>>): void;
-  /** Re-read a function `flags` this often, in ms. Default `1000`. Unused for a `Readable`. */
+  /** Re-read a function `flags` this often, in ms. Default `1000`. */
   pollMs?: number;
   /** Flags pinned into the bar as their own controls. */
   promoted?: PromotedFlag | readonly PromotedFlag[];
   /**
-   * Audiences the current actor belongs to. A `PromotedFlag` with an
-   * `audience` is promoted only when it intersects this. Consumer-computed,
-   * like `hidden` — core has no identity to hand anybody.
+   * Audiences the current user belongs to. A `PromotedFlag` with an `audience` is promoted only
+   * when the two intersect.
    */
   audience?: readonly string[];
   /** Merged into every `redact()` call. `extraKeys` is the usual reason. */
   redactOptions?: RedactOptions;
   /**
-   * Query parameter that clears every stored override on start. Default
-   * `"dtb-flags"`, triggered by `?dtb-flags=reset`. `null` disables it.
+   * Query parameter that clears every stored override on start. Default `"dtb-flags"`, as in
+   * `?dtb-flags=reset`. `null` disables it.
    */
   resetParam?: string | null;
   /** Clock, injectable for tests. Default `Date.now`. */
@@ -109,10 +81,8 @@ export interface FlagsRuntime {
   /**
    * `null` until `start(api)` runs.
    *
-   * @deprecated Nothing in the package reads it any more; use
-   * `readPreferenceIfReadable`/`readPreference`/`writePreference` from
-   * `@nejcm/dev-toolbar/kit` with `api.storage` instead. Removal waits for the
-   * next major.
+   * @deprecated Use `readPreference`/`writePreference` from `@nejcm/dev-toolbar/kit` with
+   * `api.storage`. Removed in the next major.
    */
   storage(): ToolbarStorage | null;
   start(api: ExtensionRuntimeApi): () => void;
@@ -124,24 +94,21 @@ export interface FlagsRuntime {
   setOverride(key: string, value: FlagValue): void;
   /** Removes one override and tells the adapter to fall back. */
   clearOverride(key: string): void;
-  /** Removes every override. The escape hatch the panel and a command both use. */
+  /** Removes every override. */
   clearAll(): void;
   /** Flips a boolean flag's effective value. Used by the per-flag commands. */
   toggle(key: string): void;
   /**
-   * The validated door `flags.set` uses. Refuses rather than coerces, and
-   * **throws** the reason — the caller is a command, and a command's only
-   * feedback channel is a rejection the palette or `/ext/agent` reports.
+   * The checked path `flags.set` uses. Throws the reason rather than coercing, so the palette or
+   * `/ext/agent` can report it.
    *
-   * `value === undefined` clears the override, the same meaning it has in
-   * `onOverride`. `null` is a value, not an absence, so it cannot mean "clear".
+   * `undefined` clears the override; `null` is a value.
    */
   applyOverride(key: string, value?: FlagValue): void;
   /** Forgets the "reload required" markers without reloading. */
   acknowledgeReload(): void;
-  /** §3C's shareable override recipe. Redacted. */
+  /** The shareable override recipe, redacted. */
   recipeText(): string;
-  /** JSON-safe, redacted. Same source as the recipe. */
   diagnostics(): unknown;
 }
 
@@ -150,11 +117,6 @@ const monotonic = (): number =>
     ? performance.now()
     : Date.now();
 
-/**
- * The `promoted` option as a list. Exported for `index.tsx`, which walks the
- * same entries to resolve each `PromotedFlag.presentation` — closure state
- * that never reaches a snapshot.
- */
 export function promotionsOf(
   promoted: PromotedFlag | readonly PromotedFlag[] | undefined,
 ): readonly PromotedFlag[] {
@@ -172,9 +134,8 @@ function parseDate(value: string | undefined): number | null {
 }
 
 /**
- * `url` when it navigates to an `http:`/`https:` page (relative references
- * included), otherwise `null`. React only warns on a `javascript:` `href`, so
- * the scheme is checked here, before a catalogue value can reach a link.
+ * `url` when it navigates to an `http:`/`https:` page, otherwise `null`. React only warns on a
+ * `javascript:` `href`.
  */
 function webLink(url: string): string | null {
   try {
@@ -202,11 +163,9 @@ const warnedDuplicateCatalogueKeys = new Set<string>();
 function warnDuplicateCatalogueKey(key: string): void {
   if (warnedDuplicateCatalogueKeys.has(key)) return;
   warnedDuplicateCatalogueKeys.add(key);
-  // eslint-disable-next-line no-console
   console.warn(`[dev-toolbar/ext/flags] duplicate catalogue key "${key}" — first wins.`);
 }
 
-/** Test seam: duplicate-key warnings are per process and would leak between cases. */
 export function resetDuplicateCatalogueKeyWarnings(): void {
   warnedDuplicateCatalogueKeys.clear();
 }
@@ -262,7 +221,6 @@ function cloneOverrides(source: Record<string, FlagValue>): Record<string, FlagV
 
 export { resetRequested };
 
-/** The row's markers, matching the `data-dtb-tag` values `ui.tsx` renders. */
 function tagsFor(view: FlagView, reloadPending: ReadonlySet<string>): string[] {
   const tags: string[] = [];
   if (view.overridden) tags.push("override");
@@ -295,17 +253,16 @@ export function createFlagsRuntime(options: FlagsRuntimeOptions = {}): FlagsRunt
   let storage: ToolbarStorage | null = null;
   let overrides: Record<string, FlagValue> = emptyOverrides();
   let reloadPending = new Set<string>();
-  // Per key, not one slot — a single `adapterError` would be erased by the
-  // next successful call on any *other* key, hiding a still-failing row.
+  // Per key: a single slot would be cleared by the next success on another key.
   const adapterErrors = new Map<string, string>();
-  // The whole-map adapter fails or recovers as a whole, so it gets its own slot.
+  // The whole-map adapter fails or recovers as a whole.
   let bulkError: string | null = null;
   let readError: string | null = null;
-  // Kept across a throwing read so `sensitive` and types still apply to active overrides.
+  // Kept across a throwing read, so `sensitive` and types still apply to active overrides.
   let lastReadings: readonly FlagReading[] = [];
   let boundaryTimer: ReturnType<typeof setTimeout> | undefined;
   let boundaryAt: number | null = null;
-  // Only a publish's own build captures, so export reads, even in its notify, never move the timer.
+  // Only a publish's own build captures, so an export read never moves the timer.
   let capturing = false;
   let builtBoundary = Number.POSITIVE_INFINITY;
   let builtAt = 0;
@@ -319,10 +276,6 @@ export function createFlagsRuntime(options: FlagsRuntimeOptions = {}): FlagsRunt
     noticeError = error;
   };
 
-  /* ------------------------------------------------------------------ */
-  /* Reading the consumer's flags. Never throws.                          */
-  /* ------------------------------------------------------------------ */
-
   const readFlags = (): readonly FlagReading[] => {
     try {
       const value = readInput(flags);
@@ -330,9 +283,7 @@ export function createFlagsRuntime(options: FlagsRuntimeOptions = {}): FlagsRunt
       lastReadings = Array.isArray(value) ? (value as readonly FlagReading[]) : [];
       return lastReadings;
     } catch (error) {
-      // A consumer's getter throwing must not take down the bar: the slot is
-      // inside an error boundary, but the factory and start()'s interval are not.
-      // eslint-disable-next-line no-console
+      // The slot has an error boundary; the factory and start()'s interval do not.
       console.error(
         "[dev-toolbar/ext/flags] the supplied flags getter threw. " +
           "Showing the last list that could be read.",
@@ -343,17 +294,7 @@ export function createFlagsRuntime(options: FlagsRuntimeOptions = {}): FlagsRunt
     }
   };
 
-  /* ------------------------------------------------------------------ */
-  /* Redaction — once, on the way in.                                     */
-  /* ------------------------------------------------------------------ */
-
-  /**
-   * Renders one flag value as the single line every surface shows.
-   *
-   * The value is handed to `redact()` under its own key, since `redact()`
-   * matches key names. `masked` is set by comparing the before/after render,
-   * so a formatting difference alone can never trip the badge.
-   */
+  /** Handed to `redact()` under its own key, because `redact()` matches key names. */
   const render = (
     key: string,
     value: FlagValue | undefined,
@@ -362,7 +303,7 @@ export function createFlagsRuntime(options: FlagsRuntimeOptions = {}): FlagsRunt
     if (value === undefined) return { text: "—", masked: false };
     if (sensitive) return { text: "[redacted]", masked: true };
     if (typeof value !== "string") {
-      // Booleans and numbers can't carry a credential.
+      // Neither can carry a credential.
       return { text: formatValue(value), masked: false };
     }
     const before = formatValue(value);
@@ -371,15 +312,9 @@ export function createFlagsRuntime(options: FlagsRuntimeOptions = {}): FlagsRunt
     return { text: after, masked: after !== before };
   };
 
-  /* Promotion window */
-
   /**
-   * The promotion in force for a key right now, and where in `promoted` it
-   * sits. Two entries can name the same key with different windows or
-   * audiences, so "which entry won" isn't answerable from the key alone —
-   * the index is published as {@link FlagView.promotedIndex} so `index.tsx`
-   * can match the chosen entry's `presentation` rather than the wrong one's.
-   * A number is plain data, which is what keeps it snapshot state at all.
+   * The promotion in force for a key, and its index in `promoted`: two entries can name one key, so
+   * the key alone doesn't say which won.
    */
   const promotionFor = (key: string): { entry: PromotedFlag; index: number } | null => {
     const at = now();
@@ -399,7 +334,7 @@ export function createFlagsRuntime(options: FlagsRuntimeOptions = {}): FlagsRunt
     return null;
   };
 
-  // One timeout to the next promotion/expiry boundary, so a quiet catalogue still re-renders.
+  // One timeout to the next start or expiry, so a quiet catalogue still re-renders.
   const armBoundary = (): void => {
     const boundary = builtBoundary;
     if (!running || boundary === boundaryAt) return;
@@ -408,7 +343,7 @@ export function createFlagsRuntime(options: FlagsRuntimeOptions = {}): FlagsRunt
     boundaryAt = null;
     if (!Number.isFinite(boundary)) return;
     boundaryAt = boundary;
-    // setTimeout overflows past 2^31-1 ms; the rebuild it triggers re-arms.
+    // setTimeout overflows past 2^31-1 ms; the rebuild re-arms it.
     boundaryTimer = setTimeout(
       () => {
         boundaryTimer = undefined;
@@ -418,8 +353,6 @@ export function createFlagsRuntime(options: FlagsRuntimeOptions = {}): FlagsRunt
       Math.min(boundary - builtAt, 2_147_483_647),
     );
   };
-
-  /* Snapshot */
 
   const buildSnapshot = (revision: number): FlagsSnapshot => {
     const readings = readFlags();
@@ -434,7 +367,7 @@ export function createFlagsRuntime(options: FlagsRuntimeOptions = {}): FlagsRunt
     for (const entry of promotions) {
       noteBoundary(parseDate(entry.startAt));
       const expiresAt = parseDate(entry.expiresAt);
-      // Expiry checks are strict (`at > expiresAt`), so the change lands 1 ms later.
+      // Expiry checks are strict (`at > expiresAt`), hence the extra 1 ms.
       noteBoundary(expiresAt === null ? null : expiresAt + 1);
     }
 
@@ -478,10 +411,8 @@ export function createFlagsRuntime(options: FlagsRuntimeOptions = {}): FlagsRunt
           ? {}
           : {
               variants: [...reading.variants],
-              // Variants get their own trip through render(): `masked` above
-              // covers only effective/base/defaultValue, so a raw credential
-              // would otherwise leak into the dropdown. Masked ones are
-              // numbered so N `[redacted]` rows stay distinguishable.
+              // `masked` above doesn't cover the variants, so each is redacted too. Masked ones are
+              // numbered to stay distinguishable.
               variantTexts: reading.variants.map((variant, index) => {
                 const rendered = render(key, variant, reading.sensitive);
                 return rendered.masked ? `variant ${index + 1} (masked)` : rendered.text;
@@ -520,8 +451,8 @@ export function createFlagsRuntime(options: FlagsRuntimeOptions = {}): FlagsRunt
       });
     }
 
-    // Overrides whose flag the catalogue no longer lists (a renamed flag,
-    // usually). Still applied on every mount, so kept visible and clearable.
+    // The catalogue no longer lists these, but they are still applied on every mount, so keep them
+    // visible and clearable.
     for (const key of Object.keys(overrides)) {
       if (seen.has(key)) continue;
       const value = overrides[key] as FlagValue;
@@ -542,7 +473,6 @@ export function createFlagsRuntime(options: FlagsRuntimeOptions = {}): FlagsRunt
         overridden: true,
         source: "local-override",
         effectiveText: rendered.text,
-        // There is no application value to show: nothing claims this flag.
         baseText: "—",
         defaultText: "—",
         masked: rendered.masked,
@@ -559,13 +489,8 @@ export function createFlagsRuntime(options: FlagsRuntimeOptions = {}): FlagsRunt
       return a.key.localeCompare(b.key);
     });
 
-    // Bar order follows the consumer's declared promotion order, not the
-    // panel's, so a promoted flag's bar position doesn't move on override.
-    //
-    // Matched on promotedIndex, not flagKey: two entries can name the same
-    // key, and matching by name pushed every one of them as duplicate views
-    // (duplicate buttons, React's same-key error). Each promoted view has
-    // exactly one index, ascending with `promotions`.
+    // In declared order, so a promoted flag doesn't move on override. Matched on promotedIndex: two
+    // entries can name the same key.
     const promotedViews: FlagView[] = [];
     for (let index = 0; index < promotions.length; index += 1) {
       const view = sorted.find((candidate) => candidate.promotedIndex === index);
@@ -595,15 +520,12 @@ export function createFlagsRuntime(options: FlagsRuntimeOptions = {}): FlagsRunt
     };
   };
 
-  // Nothing here may propagate: the first build() runs at factory time,
-  // before core mounts anything, so a throw would take down the host app's
-  // render rather than degrade to an error chip. Later calls run inside a
-  // setInterval, where nothing could catch them at all.
+  // Nothing may propagate: this runs at factory time, before core has mounted, and later inside a
+  // setInterval.
   const build = (revision: number): FlagsSnapshot => {
     try {
       return buildSnapshot(revision);
     } catch (error) {
-      // eslint-disable-next-line no-console
       console.error(
         "[dev-toolbar/ext/flags] building the flag snapshot threw. " +
           "Showing an empty list; a getter on a flag reading is the usual cause.",
@@ -630,8 +552,7 @@ export function createFlagsRuntime(options: FlagsRuntimeOptions = {}): FlagsRunt
 
   const store = createDerivedStore<FlagsSnapshot>(build, {
     intervalMs: 250,
-    // Counters that change on every build, and the promotion presentation the
-    // consumer passes as config — a change to it alone never publishes.
+    // `revision` and `at` change on every build. Promotion config alone never publishes.
     ignorePaths: [
       ["revision"],
       ["at"],
@@ -652,27 +573,23 @@ export function createFlagsRuntime(options: FlagsRuntimeOptions = {}): FlagsRunt
     armBoundary();
   };
 
-  /* Mutation */
-
   const persist = () => {
     writePreference(storage, OVERRIDES_PREFERENCE, JSON.stringify(overrides));
   };
 
-  // Calls the consumer's adapter. A failure is recorded, not swallowed — a
-  // panel that shows "overridden" while the app never heard about it is a lie.
+  // A failure is recorded: a panel that shows "overridden" while the app never heard about it is a
+  // lie.
   const apply = (key: string, value: FlagValue | undefined): void => {
     if (!writable) return;
     try {
       onOverride?.(key, value);
       adapterErrors.delete(key);
     } catch (error) {
-      // Rendered as a row `title`, so the message is masked under the
-      // consumer's own redactOptions before this sentence is built.
+      // Rendered as a `title`, so the message is masked first.
       adapterErrors.set(
         key,
         `${describeError(error, redactOptions).message} — your application may not have picked this override up.`,
       );
-      // eslint-disable-next-line no-console
       console.error(`[dev-toolbar/ext/flags] the onOverride adapter threw for "${key}".`, error);
     }
   };
@@ -684,7 +601,6 @@ export function createFlagsRuntime(options: FlagsRuntimeOptions = {}): FlagsRunt
       bulkError = null;
     } catch (error) {
       bulkError = `${describeError(error, redactOptions).message} — your application may not have picked the override map up.`;
-      // eslint-disable-next-line no-console
       console.error("[dev-toolbar/ext/flags] the onOverridesChange adapter threw.", error);
     }
   };
@@ -711,7 +627,7 @@ export function createFlagsRuntime(options: FlagsRuntimeOptions = {}): FlagsRunt
   const drop = (key: string): void => {
     if (!writable) return;
     const present = Object.prototype.hasOwnProperty.call(overrides, key);
-    // A failed clear leaves the key out of the map but its error in place; that is the retry.
+    // A failed clear leaves only its error behind; clearing again is the retry.
     if (!present && !adapterErrors.has(key)) return;
     setNotice(null);
     if (present) {
@@ -719,7 +635,7 @@ export function createFlagsRuntime(options: FlagsRuntimeOptions = {}): FlagsRunt
       delete next[key];
       overrides = next;
     }
-    // Also on a retry: the first clear's storage write may have failed too.
+    // Also on a retry: the first write may have failed too.
     persist();
     apply(key, undefined);
     notifyOverrides();
@@ -744,9 +660,8 @@ export function createFlagsRuntime(options: FlagsRuntimeOptions = {}): FlagsRunt
       overrides = emptyOverrides();
       persist();
       for (const key of keys) {
-        // No explicit `adapterErrors.delete` here or in `drop`: a successful
-        // `apply` clears its own error, but a *failed* clear must keep one —
-        // the app is still running the override it was told to drop.
+        // `adapterErrors` is not cleared here: after a failed clear the app still runs the
+        // override.
         apply(key, undefined);
         markReload(key);
       }
@@ -777,8 +692,7 @@ export function createFlagsRuntime(options: FlagsRuntimeOptions = {}): FlagsRunt
       const reading = readFlags().find(
         (candidate) => typeof candidate?.key === "string" && candidate.key === key,
       );
-      // An unknown key is a typo far more often than a deliberate orphan, and
-      // an orphan created by a command is invisible until the panel is opened.
+      // Usually a typo, and an orphan made by a command is invisible until the panel opens.
       if (reading === undefined && !Object.prototype.hasOwnProperty.call(overrides, key)) {
         throw new Error(
           `No flag named "${key}". The catalogue lists: ` +
@@ -788,8 +702,7 @@ export function createFlagsRuntime(options: FlagsRuntimeOptions = {}): FlagsRunt
               .join(", ")}.`,
         );
       }
-      // Same rule `vetOverrides` applies to a persisted override: a command
-      // cannot write a value a reload would then discard.
+      // Same rule as `vetOverrides`: a reload would discard this value.
       if (reading !== undefined) {
         const type = inferType(reading);
         if (!valueMatchesFlagType(value, type, reading.variants)) {
@@ -798,8 +711,7 @@ export function createFlagsRuntime(options: FlagsRuntimeOptions = {}): FlagsRunt
               `${
                 reading.variants === undefined
                   ? ""
-                  : // Rendered, not raw: a credential mid-sentence would not match
-                    // the agent bridge's anchored redaction shapes.
+                  : // Rendered, not raw: the agent bridge's anchored redaction would miss a credential mid-sentence.
                     ` (variants: ${JSON.stringify(
                       reading.variants.map(
                         (variant) => render(key, variant, reading.sensitive).text,
@@ -816,8 +728,7 @@ export function createFlagsRuntime(options: FlagsRuntimeOptions = {}): FlagsRunt
       const view = store.peek().flags.find((candidate) => candidate.key === key);
       if (!view) return;
       const next = !(view.effective === true);
-      // Toggling back to the app's own value drops the override rather than
-      // pinning it, so "toggle twice" leaves no residue.
+      // Dropped, not pinned, so toggling twice leaves nothing behind.
       if (view.overridden && next === view.base) drop(key);
       else write(key, next);
     },
@@ -832,7 +743,7 @@ export function createFlagsRuntime(options: FlagsRuntimeOptions = {}): FlagsRunt
     start(api: ExtensionRuntimeApi) {
       storage = api.storage;
 
-      // Before anything is applied, so a wedging override never reaches the app on the reset load.
+      // Before anything is applied, so a breaking override never reaches the app.
       if (resetParam !== null && resetRequested(resetParam)) {
         if (!resetHonoured) {
           resetHonoured = true;
@@ -859,27 +770,27 @@ export function createFlagsRuntime(options: FlagsRuntimeOptions = {}): FlagsRunt
         }
       } else if (writable) {
         const stored = readPreferenceIfReadable(storage, OVERRIDES_PREFERENCE);
-        // Keep unreadable session entries: they are already applied, and the map is the toolbar's handle for clearing them.
+        // Keep unreadable session entries: they are already applied, and this map is the only way
+        // to clear them.
         if (stored.readable) {
           const previous = overrides;
           overrides = vetOverrides(parseOverrides(stored.value), readFlags());
-          // Dropped from storage since the last start (another tab, devtools): the app still holds it.
+          // Removed from storage since the last start, by another tab or devtools; the app still
+          // holds it.
           for (const key of Object.keys(previous)) {
             if (Object.prototype.hasOwnProperty.call(overrides, key)) continue;
             apply(key, undefined);
             markReload(key);
           }
         }
-        // Re-apply on every mount — this is what makes an override outlive
-        // the tab. Applying the same value twice is fine; setting a flag is
-        // inherently idempotent.
+        // On every mount: this is what makes an override outlive the tab.
         for (const [key, value] of Object.entries(overrides)) {
           apply(key, value);
         }
         notifyOverrides();
       }
 
-      // A `Readable` says when it changed; only a bare getter needs the timer.
+      // Only a bare getter needs the timer.
       const live = isReadable(flags);
       const stopListening = live ? flags.subscribe(() => publish()) : () => {};
       const stopPolling =
@@ -895,13 +806,11 @@ export function createFlagsRuntime(options: FlagsRuntimeOptions = {}): FlagsRunt
       publish();
       store.flush();
 
-      // The store belongs to the runtime, not to one start/stop cycle: React
-      // StrictMode runs mount -> cleanup -> mount, and destroying it on the
-      // first cleanup would drop React's subscription and freeze the panel.
+      // The store must outlive one start/stop cycle: StrictMode's first cleanup would otherwise
+      // freeze the panel.
       let disposed = false;
       const dispose = () => {
-        // Idempotent: core aborts the signal and then calls the returned cleanup,
-        // and a consumer's unsubscribe need not tolerate a second call.
+        // Core aborts the signal and then calls the returned cleanup.
         if (disposed) return;
         disposed = true;
         running = false;
@@ -913,7 +822,6 @@ export function createFlagsRuntime(options: FlagsRuntimeOptions = {}): FlagsRunt
         try {
           stopListening();
         } catch (error) {
-          // eslint-disable-next-line no-console
           console.error("[dev-toolbar/ext/flags] the supplied flags' unsubscribe threw.", error);
         }
       };
@@ -948,7 +856,7 @@ export function createFlagsRuntime(options: FlagsRuntimeOptions = {}): FlagsRunt
         reloadPending: snapshot.reloadPending,
         readError: snapshot.readError,
         bulkError: snapshot.bulkError,
-        /** Every catalogued row, so a reader can compare base and effective values. */
+        /** Every catalogued row, not only the overridden ones. */
         flags: snapshot.flags.map((view) => ({
           key: view.key,
           type: view.type,
@@ -956,8 +864,7 @@ export function createFlagsRuntime(options: FlagsRuntimeOptions = {}): FlagsRunt
           overridden: view.overridden,
           masked: view.masked,
           reloadBehavior: view.reloadBehavior,
-          // Preserve typed values while unmasked. Masked rows use the same
-          // redacted display strings as the panel.
+          // Typed while unmasked; a masked row uses the panel's display string.
           effective: view.masked ? view.effectiveText : view.effective,
           base: view.masked ? view.baseText : view.base,
           default: view.masked ? view.defaultText : view.defaultValue,
@@ -967,14 +874,13 @@ export function createFlagsRuntime(options: FlagsRuntimeOptions = {}): FlagsRunt
           .filter((view) => view.overridden)
           .map((view) => ({
             key: view.key,
-            // Never expose raw values that the panel would not show.
             value: view.effectiveText,
             was: view.baseText,
             masked: view.masked,
             reloadBehavior: view.reloadBehavior,
           })),
       };
-      // Keep a second pass in case a field is added above without redaction.
+      // A second pass, for a field added above without its own redaction.
       return redact(payload, redactOptions);
     },
   };

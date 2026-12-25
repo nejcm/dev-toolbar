@@ -1,14 +1,6 @@
 /**
- * A store that coalesces writes. [dev-toolbar/runtime]
- *
- * A jank sampler writes on every animation frame; without this the bar would
- * re-render 60 times a second. The store accepts every write but
- * *publishes* at most once per interval, so `getSnapshot()` stays stable
- * between notifications, as `useSyncExternalStore` requires (a debounce
- * helper alone wouldn't give that).
- *
- * Leading edge first (the first write after idle shows up immediately),
- * trailing edge after (the last write of a burst is never lost).
+ * A store that publishes at most once per interval: the first write after idle at once, the last
+ * write of a burst always.
  */
 
 export type Unsubscribe = () => void;
@@ -16,12 +8,7 @@ export type Unsubscribe = () => void;
 export interface ThrottledStore<T> {
   /** Stable between notifications. Safe as a `useSyncExternalStore` snapshot. */
   getSnapshot(): T;
-  /**
-   * After `destroy()`, a no-op returning a no-op unsubscribe: the listener
-   * is never added, so it's never retained or notified. Safe if a
-   * `useSyncExternalStore` consumer's `subscribe` races a concurrent
-   * `destroy()`.
-   */
+  /** After `destroy()`, a no-op returning a no-op unsubscribe. */
   subscribe(listener: () => void): Unsubscribe;
   /** The most recent write, published or not. For tests and diagnostics. */
   peek(): T;
@@ -30,14 +17,10 @@ export interface ThrottledStore<T> {
   /** Publishes any pending write immediately and cancels the trailing timer. */
   flush(): void;
   /**
-   * Cancels the timer and drops every listener. Idempotent and permanent:
-   * `set`/`update`/`flush` stop changing the store afterward, and
-   * `subscribe` stops adding listeners.
+   * Cancels the timer and drops every listener. Idempotent and permanent.
    *
-   * A pending trailing write is discarded by default (`getSnapshot()` keeps
-   * the last published value); pass `{ flush: true }` to publish it first.
-   * Off by default since publishing during teardown can re-enter a caller
-   * that is itself unwinding.
+   * A pending write is discarded unless `flush: true`, because publishing during teardown can
+   * re-enter a caller that is itself unwinding.
    */
   destroy(destroyOptions?: { flush?: boolean }): void;
   /** Notifications emitted so far. The coalescing assertion in the tests. */
@@ -49,23 +32,17 @@ export interface CreateThrottledStoreOptions<T> {
   intervalMs?: number;
   /** Clock. Default `performance.now()`, falling back to `Date.now()`. */
   now?: () => number;
-  /**
-   * Timer. Returns its own cancel function. Injectable so tests can drive it
-   * without global fake timers, and so a host can use `requestIdleCallback`.
-   */
+  /** Timer, returning its own cancel function. Injectable for tests or `requestIdleCallback`. */
   schedule?: (callback: () => void, delayMs: number) => () => void;
   /** Skip the notification when the published value did not change. `Object.is` by default. */
   equals?: (a: T, b: T) => boolean;
   /**
-   * Called when a listener throws. A throwing listener must never stop the
-   * remaining listeners or propagate into the caller — usually a `set()` or
-   * `flush()` call mid-render or mid-event-handler.
+   * Called when a listener throws; the remaining listeners still run. If `onError` itself throws,
+   * the error reaches the caller.
    */
   onError?: (error: unknown, value: T) => void;
 }
 
-// Byte-identical to bus.ts's defaultNow, deliberately not shared/imported —
-// a three-line clock fallback isn't worth an inter-module dependency.
 const defaultNow = (): number =>
   typeof performance !== "undefined" && typeof performance.now === "function"
     ? performance.now()
@@ -86,7 +63,6 @@ export function createThrottledStore<T>(
     schedule = defaultSchedule,
     equals = Object.is,
     onError = (error: unknown, _value: T) => {
-      // eslint-disable-next-line no-console
       console.error("[dev-toolbar/runtime] a store listener threw.", error);
     },
   } = options;
@@ -101,17 +77,13 @@ export function createThrottledStore<T>(
   const listeners = new Set<() => void>();
 
   const emit = () => {
-    // Captured once: a re-entrant set()/flush() from a listener could advance
-    // `published` before a later listener throws, so onError should get the
-    // value this pass is notifying about, not whatever is newest by then.
+    // Captured once: a re-entrant `set()` could advance `published` before a later listener throws.
     const value = published;
     // Copied: a listener may unsubscribe itself while being notified.
     for (const listener of Array.from(listeners)) {
       try {
         listener();
       } catch (error) {
-        // Outside its own try/catch, so a throwing onError propagates to the
-        // caller and stops remaining listeners this pass (same as bus.ts).
         onError(error, value);
       }
     }
@@ -132,7 +104,7 @@ export function createThrottledStore<T>(
   const write = (next: T) => {
     if (destroyed) return;
     pending = next;
-    if (cancelTimer) return; // a trailing publish is already booked
+    if (cancelTimer) return;
     const elapsed = now() - lastPublishedAt;
     if (elapsed >= intervalMs) {
       publish();
@@ -166,8 +138,7 @@ export function createThrottledStore<T>(
       publish();
     },
     destroy(destroyOptions) {
-      // Guard on !destroyed: a second destroy({ flush: true }) must not
-      // publish and mutate getSnapshot() with no listener left to notify.
+      // A second destroy({ flush: true }) must not publish with no listener left.
       if (!destroyed && destroyOptions?.flush === true) publish();
       destroyed = true;
       if (cancelTimer) {

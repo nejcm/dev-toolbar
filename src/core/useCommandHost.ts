@@ -33,10 +33,8 @@ export function useCommandHost(
     return merged;
   }, [input]);
 
-  // Keeps the extension list, not the aggregated commands, in a ref: every
-  // imperative path re-enumerates via `getCommands` below instead of reading
-  // a stale aggregation.
-  // Insertion effect: commit-only, and ahead of every descendant's layout effect.
+  // Holds the list, not the aggregated commands, so imperative paths always re-enumerate. An
+  // insertion effect, to run before every descendant's layout effect.
   const extensionsRef = useRef(extensions);
   useInsertionEffect(() => {
     extensionsRef.current = extensions;
@@ -44,11 +42,6 @@ export function useCommandHost(
 
   const getCommands = useCallback(() => collectCommands(extensionsRef.current), []);
 
-  /**
-   * The declarative snapshot behind `useToolbarCommands()`. Recomputed only
-   * when the extension list changes. Anything that must be current (a
-   * palette opening, `runCommand`) calls `getCommands()` instead.
-   */
   const commands = useMemo(() => collectCommands(extensions), [extensions]);
 
   useEffect(() => {
@@ -69,9 +62,7 @@ export function useCommandHost(
 
   const getDiagnostics = useCallback(() => collectDiagnostics(extensionsRef.current), []);
 
-  // Contract version check, deduped by id (not object): an `extensions` array
-  // rebuilt inside render re-runs this effect every render, which without the
-  // ref would flood the console in exactly the case the warning is for.
+  // Deduped by id: an `extensions` array rebuilt inside render would otherwise flood the console.
   const contractWarnedRef = useRef(new Set<string>());
   useEffect(() => {
     if (!enabled) return;
@@ -82,7 +73,6 @@ export function useCommandHost(
         !contractWarnedRef.current.has(extension.id)
       ) {
         contractWarnedRef.current.add(extension.id);
-        // eslint-disable-next-line no-console
         console.warn(
           `[dev-toolbar] extension "${extension.id}" targets contract version ` +
             `${extension.contractVersion}, but this core implements ${CONTRACT_VERSION}. ` +

@@ -34,8 +34,7 @@ describe("createRingBuffer", () => {
     const ArrayConstructor = globalThis.Array;
     const spy = vi
       .spyOn(globalThis, "Array")
-      // Not an arrow: the spy is invoked with `new`, and arrows aren't
-      // constructible.
+      // Not an arrow: the spy is invoked with `new`.
       .mockImplementation(function (...args: unknown[]) {
         return new ArrayConstructor(...(args as [number])) as unknown as never;
       });
@@ -43,7 +42,6 @@ describe("createRingBuffer", () => {
       const ring = createRingBuffer<number>(8);
       expect(spy).toHaveBeenCalledTimes(1);
       for (let index = 0; index < 10_000; index += 1) ring.push(index);
-      // Not one allocation in 10 000 pushes.
       expect(spy).toHaveBeenCalledTimes(1);
       expect(ring.size).toBe(8);
     } finally {

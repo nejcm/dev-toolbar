@@ -1,14 +1,3 @@
-/**
- * Coverage for `ToolbarHandle` methods lightly or unevenly covered elsewhere:
- * `part()`, `parts()`, the null path of `overlay()`, `errorChip()` with no
- * argument, `toggleVisible()`, `register()`, and the two documented error
- * paths — `openOverflow()` with nothing collapsed, and `resize()` without
- * `layout: true`.
- *
- * Deliberately does not touch `runCommand()`, `rerender()`, `panel()` on a
- * keepMounted panel, or post-unmount `context()` — those are owned by
- * concurrent work on `renderWithToolbar.tsx` and `consumer.test.tsx`.
- */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanupToolbar, mountToolbar } from "../lifecycle";
 import { makeExtension } from "../makeExtension";
@@ -33,7 +22,6 @@ describe("ToolbarHandle", () => {
       extensions: [makeExtension({ id: "a" })],
     });
 
-    // The bar renders a start region and an end region.
     const regions = toolbar.parts("region");
     expect(regions.length).toBe(2);
     for (const region of regions) {
@@ -44,9 +32,7 @@ describe("ToolbarHandle", () => {
   });
 
   it("overlay() is null for an extension with no overlay slot, and for an unknown id", () => {
-    // `src/core/__tests__/overlay.test.tsx` covers the found, hidden and
-    // collapsed cases; what it does not cover is an extension that simply
-    // never declared an `overlay` slot in the first place.
+    // An extension that never declared an `overlay` slot.
     const { toolbar } = mountToolbar(null, {
       extensions: [makeExtension({ id: "without-overlay" })],
     });
@@ -65,8 +51,7 @@ describe("ToolbarHandle", () => {
       ],
     });
 
-    // Two extensions have degraded, so this proves the no-argument form
-    // matches whichever comes first in the document, not just "the one".
+    // Two have degraded, so this proves the first in the document wins.
     const chip = toolbar.errorChip();
     expect(chip).not.toBeNull();
     expect(chip?.getAttribute("data-dtb-ext-id")).toBe("first-broken");

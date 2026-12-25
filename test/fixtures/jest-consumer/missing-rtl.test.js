@@ -1,10 +1,6 @@
 /**
- * The other half of the contract: when Testing Library can't be resolved,
- * the failure must be an actionable message naming a remedy that works under
- * Jest — `setTestingLibrary(await import(...))` is useless advice here since
- * dynamic import doesn't settle in Jest's sandbox.
- *
- * Own file so the mock doesn't leak into render.test.js (separate module registries).
+ * The error must name a remedy that works under Jest, where a dynamic import doesn't settle. In its
+ * own file so the mock doesn't leak into render.test.js.
  */
 const React = require("react");
 

@@ -1,9 +1,3 @@
-/**
- * The handle's own contract, as opposed to what the tests using it happen to
- * exercise: that `runCommand()` really is `act()`-wrapped, that `rerender()`
- * keeps the toolbar it rendered, that an id is not a selector fragment, and
- * that the captured context dies with the tree.
- */
 import { useEffect, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { mountToolbar } from "../lifecycle";
@@ -11,7 +5,6 @@ import { makeCommand, makeExtension } from "../makeExtension";
 import { renderWithToolbar } from "../renderWithToolbar";
 import type { DevToolbarExtension } from "../../core/contract";
 
-/** Tracked by `mountToolbar`, so `vitest.setup.ts` tears every mount down. */
 const mount = mountToolbar;
 
 describe("renderWithToolbar handle", () => {
@@ -21,8 +14,7 @@ describe("renderWithToolbar handle", () => {
     let bump: (() => void) | null = null;
     const Compact = () => {
       const [count, setCount] = useState(0);
-      // Published from an effect rather than during render: the command below
-      // is what calls it, and a render-time side effect is its own bug.
+      // Not during render: a render-time side effect is its own bug.
       useEffect(() => {
         bump = () => setCount((value) => value + 1);
       }, []);
@@ -37,8 +29,7 @@ describe("renderWithToolbar handle", () => {
         {
           id: "counter.bump",
           label: "Bump",
-          // Awaits first: the state it sets lands in a later microtask, which
-          // is exactly what a synchronous `act()` would fail to flush.
+          // A later microtask, which a synchronous `act()` would fail to flush.
           run: async () => {
             await Promise.resolve();
             bump?.();
@@ -50,7 +41,7 @@ describe("renderWithToolbar handle", () => {
     const { toolbar } = mount(null, { extensions: [counter] });
     expect(toolbar.part("count")?.textContent).toBe("0");
 
-    // No `act()` here on purpose — the handle owns that.
+    // No `act()` on purpose: the handle owns that.
     expect(await toolbar.runCommand("counter.bump")).toBe(true);
     expect(toolbar.part("count")?.textContent).toBe("1");
 
@@ -101,16 +92,15 @@ describe("renderWithToolbar handle", () => {
 
     rerender(<div data-dtb-part="consumer">second</div>);
 
-    // The toolbar is still mounted — RTL's own `rerender` would have replaced
-    // the whole tree with the bare `ui`.
+    // RTL's own `rerender` would have replaced the whole tree.
     expect(toolbar.root()).not.toBeNull();
     expect(container.querySelector('[data-dtb-part="consumer"]')?.textContent).toBe("second");
     expect(toolbar.item("one")).not.toBeNull();
-    // Same instance, so its preferences and its layout install survived.
+    // The same instance, so its preferences survived.
     expect(toolbar.position()).toBe("top");
     expect(toolbar.height()).toBe("30px");
 
-    // And it stays a live handle: the mutators still reach the tree.
+    // The mutators still reach the tree.
     toolbar.openPanel("one");
     expect(toolbar.activePanelId()).toBe("one");
 
@@ -123,7 +113,7 @@ describe("renderWithToolbar handle", () => {
     const awkward = 'a"b';
     const backslash = String.raw`c\d`;
 
-    // Spied before the mount: one of these extensions throws on purpose.
+    // One of these extensions throws on purpose.
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const { toolbar } = mount(null, {
       extensions: [
@@ -141,16 +131,13 @@ describe("renderWithToolbar handle", () => {
     toolbar.openPanel(awkward);
     expect(toolbar.panel(awkward)?.textContent).toContain("quoted panel");
 
-    // A miss is still a miss, not a match on the neighbour.
+    // Not a match on the neighbour.
     expect(toolbar.item('a"z')).toBeNull();
     error.mockRestore();
   });
 
   it("escapes through its own fallback on a host without CSS.escape", () => {
-    // jsdom always has `CSS.escape`, so the fallback branch is only reachable
-    // by taking it away — which is also the only way to prove it is correct.
-    // It is inherited, not an own property, so `delete` would remove nothing:
-    // shadow it with `undefined`, and drop that shadow again afterwards.
+    // `CSS.escape` is inherited, so `delete` would remove nothing: shadow it with `undefined`.
     const css = globalThis.CSS as unknown as { escape?: (value: string) => string };
     const own = Object.getOwnPropertyDescriptor(css, "escape");
     try {
@@ -165,8 +152,7 @@ describe("renderWithToolbar handle", () => {
         extensions: [
           makeExtension({ id: quote, label: "Quote" }),
           makeExtension({ id: backslash, label: "Backslash" }),
-          // A raw newline cannot sit unescaped in a CSS string at all: `\`
-          // in front of it is not enough, it needs the `\a ` hex form.
+          // A raw newline needs the `\a ` hex form in a CSS string.
           makeExtension({ id: newline, label: "Newline" }),
         ],
       });
