@@ -279,7 +279,7 @@ Every type the root entry exports. The slot props, `DevToolbarExtension`,
 | `DevToolbarExtension` | One extension object. |
 | `ToolbarCommand` / `ToolbarCommandsInput` | A command, and the array-or-function form `commands` accepts. `ToolbarCommand<In, Out>` — both default to `void`. |
 | `AnyToolbarCommand` | The element type of a command *roster* — what `getCommands()`, `useToolbarCommands()` and `commands` hold. A roster mixes commands with different `In`/`Out`, so it needs one element type they all satisfy; `readonly ToolbarCommand[]` still works everywhere it did, because the two are mutually assignable. |
-| `CommandInputSchema` / `CommandInputField` / `CommandInputPrimitiveField` / `CommandInputEnumField` / `CommandInputType` / `CommandInputValue` | What a command declares it accepts. A flat bag of primitives and enums — see [contract v2](./extension-contract.md#commandinputschema-is-deliberately-small). |
+| `CommandInputSchema` / `CommandInputField` / `CommandInputPrimitiveField` / `removedForProbe` / `CommandInputType` / `CommandInputValue` | What a command declares it accepts. A flat bag of primitives and enums — see [contract v2](./extension-contract.md#commandinputschema-is-deliberately-small). |
 | `CommandInvocation` / `InvokeCommandOptions` | What `invokeCommand` resolves, and what it takes. |
 | `ExtensionRuntimeApi` | What `start(api)` receives. |
 | `CompactSlotProps` / `PanelSlotProps` / `OverlaySlotProps` | What each slot renders with. |
