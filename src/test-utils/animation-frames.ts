@@ -2,7 +2,6 @@ import { vi } from "vitest";
 
 export interface FakeFrames {
   tick(deltaMs: number): void;
-  /** `requestAnimationFrame` calls so far. */
   readonly requested: number;
   readonly cancelled: number[];
   readonly pending: boolean;

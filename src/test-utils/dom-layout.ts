@@ -1,40 +1,21 @@
 /**
- * A prototype-patching layout fixture, for testing the DOM adapter itself.
- *
- * `src/testing/layout.ts` no longer patches `HTMLElement.prototype` — it
- * registers a `Measurer` on core's slot instead, so jsdom's uniform 0x0 never
- * reaches it. That leaves `domMeasurer` itself untested against real DOM
- * reads, which is what this repo-internal fixture is for: `src/core/__tests__/
- * measurer.test.ts` uses it to prove `domMeasurer` reaches `clientWidth`,
- * `offsetWidth`, `getComputedStyle` and `getBoundingClientRect()`.
- *
- * Deliberately simpler than `src/testing/layout.ts`: one install at a time, no
- * `ResizeObserver`, no measurer registration.
+ * Patches `HTMLElement.prototype` to test `domMeasurer` against real DOM reads, which
+ * `src/testing/layout.ts` bypasses. One install at a time.
  */
 
 export interface DomLayoutOptions {
-  /** Width reported for `[data-dtb-part="bar"]` and `"root"`. Default `800`. */
   barWidth?: number;
-  /** Width reported for an item without an explicit entry. Default `80`. */
   itemWidth?: number;
-  /** Per-extension-id item widths, keyed by `data-dtb-ext-id`. */
   itemWidths?: Record<string, number>;
-  /** Width reported for `[data-dtb-part="overflow-button"]`. Default `28`. */
   overflowButtonWidth?: number;
-  /** Width reported for `[data-dtb-part="settings-button"]`. Default `28`. */
   settingsButtonWidth?: number;
-  /** Padding reported on each horizontal side. Omitted leaves computed styles alone. */
   paddingX?: number;
-  /** Gap reported between items. Omitted leaves computed styles alone. */
   gap?: number;
-  /** Height reported by the root's `getBoundingClientRect()`. Default `30`. */
   rootHeight?: number;
 }
 
 export interface DomLayoutHandle {
-  /** Changes the reported bar width. */
   resize(width: number): void;
-  /** Overrides one item's reported width. */
   setItemWidth(extensionId: string, width: number): void;
   /** Puts every patched read back. Idempotent. */
   restore(): void;
@@ -64,12 +45,7 @@ const widthOf = (element: Element): number => {
   return 0;
 };
 
-/**
- * Patches the DOM reads `domMeasurer` performs, for one install.
- *
- * Always pair with `restore()` — the patches are process-wide, so a leaked
- * install measures the rest of the file.
- */
+/** Always pair with `restore()`: the patches are process-wide. */
 export function patchDomLayout(options: DomLayoutOptions = {}): DomLayoutHandle {
   const state: State = {
     barWidth: options.barWidth ?? 800,

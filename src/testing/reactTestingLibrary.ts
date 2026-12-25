@@ -2,24 +2,13 @@ import type { RenderOptions, RenderResult } from "@testing-library/react";
 import type { ReactElement } from "react";
 
 /**
- * The slice of `@testing-library/react` that `renderWithToolbar` uses.
+ * RTL is an optional peer, so it is imported dynamically: a static import would break
+ * `createMockBus()` for a project without it. The host's own module graph resolves it, so `render`
+ * and `cleanup()` share one copy.
  *
- * RTL is an *optional* peer dependency, so it must never appear as a static
- * import here — that would break importing `@nejcm/dev-toolbar/testing` for
- * `createMockBus()` alone on a project that never installed RTL. It's loaded
- * via a dynamic import, started eagerly at module scope and cached: the
- * import goes through the host's own module graph, so `act`/`render` are the
- * same instances the consumer's setup file uses (unlike `createRequire()`,
- * which would load an unrelated second copy whose `cleanup()` wouldn't clean
- * up what this `render()` mounted); the rejection is swallowed, so a missing
- * RTL costs nothing until `renderWithToolbar()` is actually called.
- *
- * Jest needs the fallback path below: inside its vm sandbox `import()` never
- * settles, but the module-scoped `require` is the runner's own resolver
- * there, returning the same copy already in Jest's registry.
+ * In Jest `import()` never settles, hence `requireFromHost`.
  */
 export interface ReactTestingLibrary {
-  /** Sync form wraps the state mutators; async form wraps `runCommand()`, which may await. */
   act: (callback: () => void | Promise<void>) => void | Promise<void>;
   render: (ui: ReactElement, options?: RenderOptions) => RenderResult;
 }
@@ -28,10 +17,8 @@ let cached: ReactTestingLibrary | null = null;
 let loadError: unknown = null;
 
 /**
- * Resolves once the optional `@testing-library/react` import has settled,
- * either way. Test runners evaluate the whole module graph before running any
- * test, so this has already settled by the time an `it()` body calls
- * `renderWithToolbar()` — await it only if rendering during module evaluation.
+ * Settles once the optional import has, either way. Await it only when rendering during module
+ * evaluation.
  */
 export const testingLibraryReady: Promise<void> = import("@testing-library/react")
   .then((module) => {
@@ -42,9 +29,8 @@ export const testingLibraryReady: Promise<void> = import("@testing-library/react
   });
 
 /**
- * Supplies the Testing Library module explicitly, for hosts where the dynamic
- * import can't resolve (custom runner, vendored build, fork) or where a
- * wrapped `render` should be used instead.
+ * Supplies Testing Library explicitly, for a host where the dynamic import can't resolve or a
+ * wrapped `render`.
  */
 export function setTestingLibrary(module: ReactTestingLibrary): void {
   cached = module;
@@ -52,12 +38,8 @@ export function setTestingLibrary(module: ReactTestingLibrary): void {
 }
 
 /**
- * CommonJS-only fallback for hosts whose `import()` never settles — Jest.
- *
- * Reached through `module.require` rather than the bare `require` identifier:
- * a bare `require` makes esbuild inject its `__require` shim into the shared
- * chunk, truthy even in the ESM build, which would widen this guard. `module`
- * is undefined in ESM, so this stays genuinely dead there.
+ * For Jest. `module.require`, not a bare `require`: esbuild would inject a `__require` shim that is
+ * truthy in the ESM build too.
  */
 function requireFromHost(): ReactTestingLibrary | null {
   const host: unknown = typeof module === "undefined" ? undefined : (module as unknown);
@@ -71,7 +53,6 @@ function requireFromHost(): ReactTestingLibrary | null {
   }
 }
 
-/** Internal. Throws a message that names every remedy, per module system. */
 export function requireTestingLibrary(): ReactTestingLibrary {
   if (cached) return cached;
 

@@ -1,17 +1,8 @@
 /**
- * A self-contained pub/sub bus with a hand-cranked clock.
+ * A pub/sub bus with a hand-cranked clock.
  *
- * Deliberately *not* an import from `src/runtime/bus.ts`: `src/testing/` may
- * not import `src/runtime/` (`src/core/__tests__/boundary.test.ts`), so this restates the
- * contract instead, matched *by hand* to `BusLike<Events>` so `createMockBus()`
- * stays structurally assignable without either module importing the other.
- * `src/ext/metrics/__tests__/network.test.ts` asserts that assignability, so
- * drift fails a test rather than surprising a consumer.
- *
- * Known divergences from `createEventBus()`: `MockBus` isn't generic over an
- * `Events` map (`emit`/`on`/`once` take `type: string`), and `reset()` also
- * wipes history and timers, unlike `EventBus.clear()` — deliberately not
- * aliased under one name since the scopes differ.
+ * Restates `BusLike<Events>` by hand, because `src/testing/` may not import `src/runtime/`
+ * (boundary.test.ts); network.test.ts asserts it stays assignable.
  */
 
 export interface MockClock {
@@ -23,10 +14,7 @@ export interface MockClock {
    * firings — almost always a timer rescheduling faster than time advances.
    */
   advance(ms: number): void;
-  /**
-   * Jumps to an absolute time, firing due timers when moving forwards (and
-   * throwing the same runaway-timer error `advance()` can). `ms` must be finite.
-   */
+  /** Jumps to an absolute, finite time, firing due timers when moving forwards. */
   setTime(ms: number): void;
   /** Clock-driven `setTimeout`. Returns a cancel function. A non-finite delay fires immediately. */
   setTimeout(callback: () => void, delay: number): () => void;
@@ -50,19 +38,16 @@ export interface MockBusEvent<T = unknown, K extends string = string> {
 
 export type MockBusHandler<T = unknown> = (payload: T, event: MockBusEvent<T>) => void;
 
-/** Matched by hand to `BusSubscribeOptions` in `src/runtime/bus.ts`. */
 export interface MockBusSubscribeOptions {
   /** Unsubscribes when the signal aborts, as the real bus does. */
   signal?: AbortSignal;
 }
 
-/** See the "Known divergences" list in this file's header comment. */
 export interface MockBus {
   clock: MockClock;
   /**
-   * Publishes an event to `type` subscribers and every `onAny` subscriber.
-   * Matches the real bus: a throwing handler doesn't stop the rest or
-   * propagate to the caller — it's routed to `onError` instead.
+   * Publishes an event to `type` and `onAny` subscribers. A throwing handler doesn't stop the rest:
+   * it goes to `onError`.
    */
   emit<T, K extends string = string>(type: K, payload?: T): MockBusEvent<T, K>;
   /** Subscribes to one type. Returns an unsubscribe function. */
@@ -71,19 +56,14 @@ export interface MockBus {
   once<T>(type: string, handler: MockBusHandler<T>, options?: MockBusSubscribeOptions): () => void;
   /** Subscribes to every type. */
   onAny(handler: MockBusHandler, options?: MockBusSubscribeOptions): () => void;
-  /**
-   * Recorded events, newest last. Pass a `type` to filter. Returns a snapshot
-   * copy, so a later `clearEvents()` or `emit()` never mutates an array you
-   * already hold.
-   */
+  /** Recorded events, newest last, as a copy. Pass a `type` to filter. */
   events(type?: string): readonly MockBusEvent[];
-  /** Payloads only — the common assertion shape. */
+  /** Payloads only. */
   payloads<T = unknown>(type: string): T[];
-  /** Drops the recorded history. Subscribers and timers are untouched. */
+  /** Drops the recorded history. Subscribers and timers stay. */
   clearEvents(): void;
   /**
-   * Drops subscribers, history and timers — wider than the real bus's
-   * `EventBus.clear()`. Not aliased as `clear()` on purpose (see header).
+   * Drops subscribers, history and timers. Wider than `EventBus.clear()`, hence the different name.
    */
   reset(): void;
   /** Number of live subscribers, optionally for one type. */
@@ -95,10 +75,7 @@ export interface CreateMockBusOptions {
   now?: number;
   /** Cap on recorded events. Oldest are dropped. Default `1000`. */
   historyLimit?: number;
-  /**
-   * Called when a handler throws during `emit()`, mirroring the real bus's
-   * `CreateEventBusOptions.onError`. Defaults to `console.error`.
-   */
+  /** Called when a handler throws. Defaults to `console.error`. */
   onError?: (error: unknown, event: MockBusEvent) => void;
 }
 
@@ -114,14 +91,11 @@ function createClock(start: number): MockClock {
   let nextId = 0;
   let timers: Timer[] = [];
 
-  // High enough for legitimate heavy use (e.g. `setInterval(cb, 1);
-  // advance(20_000)`); past this, `advance`/`setTime` throw naming the runaway
-  // timer instead of silently truncating.
+  // Past this, `advance` throws naming the runaway timer instead of truncating silently.
   const MAX_TIMER_FIRINGS = 100_000;
 
   const runDueUpTo = (target: number) => {
-    // Re-read the queue each pass: a callback may schedule another timer due
-    // before `target`.
+    // Re-read each pass: a callback may schedule another timer due before `target`.
     for (let guard = 0; guard < MAX_TIMER_FIRINGS; guard += 1) {
       const due = timers
         .filter((timer) => timer.at <= target)
@@ -157,10 +131,7 @@ function createClock(start: number): MockClock {
   };
 
   const schedule = (callback: () => void, delay: number, interval: number | null) => {
-    // `null` = one-shot (setTimeout), delay may legitimately be 0. A recurring
-    // interval is floored to 1ms (including `NaN`) so `setInterval(cb, 0)` has
-    // a consistent cadence instead of firing immediately once; `Infinity` is
-    // left alone as a legitimate "never fires" interval.
+    // `null` is one-shot. A recurring interval is floored to 1ms; `Infinity` never fires.
     const safeInterval =
       interval === null ? null : Number.isNaN(interval) ? 1 : Math.max(1, interval);
     const safeDelay =
@@ -205,13 +176,12 @@ function createClock(start: number): MockClock {
   };
 }
 
-/** Creates an isolated bus. One per test — never share a module-level instance. */
+/** Creates an isolated bus. Make one per test. */
 export function createMockBus(options: CreateMockBusOptions = {}): MockBus {
   const { now = 0, historyLimit = 1000 } = options;
   const onError =
     options.onError ??
     ((error: unknown, event: MockBusEvent) => {
-      // eslint-disable-next-line no-console
       console.error(`[dev-toolbar/testing] a "${event.type}" handler threw.`, error);
     });
   const clock = createClock(now);
@@ -219,12 +189,9 @@ export function createMockBus(options: CreateMockBusOptions = {}): MockBus {
   const anyHandlers = new Set<MockBusHandler>();
   let history: MockBusEvent[] = [];
 
-  // Every live subscription's teardown, so `reset()` detaches pre-reset signals
-  // and unsubscribes instead of leaving them able to evict a later subscriber.
+  // Run by `reset()`, so an old signal cannot evict a later subscriber.
   const teardowns = new Set<() => void>();
 
-  // `signal` support, latched so a second call is a no-op — `once()` hands
-  // back the same function it calls on delivery. Same reasoning as the real bus.
   const bind = (unsubscribe: () => void, signal?: AbortSignal) => {
     if (signal?.aborted) {
       unsubscribe();
@@ -269,8 +236,7 @@ export function createMockBus(options: CreateMockBusOptions = {}): MockBus {
       if (history.length > historyLimit) {
         history = history.slice(history.length - historyLimit);
       }
-      // Snapshot: a handler may unsubscribe itself mid-dispatch. Matches the
-      // real bus's `dispatch()` contract.
+      // Copied: a handler may unsubscribe itself mid-dispatch.
       for (const handler of Array.from(handlers.get(type) ?? [])) {
         try {
           (handler as MockBusHandler<T>)(event.payload, event);
