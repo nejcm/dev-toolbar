@@ -29,50 +29,23 @@ import { matchesQuery, parseValue, severityFor } from "./types";
 import type { FlagValue, FlagView, FlagsSnapshot } from "./types";
 import type { FlagsRuntime } from "./runtime";
 
-/**
- * The rendered surface. [dev-toolbar/ext/flags]
- *
- * Everything rendered comes from the snapshot, already redacted before it's
- * built — no component here has access to a raw flag value.
- */
-
-/* Bar */
-
-/**
- * What `"default"` paints on the flags chip, bar and `⋮` alike — this chip
- * has always painted `"flags"` in both, unlike the Group A chips that swing
- * to `label` when overflowed.
- */
+/** `"flags"` in the `⋮` menu too, unlike the other extensions. */
 const CHIP_DEFAULTS: CompactDefaults = {
   bar: { icon: false, text: "short", value: true },
   overflow: { icon: false, text: "short", value: true },
 };
 
-/**
- * What `"default"` paints on a promoted control.
- *
- * `icon: true` because a promoted flag has always been able to paint one —
- * the string {@link PromotedFlag.icon} — and it occupies the same slot
- * `presentation.icon` does, so the back-compat glyph keeps working under
- * `preset: "icon"` rather than being silently dropped. See `promotedParts`
- * for the two suppliers' two shapes.
- */
+/** `icon: true`, so the string {@link PromotedFlag.icon} keeps working under `"default"`. */
 const PROMOTED_DEFAULTS: CompactDefaults = {
   bar: { icon: true, text: "short", value: true },
   overflow: { icon: true, text: "short", value: true },
 };
 
-/** A control whose consumer configured nothing. Shared, so it is not rebuilt per render. */
 const NO_PRESENTATION: ResolvedCompactPresentation<FlagView> = { preset: "default" };
 
 /**
- * The icon and the text of one promoted control.
- *
- * Two icon suppliers, two shapes: the legacy {@link PromotedFlag.icon}
- * string ships as a bare `<span aria-hidden="true">`, unchanged, to keep
- * today's bytes; `presentation.icon` gets kit's `Glyph` instead. The text
- * span stays unnamed, as it always was — a promoted control has one text,
- * not two, so `short` and `full` are the same word here.
+ * The legacy string icon keeps its own bare `<span aria-hidden="true">`; `presentation.icon` gets
+ * kit's `Glyph`.
  */
 function promotedParts(
   label: string,
@@ -80,8 +53,6 @@ function promotedParts(
   icon: ReactNode,
   legacy: string | undefined,
 ): ReactNode {
-  // legacy is only set when the consumer supplied no usable presentation.icon,
-  // so this fork is "which supplier", not "which preset".
   const paintsLegacy = parts.icon && legacy !== undefined;
   return (
     <>
@@ -97,16 +68,6 @@ function promotedParts(
   );
 }
 
-/**
- * The promoted flag itself: one control in the bar.
- *
- * A boolean is a `role="switch"` that flips the flag in place — the point of
- * promoting it during a migration. Anything else opens the panel; a bar is
- * no place to edit a string.
- *
- * `presentation` is resolved once in the factory closure and arrives as a
- * prop, per {@link PromotedFlag.presentation}.
- */
 function PromotedControl({
   view,
   presentation,
@@ -139,32 +100,23 @@ function PromotedControl({
     .filter(Boolean)
     .join(" · ");
 
-  // The dot is aria-hidden and the icon is decorative, so only the label names
-  // this control; a switch already announces its own state, so a non-boolean
-  // adds its value text too. `title` explains; it does not name.
+  // Only the label names this control. A switch announces its own state; a non-boolean adds its
+  // value.
   const accessibleLabel = view.type === "boolean" ? label : `${label}, ${view.effectiveText}`;
 
-  // Resolved first, since a function icon may decline for this control and
-  // supply for the next; the legacy string glyph fills the slot only when
-  // nothing usable came back (checking presentation.icon instead would let
-  // `icon: () => undefined` silently drop it, though the rich icon merely
-  // wins).
+  // Resolved first, because a function icon may decline, and the legacy glyph then fills the slot.
   const rich = resolveIcon(presentation.icon, view);
-  // hasPaintableIcon here matches this control's always-applied truthiness
-  // over its legacy string | undefined icon — "" and false are still no icon.
+  // `""` and `false` are not icons.
   const legacy =
     !hasPaintableIcon(rich) && hasPaintableIcon(view.promotedIcon) ? view.promotedIcon : undefined;
-  // The already-resolved node goes back in, so a function icon is invoked
-  // once per control rather than twice.
   const control = resolveCompactControl({ ...presentation, icon: legacy ?? rich }, view, {
     isOverflowed,
     defaults: PROMOTED_DEFAULTS,
   });
 
-  // A boolean has no value slot — the switch already announces its state.
   const paintsValue = control.parts.value && view.type !== "boolean";
-  // Guarantee 1 only covers "icon" alone; a promoted boolean under "value" or
-  // an iconless "icon-value" would otherwise leave a bare dot.
+  // Otherwise a promoted boolean under `"value"`, or an iconless `"icon-value"`, would paint only a
+  // dot.
   const parts =
     control.parts.icon || control.parts.text !== "none" || paintsValue
       ? control.parts
@@ -192,8 +144,7 @@ function PromotedControl({
       onClick={toggleable ? onToggle : onOpen}
       title={title}
     >
-      {/* The dot is state, not text: it stays outside the preset and `render`,
-          like the button's own state attributes. A callback supplies children only. */}
+      {/* State, not text, so it stays outside the preset and `render`. */}
       <span data-dtb-part="flag-promoted-dot" data-dtb-kind="dot" aria-hidden="true" />
       {renderCompact(
         presentation,
@@ -208,9 +159,7 @@ function PromotedControl({
 export interface ChipProps {
   runtime: FlagsRuntime;
   label: string;
-  /** The chip's own, already through `resolvePresentation` in the factory closure. */
   presentation: ResolvedCompactPresentation<FlagsSnapshot>;
-  /** Each promoted flag's own, keyed by position in `promoted` — see `FlagView.promotedIndex`. */
   promotedPresentations: ReadonlyMap<number, ResolvedCompactPresentation<FlagView>>;
   isOverflowed: boolean;
   isPanelOpen: boolean;
@@ -268,8 +217,7 @@ export function FlagsChip({
       onClick={onToggle}
       title={title}
     >
-      {/* Hand-written, not the kit's <Chip>: that always renders a dot, which
-          would shift the summary here by a dot and a gap. */}
+      {/* Not the kit's <Chip>, which always renders a dot and would shift the summary. */}
       <span
         data-dtb-part="flag-chip"
         data-dtb-kind="chip"
@@ -285,8 +233,7 @@ export function FlagsChip({
     </button>
   );
 
-  // The shell collapses whole extensions, so a collapsed `/ext/flags` takes
-  // its promoted flag with it — rendered here too as the same working switch.
+  // A collapsed extension takes its promoted flags with it, so they render here too.
   const promoted = snapshot.promoted.map((view) => (
     <PromotedControl
       key={view.key}
@@ -317,8 +264,6 @@ export function FlagsChip({
   );
 }
 
-/* Panel */
-
 function Editor({
   view,
   writable,
@@ -328,8 +273,7 @@ function Editor({
   writable: boolean;
   runtime: FlagsRuntime;
 }): ReactNode {
-  // Uncontrolled between commits: the store republishes while you type, and
-  // a controlled input fed from it would fight the caret.
+  // Uncontrolled between commits: the store republishes while you type and would fight the caret.
   const [draft, setDraft] = useState("");
   const [rejected, setRejected] = useState(false);
 
@@ -343,7 +287,7 @@ function Editor({
 
   const commit = (value: FlagValue) => runtime.setOverride(view.key, value);
 
-  // An orphan has no definition to edit against — only an override to remove.
+  // An orphan has no definition to edit against.
   if (view.orphaned) {
     return <ClearButton view={view} runtime={runtime} />;
   }
@@ -368,9 +312,8 @@ function Editor({
   }
 
   if (view.type === "variant" && view.variants && view.variants.length > 0) {
-    // Options carry the *index*, never the value — an `<option value>` is DOM
-    // text, so a credential variant would sit unmasked in the page. The label
-    // comes from the redacted `variantTexts`; the raw value resolves on commit.
+    // Options carry the index: an `<option value>` is DOM text, so a credential variant would sit
+    // unmasked in the page.
     const variants = view.variants;
     const texts = view.variantTexts;
     const selected = variants.findIndex((variant) => Object.is(variant, view.effective));
@@ -382,7 +325,7 @@ function Editor({
           aria-label={`Override ${view.key}`}
           value={view.masked || selected < 0 ? "" : String(selected)}
           onChange={(next) => {
-            // The placeholder is a real option; picking it must not index to 0.
+            // The placeholder is a real option.
             if (next === "") return;
             const chosen = variants[Number(next)];
             if (chosen !== undefined) commit(chosen);
@@ -402,8 +345,7 @@ function Editor({
     );
   }
 
-  // A refused edit keeps the draft so it can be fixed, rather than coercing
-  // ("abc" -> `0`) and applying a value nobody typed.
+  // A refused edit keeps the draft, so it can be fixed.
   const tryCommit = () => {
     if (draft === "") return;
     const parsed = parseValue(view.type, draft);
@@ -424,12 +366,10 @@ function Editor({
         aria-label={`Override ${view.key}`}
         aria-invalid={rejected}
         data-dtb-invalid={rejected ? "true" : "false"}
-        // `text`, not `type="number"`: a number input silently discards
-        // unparseable text ("1e" -> "" -> 0), which would pin the flag to zero.
+        // `type="number"` silently discards unparseable text, which would pin the flag to zero.
         type="text"
         {...(view.type === "number" ? { inputMode: "decimal" as const } : {})}
-        // A masked value never round-trips through the editor — that would be
-        // the one place the redacted snapshot leaked back out.
+        // A masked value must not leak back out through the editor.
         placeholder={view.masked ? "masked — type a new value" : view.effectiveText}
         title={rejected ? `Not a ${view.type} — nothing was applied.` : `Override ${view.key}`}
         value={draft}
@@ -500,7 +440,7 @@ function Row({
         ) : null}
         {view.applyError ? (
           <Tag data-dtb-part="flag-tag" data-dtb-tag="not-applied" title={view.applyError}>
-            {/* Same slot also records a failed clear, where "override not applied" would read backwards. */}
+            {/* This slot also records a failed clear. */}
             {view.overridden ? "override not applied" : "clear not applied"}
           </Tag>
         ) : null}
@@ -564,7 +504,8 @@ function Row({
             {view.effectiveText}
           </span>
         </span>
-        {/* App's own value stays visible next to the override, so nobody debugs against a number the server never sent. */}
+        {/* Stays visible beside the override, so nobody debugs against a value the server never
+           sent. */}
         <span>
           app{" "}
           <span data-dtb-part="flag-value" data-dtb-kind="value" data-dtb-role="base">
@@ -603,7 +544,7 @@ export interface PanelProps {
   label: string;
   injectStyles: boolean;
   styleNonce?: string;
-  /** Kill-switch param. `null` hides the reset-link row. */
+  /** `null` hides the reset link. */
   resetParam: string | null;
 }
 
@@ -757,7 +698,6 @@ export function FlagsPanel({
   );
 }
 
-/** Footer line: the kill-switch URL for this page, omitted when the param is disabled. */
 function ResetLink({
   resetParam,
   writable,

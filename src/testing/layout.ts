@@ -1,18 +1,13 @@
-// This import must stay directly above the docblock: tsup's declaration
-// rollup emits that docblock as `InstallToolbarLayoutOptions`'s JSDoc in
-// `dist/testing.d.ts` only while nothing separates the two.
+// Keep this import directly above the docblock: tsup's declaration rollup emits it as this
+// interface's JSDoc only while nothing separates the two.
 import type { Measurer } from "../core/measurer";
 
 /**
- * jsdom reports every element as 0x0 and ships no `ResizeObserver`, so overflow
- * collapse can never trigger there on its own. This installs a fake layout the
- * bar measures *through core's measurer slot* — no DOM read is patched, so a
- * consumer's own `offsetWidth` or `getComputedStyle` stub is left alone — plus
- * a `ResizeObserver` whose callbacks fire on `resize()`.
+ * jsdom reports every element as 0x0 and has no `ResizeObserver`, so the bar never collapses there.
+ * This fakes the layout through core's measurer slot, so your own `offsetWidth` stubs are left
+ * alone, plus a `ResizeObserver` that fires on `resize()`.
  *
- * Both are `globalThis` state, shared process-wide, so installs are tracked as
- * a stack rather than each capturing "the previous value": the globals are
- * written once when the stack becomes non-empty and restored once it empties.
+ * Both are process-wide, so installs stack, and the originals return when the last one is restored.
  */
 export interface InstallToolbarLayoutOptions {
   /** Width reported for the bar element. Default `800`. */
@@ -40,7 +35,6 @@ export interface ToolbarLayoutObserver {
   flush(): void;
 }
 
-/** Only width setters can defer delivery, to isolate bar and item observer callbacks in tests. */
 export interface ToolbarLayoutHandle {
   /** Sets the bar width; pass `false` to defer notification. Wrap in `act()` yourself. */
   resize(width: number, notify?: boolean): void;
@@ -56,10 +50,7 @@ export interface ToolbarLayoutHandle {
   getObservers(): readonly ToolbarLayoutObserver[];
   /** Fires every observer with one measured entry per observed target. */
   flush(): void;
-  /**
-   * Retires this install. Idempotent and order-independent: the globals come
-   * back only once every install has been restored.
-   */
+  /** Retires this install. Idempotent, and safe in any order. */
   restore(): void;
 }
 
@@ -84,28 +75,16 @@ interface Install {
 }
 
 interface Baseline {
-  /** The slot's own descriptor before the first install wrote to it, if any. */
   measurer: PropertyDescriptor | undefined;
   resizeObserver: typeof ResizeObserver | undefined;
   hadResizeObserver: boolean;
 }
 
-/** Live installs, most recent last. The topmost one answers every measurement. */
+/** Most recent last. The topmost one answers every measurement. */
 const stack: Install[] = [];
 let baseline: Baseline | null = null;
 
-/**
- * Core's measurer slot. The key is re-derived via `Symbol.for` rather than
- * imported, so this file can reach the slot without a relative value import
- * into `../core/*` (see `src/testing/index.ts`) and without core publishing an export for it.
- *
- * Like `globalThis.ResizeObserver`, it's restored per install *cycle*, not per
- * install: one `Measurer` is registered when the stack becomes non-empty and
- * `baseline` comes back once it empties, so an out-of-order `restore()` can't
- * put back a stale value. The registered object holds no state and reads
- * `current()` per call, so a `Measurer` a test registered before the first
- * install is restored intact, not clobbered.
- */
+/** Core's measurer slot, re-derived because this file may not value-import core. */
 const MEASURER_SLOT = Symbol.for("@nejcm/dev-toolbar.measurer");
 const globals = globalThis as {
   ResizeObserver?: typeof ResizeObserver;
@@ -115,9 +94,8 @@ const globals = globalThis as {
 const current = (): Install | undefined => stack[stack.length - 1];
 
 /**
- * Bound to whichever install was topmost at construction, so `handle.flush()`
- * fires observers created under that handle even after a later install is
- * pushed on top of it.
+ * Bound to the install that was topmost at construction, so `handle.flush()` still fires it after a
+ * later install.
  */
 class FakeResizeObserver implements ResizeObserver {
   private readonly entry: Observer;
@@ -153,29 +131,18 @@ function readPx(raw: string): number | undefined {
 }
 
 /**
- * The install's own width for an item host, keyed by extension id. Shared by
- * `measurer.itemWidth()` and `rectOf()` so a delivered rectangle reports the
- * *configured* number — the own-`offsetWidth` preference stays in
- * `itemWidth()` alone, since routing delivery through it would leak a test's
- * per-chip override into the entry's geometry.
+ * The configured width only: a test's own `offsetWidth` override must not reach a delivered entry.
  */
 const configuredItemWidth = (host: HTMLElement): number => {
   const install = current();
-  // `data-dtb-ext-id` is documented contract (docs/architecture.md).
   const id = host.dataset["dtbExtId"];
   return install && id ? (install.itemWidths.get(id) ?? install.defaultItemWidth) : 0;
 };
 
-/**
- * What core measures through while an install is live: the topmost install's
- * state, read `current()` per call and never captured.
- */
 const measurer: Measurer = {
   barWidth: () => current()?.barWidth ?? 0,
   itemWidth(host) {
-    // An own `offsetWidth` on the host wins over the install's widths — how a
-    // test gives one chip a width that changes with the layout
-    // (`src/core/__tests__/overflow.test.tsx`).
+    // A test can give one chip its own width this way.
     if (Object.hasOwn(host, "offsetWidth")) return host.offsetWidth;
     return configuredItemWidth(host);
   },
@@ -185,18 +152,16 @@ const measurer: Measurer = {
     const region = bar.querySelector<HTMLElement>('[data-dtb-part="region"]');
     if (!region) return undefined;
     const gap = current()?.gap;
-    // Non-finite reads as "unresolved" rather than as a pixel count, matching
-    // core's own `readPx` for a real computed style.
+    // Non-finite reads as "unresolved", matching core's `readPx`.
     if (gap !== undefined) return Number.isFinite(gap) ? gap : undefined;
-    // No `getComputedStyle`: read as "unresolved" so core keeps its existing
-    // value instead of throwing, same as `domMeasurer`.
+    // Reads as "unresolved", like `domMeasurer`, instead of throwing.
     if (typeof getComputedStyle !== "function") return undefined;
     const style = getComputedStyle(region);
     return readPx(style.columnGap || style.gap);
   },
   padding(bar) {
     const paddingX = current()?.paddingX;
-    // `paddingX` is per side; core wants both, as `paddingLeft + paddingRight`.
+    // `paddingX` is per side; core wants both.
     if (paddingX !== undefined) return (Number.isFinite(paddingX) ? paddingX : 0) * 2;
     if (typeof getComputedStyle !== "function") return undefined;
     const style = getComputedStyle(bar);
@@ -204,8 +169,7 @@ const measurer: Measurer = {
   },
   height: () => current()?.rootHeight ?? 0,
   observe(notify) {
-    // Load-bearing: a test that stubs `ResizeObserver` away under a live
-    // install asserts core falls back to `window.resize`, so this must too.
+    // A test that stubs `ResizeObserver` away asserts that core falls back to `window.resize`.
     if (typeof ResizeObserver === "undefined") return undefined;
     const observer = new FakeResizeObserver(() => notify());
     let observed = new Set<Element>();
@@ -229,18 +193,7 @@ const measurer: Measurer = {
 };
 
 /**
- * The rectangle an entry carries for one target. Core's own `notify` is
- * zero-argument and never reads this, but a *consumer's* mount effect may
- * construct a `ResizeObserver` under a live install
- * (`__tests__/lifecycle.test.tsx` pins that), so a zero rectangle there would
- * be silently wrong rather than loudly absent — hence real geometry here,
- * read straight from `measurer` (the `item` branch uses
- * `configuredItemWidth()` directly, to keep the own-`offsetWidth` preference
- * out of delivery).
- *
- * Returns `DOMRectReadOnly` to match a real `ResizeObserverEntry`: its edges
- * serialize via `toJSON()`, but `Object.keys`/spread see nothing, since
- * geometry lives on prototype accessors.
+ * Core never reads this, but a consumer's own `ResizeObserver` may, so it carries real geometry.
  */
 const rectOf = (target: Element): DOMRectReadOnly => {
   const part = target.getAttribute("data-dtb-part");
@@ -257,12 +210,10 @@ const rectOf = (target: Element): DOMRectReadOnly => {
   return new DOMRectReadOnly(0, 0, 0, 0);
 };
 
-/** Fires one observer with one measured entry per target. */
 function deliver(observer: Observer): void {
   const entries = Array.from(observer.targets, (target): ResizeObserverEntry => ({
     target,
-    // A fresh instance per entry, evaluated at delivery: an entry a consumer
-    // captured at one flush keeps the numbers it was delivered with.
+    // Fresh per entry, so a captured entry keeps the numbers it was delivered with.
     contentRect: rectOf(target),
     borderBoxSize: [],
     contentBoxSize: [],
@@ -271,7 +222,6 @@ function deliver(observer: Observer): void {
   if (entries.length > 0) observer.callback(entries, observer.instance);
 }
 
-/** Claims the two globals an install answers through, saving what was there. */
 function patch(): void {
   baseline = {
     measurer: Object.getOwnPropertyDescriptor(globals, MEASURER_SLOT),
@@ -321,21 +271,13 @@ function deactivate(install: Install): void {
   if (stack.length === 0) unpatch();
 }
 
-/** Handle → install, so the internals below need no field on the public type. */
 const installs = new WeakMap<ToolbarLayoutHandle, Install>();
 
 /**
- * Installs the fake layout. Always pair with `restore()` — an `afterEach` is
- * the usual home, `cleanupToolbar()` the safety net, and
- * `renderWithToolbar({ layout: … })` does it for you, tied to the React tree.
+ * Installs the fake layout. Always pair with `restore()` or `cleanupToolbar()`;
+ * `renderWithToolbar({ layout: … })` does it for you.
  *
- * Nested installs stack: the most recent answers measurements, and restoring
- * it hands measurement back to the one underneath.
- *
- * No DOM read is patched — core reads the fake through its measurer slot, so
- * your own width/style stubs keep working under a live install. The
- * `ResizeObserver` stub stays, since jsdom ships none and consumer code
- * constructs one directly.
+ * Installs stack: the most recent answers, and restoring it hands back to the one underneath.
  */
 export function installToolbarLayout(
   options: InstallToolbarLayoutOptions = {},
@@ -400,17 +342,13 @@ export function installToolbarLayout(
   return handle;
 }
 
-/**
- * Internal. Re-pushes a handle whose `restore()` has already run. Used by
- * `renderWithToolbar`'s layout-owner effect so a StrictMode double-invoked
- * effect (mount → cleanup → mount) ends up installed, not restored.
- */
+/** Internal. Re-installs after a StrictMode mount, cleanup, mount. */
 export function reinstallToolbarLayout(handle: ToolbarLayoutHandle): void {
   const install = installs.get(handle);
   if (install) activate(install);
 }
 
-/** Internal. Retires every live install. The engine behind `cleanupToolbar()`. */
+/** Internal. Retires every live install. */
 export function restoreToolbarLayouts(): void {
   while (stack.length > 0) {
     // Top down, so the last `deactivate` is the one that unpatches.

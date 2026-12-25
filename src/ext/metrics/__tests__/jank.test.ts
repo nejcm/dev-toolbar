@@ -45,11 +45,8 @@ function installFrames(): Frames {
       callback = null;
     },
   });
-  // rAF timestamps and `performance.now()` share an origin in a browser, and
-  // the collector compares visibility-change times against frame timestamps —
-  // so the fake clock has to drive both. The epsilon puts an event fired
-  // between two ticks strictly after the frame that preceded it, as a real
-  // one is.
+  // rAF timestamps and `performance.now()` share an origin in a browser, so the fake clock drives
+  // both. The epsilon puts an event between two ticks strictly after the earlier frame.
   vi.spyOn(performance, "now").mockImplementation(() => timestamp + 0.001);
   return state;
 }
@@ -149,10 +146,7 @@ describe("jank collector — rAF present", () => {
   });
 
   it("calibrates a 30 Hz display without treating every frame as dropped", () => {
-    /**
-     * The fixed 60 Hz budget classified every ordinary 33.33 ms frame as one
-     * dropped frame, leaving a 30 Hz display permanently bad.
-     */
+    /** Regression: a fixed 60 Hz budget left a 30 Hz display permanently bad. */
     const frames = installFrames();
     const clock = { t: 0 };
     const collector = createJankCollector();
@@ -181,8 +175,8 @@ describe("jank collector — rAF present", () => {
 
   it("reports calibration progress while active frames warm the budget", () => {
     /**
-     * Calibration deliberately withholds its first 120 intervals from jank
-     * history, so the empty history used to label active startup as idle.
+     * Calibration withholds its first 120 intervals from the history. Regression: that labelled
+     * active startup as idle.
      */
     const frames = installFrames();
     const clock = { t: 0 };
@@ -203,8 +197,7 @@ describe("jank collector — rAF present", () => {
 
   it("ignores a janky startup when calibrating the frame budget", () => {
     /**
-     * A median over the first 30 deltas adopted startup stalls as the display
-     * cadence. Calibration must use the later stable majority instead.
+     * Regression: a median over the first 30 deltas took startup stalls for the display's cadence.
      */
     const frames = installFrames();
     const clock = { t: 0 };
@@ -264,9 +257,7 @@ describe("jank collector — rAF present", () => {
 
   it("discards an idle gap instead of calling it a hundred dropped frames", () => {
     /**
-     * Was a bare two-second gap. A gap with no visibility change in it is now
-     * a stall rather than idleness, so the tab has to actually go away for
-     * this to be the idle case it was always meant to describe.
+     * A gap with no visibility change is a stall, so the tab has to go away for this to be idle.
      */
     const frames = installFrames();
     const clock = { t: 0 };
@@ -277,7 +268,6 @@ describe("jank collector — rAF present", () => {
     frames.tick(16);
     clock.t += 16;
     frames.tick(16);
-    // The machine slept for two seconds with the tab backgrounded.
     hide();
     show();
     clock.t += 2000;
@@ -292,10 +282,8 @@ describe("jank collector — rAF present", () => {
 
   it("discards a tab switch shorter than the idle gap", () => {
     /**
-     * `document.visibilityState` was read inside the rAF callback, which the
-     * browser only runs once the tab is visible again — so it was always
-     * "visible" and a 600 ms trip to another tab was booked as ~35 dropped
-     * frames. Only the visibilitychange listener can see it.
+     * Regression: `visibilityState` was read inside the rAF callback, which only runs once the tab
+     * is visible again, so a tab switch was booked as dropped frames.
      */
     const frames = installFrames();
     const clock = { t: 0 };
@@ -321,10 +309,7 @@ describe("jank collector — rAF present", () => {
   });
 
   it("records a stall while the tab stayed visible instead of silently dropping it", () => {
-    /**
-     * A 1.2 s blocked main thread is the worst jank there is, and used to be
-     * discarded as "idle" — missing from the ratio and from the worst frame.
-     */
+    /** Regression: a 1.2 s blocked main thread was discarded as "idle". */
     const frames = installFrames();
     const clock = { t: 0 };
     const collector = createJankCollector({ frameMs: 1000 / 60 });
@@ -342,14 +327,13 @@ describe("jank collector — rAF present", () => {
     expect(detail["Stalls >1 s (session)"]).toBe("1");
     expect(detail["Frames discarded as idle"]).toBe("0");
     expect(detail["Longest stall (session)"]).toBe("1200 ms");
-    // Its own row: a stall is not a frame, and a debugger pause landing here
-    // must not become the session's worst frame for the rest of the session.
+    // A stall is not a frame, so it gets its own row and never becomes the worst frame.
     expect(detail["Worst frame (session)"]).toBe("16.0 ms");
-    // One 16 ms interval of active time, not the 1.2 s stall that followed it.
+    // One 16 ms interval of active time, not the stall that followed it.
     expect(
       (collector.diagnostics(clock.t) as { effectiveWindowMs: number }).effectiveWindowMs,
     ).toBe(16);
-    // Deliberately outside the ratio: one stall would otherwise peg it.
+    // Outside the ratio, which one stall would otherwise peg.
     expect(detail["Dropped frames"]).toBe("0");
     expect(view.display).toBe("0.0%");
     expect(view.hint).toContain("counted separately");
@@ -371,9 +355,8 @@ describe("jank collector — rAF present", () => {
 
   it("writes off a gap past the stall ceiling instead of enshrining a breakpoint", () => {
     /**
-     * A debugger paused on a breakpoint and a modal `alert` fire no
-     * `visibilitychange`, so a 45 s pause arrived looking exactly like a
-     * blocked main thread and became the session's longest stall forever.
+     * A debugger pause and a modal `alert` fire no `visibilitychange`, so a 45 s pause looked like
+     * a blocked main thread.
      */
     const frames = installFrames();
     const clock = { t: 0 };
@@ -389,8 +372,7 @@ describe("jank collector — rAF present", () => {
 
     const view = collector.read(clock.t);
     const detail = Object.fromEntries(view.detail);
-    // No stall row at all: the pending view only grows one once a stall has
-    // actually been recorded, and this gap was written off as absent.
+    // The gap was written off as absent, so no stall row appears.
     expect(detail["Stalls >1 s (session)"]).toBeUndefined();
     expect(detail["Frames discarded as idle"]).toBe("1");
     expect(collector.diagnostics(clock.t)).toMatchObject({
@@ -403,10 +385,7 @@ describe("jank collector — rAF present", () => {
   });
 
   it("counts a stall that happens while the frame budget is still calibrating", () => {
-    /**
-     * Stall detection runs before the calibration branch on purpose: a block
-     * during warm-up is still a block. Only the pacing history skips it.
-     */
+    /** A block during warm-up is still a block, so stall detection runs before calibration. */
     const frames = installFrames();
     const clock = { t: 0 };
     const collector = createJankCollector();
@@ -433,10 +412,8 @@ describe("jank collector — rAF present", () => {
 
   it("attributes a visibility change to the delta that spans it, not the next one", () => {
     /**
-     * A one-shot boolean was eaten by the ordinary frame already queued behind
-     * the `hidden` event, and the 3 s gap that followed was then booked as a
-     * stall. Each change is timed instead, and only the delta containing it is
-     * discarded.
+     * Regression: a one-shot boolean was used up by the frame already queued behind the `hidden`
+     * event. Each change is timed instead.
      */
     const frames = installFrames();
     const clock = { t: 0 };
@@ -448,7 +425,7 @@ describe("jank collector — rAF present", () => {
     clock.t += 16;
     frames.tick(16);
     hide();
-    // The BeginMainFrame already in flight when the tab went away.
+    // The frame already in flight when the tab went away.
     clock.t += 16;
     frames.tick(16);
     show();
@@ -484,12 +461,8 @@ describe("jank collector — rAF present", () => {
 
   it("discards a return whose marker is timed after the frame that spans it", () => {
     /**
-     * The rAF timestamp is the frame's BeginFrame time, stamped before the
-     * callback runs, while the listener records `performance.now()`. If the
-     * main thread processes the visibility IPC after that stamp, the "visible"
-     * marker reads *later* than the frame explaining the gap. A drain bounded
-     * by the frame timestamp left it in the list, `visibilityState` already
-     * said "visible", and a 1.2 s tab switch was booked as a stall.
+     * The rAF timestamp is stamped before the callback runs, so the "visible" marker can read later
+     * than the frame that explains the gap. Regression: a tab switch was then booked as a stall.
      */
     const frames = installFrames();
     const clock = { t: 0 };
@@ -501,12 +474,10 @@ describe("jank collector — rAF present", () => {
     clock.t += 16;
     frames.tick(16);
     hide();
-    // The BeginMainFrame already in flight when the tab went away eats the
-    // `hidden` marker, exactly as it does in a browser.
+    // The frame already in flight eats the `hidden` marker, as in a browser.
     clock.t += 16;
     frames.tick(16);
-    // The tab comes back. The next frame's BeginFrame time is 48 + 1200, and
-    // the marker lands just after it.
+    // The next frame's BeginFrame time is 48 + 1200, and the marker lands just after it.
     vi.mocked(performance.now).mockReturnValueOnce(1248.5);
     show();
     clock.t += 1200;
@@ -521,9 +492,8 @@ describe("jank collector — rAF present", () => {
 
   it("discards a throttled delta observed while the tab is still hidden", () => {
     /**
-     * Background throttling produces ~1 s deltas with no further visibility
-     * event; the callback that observes them runs while `visibilityState` is
-     * still "hidden", which is the one reading that proves something.
+     * Background throttling produces ~1 s deltas with no further event, while `visibilityState`
+     * still reads "hidden".
      */
     const frames = installFrames();
     const clock = { t: 0 };
@@ -579,8 +549,8 @@ describe("jank collector — rAF present", () => {
 
   it("retains a full window of frames on a 120 Hz display", () => {
     /**
-     * `historySize` was a flat 360 frames — three seconds at 120 Hz — while
-     * the panel went on printing "Window: 5 s".
+     * Regression: `historySize` was a flat 360 frames, three seconds at 120 Hz, under a "Window: 5
+     * s" label.
      */
     const frames = installFrames();
     const clock = { t: 0 };
@@ -597,7 +567,7 @@ describe("jank collector — rAF present", () => {
 
     const detail = Object.fromEntries(collector.read(clock.t).detail);
     expect(detail["Window"]).toBe("5 s");
-    // 5 s at 120 Hz, not the 360 frames the old default retained.
+    // 5 s at 120 Hz.
     expect(Number(detail["Frames in window"])).toBeGreaterThan(590);
     controller.abort();
   });
@@ -617,8 +587,7 @@ describe("jank collector — rAF present", () => {
 
     const detail = Object.fromEntries(collector.read(clock.t).detail);
     expect(detail["Frames in window"]).toBe("10");
-    // 10 retained intervals of 16 ms is 160 ms of coverage, not the 144 ms a
-    // span measured from the oldest frame's *end* would report.
+    // 10 intervals of 16 ms cover 160 ms, not the 144 ms measured from the oldest frame's end.
     expect(detail["Window"]).toBe("0.2 s");
     controller.abort();
   });

@@ -1,20 +1,18 @@
-/**
- * The JSON-serialisable data published by `/ext/agent`. It touches no globals,
- * so the module remains safe to evaluate during SSR.
- */
 import type { CommandInputSchema, ExtensionDiagnostics } from "../../core/contract";
 
-/** One aggregated command, flattened to data. Invocation is only through `runCommand`. */
+/** One aggregated command, as data. */
 export interface AgentCommandView {
   id: string;
   label: string;
-  /** Prose for a reader deciding whether to call this (contract v2). Absent when the command declares none. */
+  /**
+   * What the command does, for a reader deciding whether to call it. Absent when it declares none.
+   */
   description?: string;
   group?: string;
   keywords?: readonly string[];
   /** Display-only hint, e.g. `"Mod+Shift+F"`. Core does not bind it. */
   shortcut?: string;
-  /** What to pass as `runCommand`'s second argument. `/ext/command-menu` skips these commands. */
+  /** What to pass as `runCommand`'s second argument. */
   input?: CommandInputSchema;
 }
 
@@ -22,39 +20,24 @@ export interface AgentCommandView {
 export interface AgentBarItemView {
   /** `data-dtb-ext-id`. */
   id: string;
-  /** `"start"` or `"end"`. */
   align: string | null;
   /** True when this extension's panel is the open one. */
   panelOpen: boolean;
 }
 
-/**
- * Shell-level facts (the chrome, not an extension). Nothing publishes these
- * through `diagnostics()` since the shell is core and has no extension to
- * speak for it, so the bridge reads them off the root node — the one DOM
- * read in the whole design.
- */
+/** Facts about the toolbar itself rather than an extension, read off its root node. */
 export interface AgentShellView {
   /**
-   * False when no root carrying this `instanceId` is in the document — also
-   * what a *hidden* bar looks like, since core removes rather than hides it.
-   * `AgentSnapshot.visible` tells the two apart.
+   * False when no root with this `instanceId` is in the document. A hidden bar looks the same: read
+   * `AgentSnapshot.visible` to tell them apart.
    */
   mounted: boolean;
   position: string | null;
   density: string | null;
   colorScheme: string | null;
-  /**
-   * The per-instance CSS custom property core publishes on
-   * `document.documentElement`. The unsuffixed `--dev-toolbar-height` is
-   * published only while this is the sole mounted instance, so it is
-   * deliberately not reported here.
-   */
+  /** The per-instance CSS custom property on `document.documentElement`. */
   heightVariable: { name: string; value: string | null };
-  /**
-   * Only what is still *in* the bar. A collapsed extension moves into the
-   * `···` menu, so an id missing here is either collapsed or has no bar item.
-   */
+  /** What is still in the bar. An id missing here has collapsed or has no bar item. */
   bar: readonly AgentBarItemView[];
   overflow: AgentOverflowView;
   settings: AgentSettingsView;
@@ -67,7 +50,10 @@ export interface AgentOverflowView {
   present: boolean;
   /** True while the `···` menu is open. */
   open: boolean;
-  /** Collapsed extensions, **only while the menu is open** — closed is `[]`, not "nothing collapsed"; read `present` for that. */
+  /**
+   * Collapsed extensions, only while the menu is open. Read `present` to ask whether anything
+   * collapsed.
+   */
   items: readonly string[];
 }
 
@@ -78,7 +64,7 @@ export interface AgentSettingsView {
   open: boolean;
 }
 
-/** The whole agent-visible state of one mounted toolbar. */
+/** The agent-visible state of one mounted toolbar. */
 export interface AgentSnapshot {
   /** The `instanceId` of the `<DevToolbar>` this handle belongs to. */
   instanceId: string;
@@ -86,37 +72,31 @@ export interface AgentSnapshot {
   contractVersion: number;
   /** `api.isVisible()` — whether the bar is currently shown. */
   visible: boolean;
-  /** Mirrors `AgentBridgeOptions.allowRun`, so a caller can tell why `runCommand` is missing. */
+  /** Mirrors `AgentBridgeOptions.allowRun`, to explain a missing `runCommand`. */
   allowRun: boolean;
   commands: readonly AgentCommandView[];
-  /** Position, density, colour scheme, the height variable, and bar membership. */
   shell: AgentShellView;
   /**
-   * One entry per present, non-hidden extension, redacted again on the way
-   * out. `status: "absent"` distinguishes "had nothing to say" from "blew
-   * up" — the difference between a clean run and a clean run that only read
-   * half the roster.
+   * One entry per present, non-hidden extension. `status: "absent"` means it had nothing to say,
+   * not that it failed.
    */
   diagnostics: readonly ExtensionDiagnostics[];
 }
 
-/** Result of `runCommand`; command failures are values so an agent can branch on them. */
+/** Result of `runCommand`. Failures are values, so an agent can branch on them. */
 export type AgentRunResult =
-  /** Whatever `run()` returned, redacted like every other read; `undefined` for commands that return nothing. Must be `structuredClone`-able to survive `page.evaluate`. */
+  /** Whatever `run()` returned, redacted. Must survive `structuredClone` for `page.evaluate`. */
   | { ok: true; result?: unknown }
   | { ok: false; reason: "unknown-command" }
-  /** The toolbar this handle belonged to has unmounted; nothing was run. */
+  /** The toolbar has unmounted; nothing was run. */
   | { ok: false; reason: "torn-down" }
   | { ok: false; reason: "threw"; error: string; errorName?: string };
 
 /**
  * One mounted toolbar, as an agent sees it.
  *
- * `runCommand` is **absent**, not merely refusing, when `allowRun` is off.
- * A handle captured before its toolbar unmounted refuses everything after:
- * `read()` and `listCommands()` **throw** (an empty snapshot would be
- * indistinguishable from a live, empty toolbar), and `runCommand()` resolves
- * `{ ok: false, reason: "torn-down" }`.
+ * After its toolbar unmounts, `read()` and `listCommands()` throw, and `runCommand()` resolves `{
+ * ok: false, reason: "torn-down" }`.
  */
 export interface AgentHandle {
   readonly instanceId: string;
@@ -124,41 +104,29 @@ export interface AgentHandle {
   readonly allowRun: boolean;
   listCommands(): readonly AgentCommandView[];
   read(): AgentSnapshot;
-  /**
-   * Present only when `allowRun` is `true`. `input` is handed to the
-   * command's `run()` unchanged; a refusal arrives as
-   * `{ ok: false, reason: "threw", error }` rather than a rejection.
-   */
+  /** Present only when `allowRun` is `true`. `input` reaches the command's `run()` unchanged. */
   runCommand?(id: string, input?: unknown): Promise<AgentRunResult>;
 }
 
-/**
- * The object installed at `globalName`. Keyed by `instanceId` rather than
- * being a singleton: core supports several mounted roots, and a singleton
- * would let the last mount silently win.
- */
+/** The object installed at `globalName`, keyed by `instanceId`. */
 export interface AgentRegistry {
   /** Shape version of this object, independent of `CONTRACT_VERSION`. */
   readonly protocolVersion: number;
   /** Live map; a handle is deleted from it when its toolbar unmounts. */
   readonly instances: Record<string, AgentHandle>;
-  /**
-   * The only mounted instance. Throws — with the ids to pick from — when there
-   * is not exactly one, rather than guessing which toolbar was meant.
-   */
+  /** The only mounted instance. Throws, naming the ids, when there is not exactly one. */
   readonly default: AgentHandle;
 }
 
 /**
  * Bumped when the shape of `AgentRegistry` or `AgentHandle` changes.
  *
- * **2**: `runCommand` takes an `input` argument and resolves `result`, and
- * `AgentCommandView` carries `description` and `input` (contract v2). Both
- * additions; a reader written against 1 keeps working.
+ * `2` added `input` and `result` to `runCommand`, and `description` and `input` to
+ * `AgentCommandView`. A reader written against `1` keeps working.
  */
 export const AGENT_PROTOCOL_VERSION = 2;
 
-/** Default global name. Discoverable on purpose — obscurity is not a control. */
+/** Default global name. */
 export const DEFAULT_GLOBAL_NAME = "__DEV_TOOLBAR__";
 
 /** Prefix for everything this extension logs. Also the bundle's marker. */

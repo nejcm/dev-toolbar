@@ -1,13 +1,6 @@
 /**
- * The scan, the masking and the highlight geometry. [dev-toolbar/ext/a11y]
- *
- * axe runs only when `scan()` is called — never on a timer. axe's results are
- * foreign data on their way into a bug report, so every string is masked:
- * snippet text through `redactText()`, everything else (selectors, summaries,
- * rule ids, thrown reasons) through `/runtime`'s `redactProse()`. An HTML
- * snippet is the sharpest edge — `<input type="password" value="...">` is
- * exactly what axe flags — so attribute values survive only for the
- * attributes accessibility is about.
+ * axe's results are foreign data on their way into a bug report, so every string is masked. An HTML
+ * snippet is the sharpest edge: `<input type="password" value="...">` is exactly what axe flags.
  */
 import {
   UNREADABLE,
@@ -34,14 +27,12 @@ import type {
 
 export const DEFAULT_NODE_LIMIT = 5;
 
-/** `loadOn`'s default: import the peer when the toolbar mounts. */
 export const DEFAULT_LOAD_ON: NonNullable<A11yRuntimeOptions["loadOn"]> = "start";
 
 /** Everything the toolbar draws, and the toolbar itself, is not the app's markup. */
 export const TOOLBAR_EXCLUDE = "[data-dev-toolbar]";
 
-// Everything else — `value`, every `data-*`, anything a framework invented —
-// is masked: the flagged element is often the one holding the secret.
+// Every other attribute is masked: the flagged element is often the one holding the secret.
 const KEPT_ATTRIBUTES = new Set([
   "id",
   "class",
@@ -74,9 +65,8 @@ const KEPT_ATTRIBUTES = new Set([
   "height",
 ]);
 
-// Kept attributes whose value *is* a URL: the whole value goes through the URL
-// redactor rather than only its `scheme://` substrings, since a relative
-// `href="/reset?token=…"` is the common SPA shape a substring pass would miss.
+// The whole value goes through the URL redactor: a substring pass would miss a relative
+// `href="/reset?token=…"`.
 const URL_ATTRIBUTES = new Set(["href", "src"]);
 
 const asArray = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
@@ -87,9 +77,8 @@ const asRecord = (value: unknown): Readonly<Record<string, unknown>> =>
 const asText = (value: unknown): string | null => (typeof value === "string" ? value : null);
 
 /**
- * `url` when it navigates to an `http:`/`https:` page (relative references
- * included), otherwise `null`. React only warns on a `javascript:` `href`, so
- * the scheme is checked here, before the value can reach a link.
+ * `url` when it navigates to an `http:`/`https:` page, otherwise `null`. React only warns on a
+ * `javascript:` `href`.
  */
 function webLink(url: string): string | null {
   try {
@@ -100,8 +89,7 @@ function webLink(url: string): string | null {
   }
 }
 
-// axe's own snippet truncation stops at the start tag plus a little; a single
-// attribute can still carry a hundred kilobytes into the report.
+// A single attribute can carry a hundred kilobytes into the report.
 const TEXT_LIMIT = 4096;
 
 // axe nests a selector array inside `target` when the element is in a shadow root.
@@ -115,22 +103,19 @@ interface Masks {
 const isSpace = (char: string): boolean =>
   char === " " || char === "\t" || char === "\n" || char === "\r" || char === "\f";
 
-// A truncated run must never emit half a token: `redact()` matches whole
-// values, and half a credential is still one.
+// `redact()` matches whole values, so half a credential would pass through.
 const head = (text: string): string => {
   const cut = text.slice(0, TEXT_LIMIT);
   const lastSpace = cut.search(/\s\S*$/);
   return lastSpace === -1 ? "" : cut.slice(0, lastSpace);
 };
 
-// Truncated before masking, not after: regexing 100 KB of markup takes seconds.
+// Truncated before masking: regexing 100 KB of markup takes seconds.
 const maskText = (text: string, mask: (value: string) => string): string =>
   text.length <= TEXT_LIMIT ? mask(text) : `${mask(head(text))}… [truncated]`;
 
-// Walks the markup instead of matching `<[^>]*>`: a regex would end
-// `data-secret="a>SECRET"` at the inner `>` and carry the tail through
-// unmasked. `null` means "not confidently parseable"; the caller drops the
-// snippet rather than emit it raw.
+// A `<[^>]*>` regex would end `data-secret="a>SECRET"` at the inner `>` and leak the tail. `null`
+// means "not confidently parseable", and the caller drops the snippet.
 const readTag = (
   html: string,
   start: number,
@@ -211,7 +196,7 @@ const readTag = (
       while (i < html.length && !isSpace(html.charAt(i)) && html.charAt(i) !== ">") i += 1;
       raw = html.slice(valueStart, i);
     }
-    // Too long to have a11y use, and truncating could split a token, so dropped whole.
+    // Dropped whole, because truncating could split a token.
     const value = raw.length > TEXT_LIMIT ? "[redacted]" : masks.attribute(name, raw);
     out += ` ${name}="${value.replace(/"/g, "&quot;")}"`;
   }
@@ -260,41 +245,30 @@ const queueOnEngine = (engine: AxeLike, run: () => Promise<unknown>): Promise<un
 };
 
 export interface A11yRuntimeOptions {
-  /**
-   * axe's `context`. Default excludes the toolbar's own DOM — the bar is not
-   * the app, and its chrome would otherwise show up as the app's violations.
-   */
+  /** axe's `context`. The default excludes the toolbar's own DOM. */
   context?: unknown;
   /**
-   * Merged into axe's run options, so `runOnly`, `resultTypes` and the rest pass
-   * through. `resultTypes` always gains `"violations"`: axe truncates an
-   * omitted type's nodes to one, and `nodeCount` is documented exact.
+   * Merged into axe's run options. `resultTypes` always gains `"violations"`, because axe truncates
+   * an omitted type's nodes to one.
    */
   axeOptions?: Readonly<Record<string, unknown>>;
   /** Rule configuration, axe's own `{ [ruleId]: { enabled } }` shape. Wins over `axeOptions.rules`. */
   rules?: Readonly<Record<string, { enabled: boolean }>>;
   /**
-   * How axe is obtained. The default is `import("axe-core")`, the optional
-   * peer. Pass your own to hand over an already-loaded copy, or a stub in a test.
+   * How axe is obtained. Default `import("axe-core")`. Pass your own to hand over a loaded copy, or
+   * a stub in a test.
    */
   load?: () => Promise<AxeLike>;
   redactOptions?: RedactOptions;
   /** Elements reported per violated rule. Default `5`; the count is always exact. */
   nodeLimit?: number;
   now?: () => number;
-  /**
-   * Scan once as soon as the extension starts. Default `false`: a scan is
-   * expensive and the first paint is the worst moment to spend it.
-   */
+  /** Scan once as soon as the extension starts. Default `false`: a scan is expensive. */
   scanOnStart?: boolean;
   /**
-   * When the axe-core peer is imported. `"start"` (default) imports it at
-   * mount, so the panel can say "not installed" before anyone clicks a button
-   * that cannot work — at the cost of the peer's chunk (~160 KB gzipped) on
-   * every page load. `"scan"` defers the import to the first `scan()`.
-   *
-   * `scanOnStart: true` still imports at start under `loadOn: "scan"`, since a
-   * scan was asked for and a scan needs axe.
+   * When the axe-core peer is imported. `"start"` (default) imports it at mount, so the panel can
+   * say "not installed" early, at the cost of about 160 KB gzipped on every page load. `"scan"`
+   * waits for the first scan, including one from `scanOnStart`.
    */
   loadOn?: "start" | "scan";
 }
@@ -303,10 +277,8 @@ export interface A11yRuntime {
   readonly store: ThrottledStore<A11ySnapshot>;
   start(api: ExtensionRuntimeApi): () => void;
   /**
-   * Runs axe. Resolves with the same report the panel renders; never rejects.
-   * Passes are serialised per axe copy, so runtimes sharing one engine queue
-   * rather than meeting axe's own "already running" error — which also means a
-   * `run` that never settles blocks every later scan on that engine.
+   * Runs axe and resolves with the report the panel renders; never rejects. Scans are serialised
+   * per axe copy, so a `run` that never settles blocks every later scan on it.
    */
   scan(): Promise<A11yReport>;
   /** The last report. Scans nothing. */
@@ -314,13 +286,10 @@ export interface A11yRuntime {
   /** Highlights one flagged element, or clears the highlight with `null`. */
   select(key: string | null): A11yReport;
   /**
-   * Drops the last scan and the highlight. A scan in flight is disowned, not
-   * cancelled — axe has no abort, so it runs to completion and its result is
-   * thrown away rather than repopulating the cleared report. One still queued
-   * behind another runtime's pass never starts.
+   * Drops the last scan and the highlight. axe has no abort, so a scan in flight finishes and its
+   * result is discarded.
    */
   clear(): A11yReport;
-  /** The report — the same object the panel renders. */
   diagnostics(): unknown;
 }
 
@@ -342,10 +311,8 @@ export function createA11yRuntime(options: A11yRuntimeOptions = {}): A11yRuntime
     loadOn = DEFAULT_LOAD_ON,
   } = options;
 
-  // Snapshotted on first use, not at construction: `redactOptions` is the
-  // caller's own object, and every other path reads it lazily too — spreading
-  // it here would let a caller who fills it in after `a11y()` returns see
-  // `href`/`src` masked differently from the attribute beside them.
+  // On first use, not at construction: the caller may fill in `redactOptions` after `a11y()`
+  // returns.
   let urlRedactOptionsCache: RedactTextOptions | null = null;
   const urlRedactOptions = (): RedactTextOptions =>
     (urlRedactOptionsCache ??= { ...redactOptions, url: true });
@@ -358,8 +325,7 @@ export function createA11yRuntime(options: A11yRuntimeOptions = {}): A11yRuntime
   let highlight: readonly A11yHighlightView[] = [];
   let inFlight: Promise<A11yReport> | null = null;
   let inFlightId = 0;
-  // Bumped by teardown, remount and `clear()` so a result nobody is waiting on
-  // any more cannot land on the state that replaced it.
+  // Bumped by teardown, remount and `clear()`, so a stale result cannot land on newer state.
   let generation = 0;
   let axe: AxeLike | null = null;
   let loading: Promise<AxeLike | null> | null = null;
@@ -373,8 +339,7 @@ export function createA11yRuntime(options: A11yRuntimeOptions = {}): A11yRuntime
     { intervalMs: 100 },
   );
 
-  // `immediate` for anything a person or agent just did — the throttle is for
-  // the scroll re-measure, where a result up to an interval late is fine.
+  // `immediate` for what a person or agent just did; the throttle is for the scroll re-measure.
   const publish = (immediate = false): void => {
     revision += 1;
     store.set({ revision, report, highlight, axeLoaded: axe !== null });
@@ -389,9 +354,7 @@ export function createA11yRuntime(options: A11yRuntimeOptions = {}): A11yRuntime
     return lower.startsWith("aria-") || KEPT_ATTRIBUTES.has(lower);
   };
 
-  // Outside the accessibility set, a value becomes `[redacted]` wholesale
-  // rather than tested for credential shape — a `value=` attribute has no a11y
-  // meaning, and the shape test is the part that has leaked before.
+  // Masked wholesale rather than tested for credential shape: the shape test has leaked before.
   const maskAttribute = (name: string, value: string): string => {
     if (!keepsValue(name)) return "[redacted]";
     return URL_ATTRIBUTES.has(name.toLowerCase())
@@ -422,8 +385,8 @@ export function createA11yRuntime(options: A11yRuntimeOptions = {}): A11yRuntime
     publish(true);
   };
 
-  // `default` first: a namespace re-exporting `run` is another key into the engine queue.
-  // The module object is foreign — a Proxy or getter can throw on inspection.
+  // `default` first: a namespace re-exporting `run` would be a second key into the engine queue.
+  // Inspecting the foreign module can throw.
   const defaultEngine = (module: Readonly<Record<string, unknown>>): AxeLike | null => {
     try {
       const fallback = module["default"];
@@ -495,9 +458,8 @@ export function createA11yRuntime(options: A11yRuntimeOptions = {}): A11yRuntime
       const path = targetPath(node["target"]);
       const key = selectionKey(rule, index);
       const selector = path.map((step) => step.join(SHADOW_STEP)).join(" ");
-      // A multi-step target is an iframe path; nothing in this document can
-      // follow one, so it is reported and left unhighlightable rather than
-      // mis-aimed. A single step may still cross open shadow roots.
+      // A multi-step target is an iframe path, which nothing in this document can follow, so it
+      // stays unhighlightable.
       const first = path[0];
       if (path.length === 1 && first !== undefined) {
         targets.set(key, { path: first, impact, label: rule });
@@ -582,7 +544,7 @@ export function createA11yRuntime(options: A11yRuntimeOptions = {}): A11yRuntime
   let detach: (() => void) | null = null;
   let observer: MutationObserver | null = null;
 
-  // A document-wide observer does not see into shadow roots, so every measure adds the path's current ones.
+  // A document-wide observer does not see into shadow roots.
   const observe = (root: Node): void =>
     observer?.observe(root, {
       childList: true,
@@ -706,9 +668,6 @@ export function createA11yRuntime(options: A11yRuntimeOptions = {}): A11yRuntime
     return report;
   };
 
-  // axe silently truncates a result type's nodes to one when `resultTypes`
-  // leaves it out; `nodeCount`/`nodeTotal` are documented exact, so violations
-  // are always requested in full.
   const runOptions = (): Record<string, unknown> => {
     const merged: Record<string, unknown> = {
       ...axeOptions,
@@ -737,8 +696,6 @@ export function createA11yRuntime(options: A11yRuntimeOptions = {}): A11yRuntime
     } catch (error) {
       failure = `${A11Y_MARKER} axe.run() threw — ${describe(error)}`;
     }
-    // Disowned by a teardown, remount or clear() — its result belongs to a
-    // report nobody holds any more.
     if (generation !== mine) return report;
     if (failure !== null) {
       report = { ...report, status: "failed", running: false, error: failure };
@@ -746,8 +703,8 @@ export function createA11yRuntime(options: A11yRuntimeOptions = {}): A11yRuntime
       unwatch();
       apply(raw, now() - started);
     } else {
-      // No `violations` array means this isn't axe's result — a confident zero
-      // would be the wrong answer, and nothing enforces the >=4.8 peer range at load time.
+      // Not axe's result: nothing enforces the peer range at load time, and a confident zero would
+      // be wrong.
       report = {
         ...report,
         status: "failed",
@@ -759,7 +716,7 @@ export function createA11yRuntime(options: A11yRuntimeOptions = {}): A11yRuntime
     return report;
   };
 
-  // Concurrent callers share one axe pass: axe refuses to run twice at once.
+  // Concurrent callers share one pass: axe refuses to run twice at once.
   const scan = (): Promise<A11yReport> => {
     if (inFlight !== null) return inFlight;
     inFlightId += 1;
@@ -774,8 +731,7 @@ export function createA11yRuntime(options: A11yRuntimeOptions = {}): A11yRuntime
     return inFlight;
   };
 
-  // Not cancelling: axe has no abort, so the pass keeps running and its result
-  // is dropped — the next caller starts fresh instead of joining it.
+  // axe has no abort: the pass runs on and its result is dropped.
   const disownScan = (): void => {
     generation += 1;
     inFlightId += 1;
@@ -805,8 +761,7 @@ export function createA11yRuntime(options: A11yRuntimeOptions = {}): A11yRuntime
       if (loadOn === "scan") {
         if (scanOnStart) void scan();
       } else {
-        // The import, not a scan, so the panel can say "not installed" before
-        // anyone clicks a button that cannot work.
+        // Early, so the panel can say "not installed" before anyone clicks.
         void ensureAxe().then(
           (loaded) => {
             if (loaded !== null && scanOnStart && generation === mine) void scan();

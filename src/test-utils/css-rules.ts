@@ -1,14 +1,12 @@
 /**
- * A small CSS scanner for the stylesheet invariants in `__tests__`. Not a
- * full parser: any construct it doesn't recognise throws rather than
- * scanning to a vacuous pass.
+ * A small CSS scanner for the stylesheet tests. It throws on anything it doesn't model, so an
+ * invariant can't pass vacuously.
  */
 
 /** At-rules whose block holds further rules, and is therefore descended into. */
 const NESTING_AT_RULES = new Set(["layer", "media", "supports", "container", "scope"]);
 
-// The only statement forms this scanner passes over; everything else (`@import`
-// above all) throws rather than silently skipping it.
+// Everything else, `@import` above all, throws.
 const STATEMENT_AT_RULES = new Set(["charset", "layer"]);
 
 /** At-rules whose block holds no style rules, and is therefore skipped whole. */
@@ -27,22 +25,16 @@ export interface StyleRule {
   readonly prelude: string;
   /** The at-rule preludes it sits inside, outermost first. */
   readonly enclosing: readonly string[];
-  /**
-   * The text between the rule's braces, comments already replaced by a space.
-   * Raw, not parsed into declarations — a caller that needs them parses what
-   * it models and fails closed on the rest, the way this scanner does.
-   */
+  /** The text between the rule's braces, with comments replaced by a space. */
   readonly block: string;
 }
 
-// `quoted` marks string indices so structural checks can skip them — braces
-// and comment openers inside a quoted value are not structure.
+// `quoted` marks string indices: braces inside a quoted value are not structure.
 interface ScannedSource {
   readonly source: string;
   readonly quoted: readonly boolean[];
 }
 
-// Fails closed: an unterminated comment/string or an escape throws.
 function scanSource(css: string): ScannedSource {
   let source = "";
   const quoted: boolean[] = [];
@@ -108,10 +100,7 @@ function hasUnquoted(scanned: ScannedSource, char: string, from: number, to: num
   return false;
 }
 
-/**
- * Every style rule in `css`, descending through `@layer`, `@media` and the
- * other nesting at-rules. Throws on anything else it doesn't model.
- */
+/** Every style rule in `css`, descending through the nesting at-rules. */
 export function styleRules(css: string): StyleRule[] {
   const scanned = scanSource(css);
   const { source, quoted } = scanned;
@@ -205,11 +194,7 @@ export function splitTopLevel(text: string, separator: string): string[] {
   return parts.filter((part) => part !== "");
 }
 
-/**
- * The rightmost compound of a complex selector — the elements the rule
- * actually styles. Combinators inside `:where()`/`:not()` are not top-level,
- * so `:where(:not([data-dtb-embed] *))` stays part of its compound.
- */
+/** The rightmost compound: the elements the rule styles. */
 function subjectCompound(selector: string): string {
   let depth = 0;
   let start = 0;
@@ -224,16 +209,14 @@ function subjectCompound(selector: string): string {
   return selector.slice(start);
 }
 
-// Functional pseudo-classes taking a selector list where the subject matches
-// *some* branch: a condition holds only if every branch imposes it.
+// A condition holds only if every branch imposes it.
 const SELECTOR_LIST_PSEUDOS = new Set(["is", "where", "matches", "any"]);
 
-// A token inside `:not()`'s argument is never a positive condition on the
-// subject. The argument is still parsed, so unmodelled syntax throws.
+// Never a positive condition, but still parsed, so unmodelled syntax throws.
 const NEGATION_PSEUDOS = new Set(["not"]);
 
-// Recognised but say nothing about whether the subject is toolbar-owned;
-// their arguments are not parsed. Anything absent from all three sets throws.
+// Say nothing about whether the subject is toolbar-owned. Anything absent from all three sets
+// throws.
 const NEUTRAL_PSEUDOS = new Set([
   "active",
   "after",
@@ -292,7 +275,6 @@ const NEUTRAL_PSEUDOS = new Set([
   "visited",
 ]);
 
-/** Index just past the `close` matching the `open` character at `from`. */
 function matchingIndex(text: string, from: number, open: string, close: string): number {
   let depth = 0;
   for (let i = from; i < text.length; i += 1) {
@@ -306,10 +288,7 @@ function matchingIndex(text: string, from: number, open: string, close: string):
   throw new Error(`css-rules: unbalanced "${open}" in "${text}"; refusing to classify`);
 }
 
-/**
- * Strips quoted attribute values so a `[data-dtb-*]`-looking token inside one
- * isn't mistaken for a condition. An unterminated quote or escape throws.
- */
+/** So a `[data-dtb-*]`-looking token inside a quoted value isn't mistaken for a condition. */
 function stripStrings(selector: string): string {
   if (selector.includes("\\")) {
     throw new Error(`css-rules: escape in "${selector}"; refusing to classify`);
@@ -376,7 +355,6 @@ interface Pseudo {
   readonly args: string;
 }
 
-/** The name and argument of a `:pseudo(...)` piece, rejecting unknown names. */
 function parsePseudo(piece: string): Pseudo {
   const match = /^::?([\w-]+)(?:\((.*)\))?$/s.exec(piece);
   if (match === null) {
@@ -394,12 +372,7 @@ function parsePseudo(piece: string): Pseudo {
   return { name, args };
 }
 
-/**
- * Does *every* element matching `compound` necessarily carry an attribute
- * `test` accepts? A token inside `:not()` is not a condition the subject
- * meets, and a token in one branch of `:is()`/`:where()` is not one every
- * matching element meets.
- */
+/** Must every element matching `compound` carry an attribute `test` accepts? */
 function requiresAttribute(compound: string, test: (name: string) => boolean): boolean {
   let required = false;
   for (const piece of compoundPieces(compound)) {
@@ -418,26 +391,25 @@ function requiresAttribute(compound: string, test: (name: string) => boolean): b
       if (branches.length === 0) {
         throw new Error(`css-rules: empty selector list in "${piece}"; refusing to classify`);
       }
-      // Every branch, evaluated on the branch's own subject: `:is(A B)` puts
-      // its condition on B, the element `:is()` selects, not on A.
+      // On the branch's own subject: `:is(A B)` puts its condition on B.
       if (branches.every((branch) => requiresAttribute(subjectCompound(branch), test))) {
         required = true;
       }
       continue;
     }
     if (NEGATION_PSEUDOS.has(name)) {
-      // Parsed for its syntax only. Never a positive condition.
+      // Parsed for its syntax only.
       for (const branch of splitTopLevel(args, ",")) compoundPieces(subjectCompound(branch));
     }
   }
   return required;
 }
 
-/** The zero-specificity opt-out core writes on every element-level default. */
+/** The opt-out core writes on every element-level default. */
 const EMBED_GUARD = ":where(:not([data-dtb-embed] *))";
 
 export interface EmbedGuardAudit {
-  /** Selectors whose subject is the toolbar root itself. */
+  /** Selectors whose subject is the toolbar root. */
   readonly root: string[];
   /** Selectors whose subject requires a toolbar-owned `data-dtb-*` attribute. */
   readonly keyed: string[];
@@ -448,10 +420,8 @@ export interface EmbedGuardAudit {
 }
 
 /**
- * Sorts every selector in `css` by its subject compound; throws on anything
- * unscoped by `[data-dev-toolbar]` or unparseable. `keyed` requires the
- * *selected* element itself to carry a toolbar-owned attribute; see
- * docs/embedding.md.
+ * Sorts every selector in `css` by its subject. Throws on anything not scoped by
+ * `[data-dev-toolbar]`. See docs/embedding.md.
  */
 export function auditEmbedGuards(css: string): EmbedGuardAudit {
   const audit: EmbedGuardAudit = { root: [], keyed: [], guarded: [], unguarded: [] };

@@ -1,12 +1,6 @@
 /**
- * The seam a test uses to hand core its own {@link Measurer}: the well-known
- * global symbol `Symbol.for("@nejcm/dev-toolbar.measurer")`. Imported
- * relatively on purpose — `resolveMeasurer` and the slot are internal and
- * re-exported from no entry point, so a colocated core test reaching them adds
- * nothing to the published surface. The slot lives in the process-wide symbol
- * registry (the same shared state `src/testing/layout.ts` warns about), so
- * every test below leaves it empty again — a leaked fake would silently
- * answer every later suite's measurements.
+ * The global-symbol seam a test uses to hand core its own {@link Measurer}. The slot is
+ * process-wide, so every test must leave it empty.
  */
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -18,23 +12,19 @@ import type { Measurer } from "../measurer";
 
 type Slot = { [MEASURER_SLOT]?: Measurer | undefined };
 
-/** Registers `measurer` in the slot for the duration of one test. */
 function registerMeasurer(measurer: Measurer): void {
   (globalThis as Slot)[MEASURER_SLOT] = measurer;
 }
 
 afterEach(() => {
   delete (globalThis as Slot)[MEASURER_SLOT];
-  // A geometry spy below asserts it was never called; if that assertion fails,
-  // this restore still prevents the spy leaking into every later test.
+  // Or a failing assertion would leak the spy into every later test.
   vi.restoreAllMocks();
 });
 
 /**
- * A hand-written measurer: fixed numbers, no DOM reads. `observe` returning no
- * subscription is the documented "host without `ResizeObserver`" path — the
- * layout effect still measures every commit, so the collapse below reflects
- * only the fake's numbers.
+ * Fixed numbers, no DOM reads. `observe` returns no subscription, so the layout effect alone
+ * measures.
  */
 function fakeMeasurer(overrides: Partial<Measurer> = {}): Measurer {
   return {
@@ -51,9 +41,8 @@ function fakeMeasurer(overrides: Partial<Measurer> = {}): Measurer {
 }
 
 /**
- * An `observe` that keeps its callbacks, plus a `notify` to redeliver them.
- * A fake returning `undefined` can only be measured once, at effect setup —
- * whether a callback re-resolves the slot only shows up across two deliveries.
+ * Keeps its callbacks, so `notify` can redeliver: whether a callback re-resolves the slot only
+ * shows across two deliveries.
  */
 function recordingObserve(): { observe: Measurer["observe"]; notify: () => void } {
   const callbacks: (() => void)[] = [];
@@ -93,11 +82,7 @@ const renderBar = () =>
     />,
   );
 
-/**
- * The ids still rendered in a bar region. Collapsed items are not in the DOM
- * at all until the `⋮` popup opens, so this is what the decision looks like
- * from outside.
- */
+/** Collapsed items are not in the DOM until the `⋮` popup opens. */
 const visibleIds = () =>
   [...document.querySelectorAll(ITEM_SELECTOR)].map(
     (node) => (node as HTMLElement).dataset["dtbExtId"],
@@ -107,8 +92,7 @@ const overflowButton = () => screen.queryByRole("button", { name: /More develope
 
 describe("the measurer slot", () => {
   it("is the well-known symbol, and answers with the DOM while empty", () => {
-    // The string is the contract between a test and core, pinned here rather
-    // than only read back off the constant.
+    // The string is the contract, so pin it.
     expect(MEASURER_SLOT).toBe(Symbol.for("@nejcm/dev-toolbar.measurer"));
     expect((globalThis as Slot)[MEASURER_SLOT]).toBeUndefined();
     expect(resolveMeasurer()).toBe(domMeasurer);
@@ -120,13 +104,12 @@ describe("the measurer slot", () => {
     registerMeasurer(fake);
     expect(resolveMeasurer()).toBe(fake);
     delete (globalThis as Slot)[MEASURER_SLOT];
-    // Nothing cached the override, so removing it hands the DOM back.
+    // Nothing cached the override.
     expect(resolveMeasurer()).toBe(domMeasurer);
   });
 
   it("collapses the bar on the registered measurer's widths, touching no DOM geometry", () => {
-    // jsdom reports 0x0, so a run reading the real DOM couldn't collapse at
-    // all — the `⋮` button below proves the fake's numbers were used.
+    // jsdom reports 0x0, so a run reading the real DOM couldn't collapse.
     const offsetWidth = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get");
     registerMeasurer(fakeMeasurer());
 
@@ -168,9 +151,7 @@ describe("the measurer slot", () => {
     );
     expect(document.documentElement.style.getPropertyValue("--dev-toolbar-height")).toBe("42px");
 
-    // Only the slot changes: the rerender touches no effect dependency, so the
-    // mount-time observer callback is the one that answers, and must resolve
-    // the slot fresh rather than remember mount.
+    // Only the slot changes, so the mount-time callback answers, and must resolve the slot fresh.
     registerMeasurer(fakeMeasurer({ height: () => 99, observe: deliveries.observe }));
     view.rerender(
       <DevToolbar extensions={[]}>
@@ -189,9 +170,8 @@ describe("the measurer slot", () => {
     renderBar();
     expect(visibleIds()).toEqual(["a"]);
 
-    // Both observer callbacks outlive the commit that created them; only the
-    // bar one takes a full reading, so a wider measurer (300px for three
-    // sticky 60px items) brings b and c back through it.
+    // Only the bar callback takes a full reading, so a wider measurer brings b and c back through
+    // it.
     registerMeasurer(fakeMeasurer({ barWidth: () => 300, observe: deliveries.observe }));
     act(() => deliveries.notify());
 

@@ -1,8 +1,4 @@
-/**
- * `formatCurl()` — the one function that turns a retained request into text a
- * developer will paste into a shell. Its whole job is to be boring: method and
- * URL, redacted, quoted.
- */
+/** `formatCurl()` turns a retained request into text a developer pastes into a shell. */
 import { execFile, spawnSync } from "node:child_process";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
@@ -27,7 +23,6 @@ describe("formatCurl", () => {
     expect(formatCurl(entry("/api/orders?page=2"))).toBe(
       "curl --globoff 'http://localhost:3000/api/orders?page=2'",
     );
-    // …and leaves it exactly as the panel shows it when asked not to.
     expect(formatCurl(entry("/api/orders?page=2"), { absolute: false })).toBe(
       "curl --globoff '/api/orders?page=2'",
     );
@@ -35,9 +30,8 @@ describe("formatCurl", () => {
 
   it("masks userinfo and credential-shaped parameters even on a URL that never met the collector", () => {
     /**
-     * The redaction is applied here, not merely inherited: this function is
-     * exported, so the property "a curl line cannot show what the panel would
-     * hide" must not depend on the caller having redacted first.
+     * Redacted here, not merely inherited: the function is exported, so a caller may not have
+     * redacted first.
      */
     const line = formatCurl(entry("https://alice:s3cret@api.test/v1?access_token=abc&page=2"));
     expect(line).not.toContain("s3cret");
@@ -61,12 +55,10 @@ describe("formatCurl", () => {
   });
 
   it("escapes a single quote rather than ending the shell string on it", () => {
-    // Unparseable, so no URL parser normalises it and the raw quote reaches the
-    // quoting — the case the escaping exists for.
+    // Unparseable, so no URL parser normalises it and the raw quote reaches the escaping.
     const line = formatCurl(entry("htt p://api.test/'; rm -rf ~ #", "GET"), { absolute: false });
     expect(line).toBe(`curl --globoff 'htt%20p://api.test/'\\'';%20rm%20-rf%20~%20#'`);
-    // Every `'` in the output either delimits the argument or is part of the
-    // `'\\''` escape, so nothing after it is a shell word.
+    // Every `'` either delimits the argument or is part of the `'\\''` escape.
     expect(line.split(`'\\''`).join("").split("'")).toHaveLength(3);
   });
 
@@ -74,13 +66,11 @@ describe("formatCurl", () => {
     expect(formatCurl(entry("https://api.test/v1?q=a b"))).toBe(
       "curl --globoff 'https://api.test/v1?q=a%20b'",
     );
-    // `URL` drops tab, CR and LF outright — that is what the browser sends —
-    // and percent-encodes the other controls.
+    // `URL` drops tab, CR and LF, as the browser does, and percent-encodes the other controls.
     expect(formatCurl(entry("https://api.test/v1?q=a\tb\nc\v\fd\x7f"))).toBe(
       "curl --globoff 'https://api.test/v1?q=abc%0B%0Cd%7F'",
     );
-    // The branches no parser reaches are encoded instead, character by
-    // character: an unparseable string, and a caller that opted out.
+    // Branches no parser reaches are encoded character by character.
     expect(formatCurl(entry("not a url"), { absolute: false })).toBe(
       "curl --globoff 'not%20a%20url'",
     );
@@ -90,9 +80,8 @@ describe("formatCurl", () => {
   });
 
   it("normalises the shapes a browser forgives and curl rejects", () => {
-    // Each of these is accepted by `fetch()` and rejected by curl's URL
-    // parser, and none can be fixed by escaping a character in place: what is
-    // wrong is *where* the character sits.
+    // `fetch()` accepts each of these and curl rejects it. Escaping in place can't fix them: the
+    // character is in the wrong position.
     for (const recorded of [
       " http://127.0.0.1:1/v1", // leading space
       "http://127.0.0.1:\t1/v1", // tab in the port
@@ -105,8 +94,7 @@ describe("formatCurl", () => {
   });
 
   it("encodes around the mask rather than through it", () => {
-    // Encoding runs after redaction and only widens escapes, so a mask the
-    // collector already wrote comes out readable and a secret stays hidden.
+    // Encoding runs after redaction and only widens escapes, so an existing mask stays readable.
     const line = formatCurl(
       entry(`https://${REDACTED}:${REDACTED}@api.test/v1?q=a b&access_token=s3cret`),
     );
@@ -128,9 +116,8 @@ describe("formatCurl", () => {
     Object.defineProperty(globalThis, "location", { value: undefined, configurable: true });
     try {
       expect(formatCurl(entry("/api/orders"))).toBe("curl --globoff '/api/orders'");
-      // …and the string still gets encoded on the way out. Without a base
-      // there is no parser to do it, so this branch is the only thing between
-      // the raw space and `curl: (3) URL rejected`.
+      // Without a base there is no parser, so this branch is all that stands between the raw space
+      // and curl's rejection.
       expect(formatCurl(entry("/api/orders?q=a b"))).toBe("curl --globoff '/api/orders?q=a%20b'");
     } finally {
       if (saved) Object.defineProperty(globalThis, "location", saved);
@@ -138,9 +125,8 @@ describe("formatCurl", () => {
   });
 
   it("encodes a URL neither parser will take, rather than emitting it raw", () => {
-    // An overflowing port throws in `new URL(url)` *and* in `new URL(url,
-    // base)`, so both normalisation attempts fall through and the recorded
-    // string reaches the encoder untouched by any parser — the third branch.
+    // An overflowing port throws with and without a base, so the recorded string reaches the
+    // encoder unparsed.
     expect(new URL("http://localhost:3000/").href).toBeTruthy(); // a base exists here
     expect(formatCurl(entry("http://ab:99999999/p q"))).toBe(
       "curl --globoff 'http://ab:99999999/p%20q'",
@@ -148,18 +134,15 @@ describe("formatCurl", () => {
   });
 
   it("writes the mask after the parser, so it survives normalisation literally", () => {
-    // `new URL()` percent-encodes `[redacted]` in userinfo to
-    // `%5Bredacted%5D`. Normalising *first* means the mask the line carries is
-    // the one `redactUrl()` writes afterwards, over the parsed URL — and a
-    // mask the collector had already written comes back re-masked, literal.
+    // `new URL()` percent-encodes `[redacted]` in userinfo, so normalising first lets `redactUrl()`
+    // write the literal mask last.
     const masked = `https://${REDACTED}:${REDACTED}@api.test/v1`;
     expect(formatCurl(entry(masked))).toBe(`curl --globoff '${masked}'`);
     expect(formatCurl(entry(masked))).not.toContain("%5B");
   });
 
   it("masks every category it masked before, on the normalised URL", () => {
-    // `redactUrl()` now sees a parsed, re-serialised string rather than the
-    // recorded one. One case per thing it masks, to prove none of them slipped.
+    // One case per thing `redactUrl()` masks, now that it sees a normalised string.
     const userinfo = formatCurl(entry("https://alice:s3cret@api.test/v1"));
     expect(userinfo).toBe(`curl --globoff 'https://${REDACTED}:${REDACTED}@api.test/v1'`);
 
@@ -174,8 +157,6 @@ describe("formatCurl", () => {
     const fragment = formatCurl(entry("https://api.test/v1#id_token=s3cret&view=1"));
     expect(fragment).toBe(`curl --globoff 'https://api.test/v1#id_token=${REDACTED}&view=1'`);
 
-    // …and the same four through a shape only normalisation makes parseable,
-    // so the masking is not quietly conditional on a tidy input.
     const awkward = formatCurl(entry(" https://alice:s3cret@api.test:443\\v1?api_key=k\t#otp=9"));
     expect(awkward).toContain(`https://${REDACTED}:${REDACTED}@api.test/v1`);
     expect(awkward).toContain(`api_key=${REDACTED}`);
@@ -185,9 +166,8 @@ describe("formatCurl", () => {
   });
 });
 
-// A string comparison can't tell a runnable line from a broken one, so these
-// hand the line to a shell against a port nothing listens on: exit 7 means
-// curl accepted the URL, exit 3 means it rejected it before trying.
+// Runs the line against a port nothing listens on: exit 7 means curl accepted the URL, exit 3 means
+// it rejected it.
 const curlAvailable = spawnSync("curl", ["--version"]).status === 0;
 
 describe.skipIf(!curlAvailable)("the line, handed to curl itself", () => {
@@ -198,8 +178,7 @@ describe.skipIf(!curlAvailable)("the line, handed to curl itself", () => {
 
   const run = (line: string) => spawnSync("sh", ["-c", `${line} ${PROBE}`], { encoding: "utf8" });
 
-  // Every line costs a process, and the sweeps below want dozens of them: run
-  // theirs at once, or they outgrow the test budget on a loaded machine.
+  // Every line costs a process, so the sweeps run theirs at once.
   const runAll = <T extends { line: string }>(cases: T[]) =>
     Promise.all(
       cases.map((probe) =>
@@ -239,8 +218,7 @@ describe.skipIf(!curlAvailable)("the line, handed to curl itself", () => {
   });
 
   it("parses a URL the app left a raw space in", () => {
-    // `fetch("…?q=a b")` is legal and `new Request(url).url` encodes the space,
-    // but the collector retains the string the app passed, spaces and all.
+    // `fetch("…?q=a b")` is legal, and the collector retains the string as passed.
     const { status, stderr } = run(formatCurl(entry("http://127.0.0.1:1/v1?q=a b")));
     expect(stderr).not.toContain("URL rejected");
     expect(status).toBe(CONNECT_REFUSED);
@@ -261,9 +239,8 @@ describe.skipIf(!curlAvailable)("the line, handed to curl itself", () => {
   });
 
   /**
-   * The shapes a browser normalises and curl refuses. Escaping in place cannot
-   * reach any of them — the character is wrong for its *position*, not wrong
-   * everywhere — which is why the URL is parsed before it is redacted.
+   * Why the URL is parsed before it is redacted: the character is wrong for its position, not
+   * everywhere.
    */
   const forgivenByTheBrowser = [
     ["a leading space", " http://127.0.0.1:1/v1", "curl --globoff '%20http://127.0.0.1:1/v1'"],
@@ -291,10 +268,7 @@ describe.skipIf(!curlAvailable)("the line, handed to curl itself", () => {
   it.each(forgivenByTheBrowser)(
     "would fail unnormalised (%s), so the above is not vacuous",
     (_name, recorded, before) => {
-      // Exactly what the previous implementation emitted: redact first, then
-      // encode in place, with the recorded string otherwise preserved. Pinned
-      // byte for byte, so this stays a comparison against the old output
-      // rather than against whatever `absolute: false` happens to produce.
+      // The previous implementation's output, pinned byte for byte.
       const line = formatCurl(entry(recorded), { absolute: false });
       expect(line).toBe(before);
       const { status, stderr } = run(line);
@@ -304,9 +278,7 @@ describe.skipIf(!curlAvailable)("the line, handed to curl itself", () => {
   );
 
   it("parses every control character, in the path, the query and the fragment", async () => {
-    // 0x01–0x20 plus DEL, in the three positions the app controls. 0x00 is
-    // excluded: an argument to `sh -c` cannot carry a NUL, so there is no line
-    // to hand over.
+    // 0x01–0x20 plus DEL. An argument to `sh -c` can't carry a NUL.
     const codes = [...Array.from({ length: 0x20 }, (_, index) => index + 1), 0x7f];
     const results = await runAll(
       codes.flatMap((code) => {
@@ -322,9 +294,8 @@ describe.skipIf(!curlAvailable)("the line, handed to curl itself", () => {
     expect(rejected.map(({ line }) => line)).toEqual([]);
   });
 
-  // Probed, not recalled: every printable ASCII character goes through the
-  // platform parser and, if kept verbatim, through curl — pinning the exact
-  // WHATWG-vs-curl gap (docs/ext/metrics.md) so either parser changing surfaces here.
+  // Pins the exact WHATWG-vs-curl gap (docs/ext/metrics.md), so a change in either parser surfaces
+  // here.
   it("rejects exactly the hostname characters WHATWG keeps and curl will not", async () => {
     const probes: { character: string; line: string }[] = [];
     for (let code = 0x21; code <= 0x7e; code += 1) {
@@ -336,12 +307,9 @@ describe.skipIf(!curlAvailable)("the line, handed to curl itself", () => {
       } catch {
         continue; // The platform rejects it too; never reaches a line.
       }
-      // Otherwise the character moved elsewhere in the URL (`#`, `/`, `?`,
-      // `@`) and is not a hostname question at all.
+      // Otherwise the character moved elsewhere in the URL and isn't a hostname question.
       if (hostname !== `a${character}b.test`) continue;
-      // `--resolve` is read after curl has judged the host, so it changes
-      // nothing here beyond refusing an accepted name locally rather than
-      // spending an uncacheable lookup off the machine on it.
+      // `--resolve` is read after curl has judged the host, so it only avoids a DNS lookup.
       probes.push({
         character,
         line: `${formatCurl(entry(recorded))} --resolve '*:49152:127.0.0.1'`,
@@ -356,16 +324,13 @@ describe.skipIf(!curlAvailable)("the line, handed to curl itself", () => {
       } else reached.push(character);
     }
     expect(rejected.join("")).toBe("!\"$&'()*+,;=`{}");
-    // Non-vacuity: most of the swept characters really were handed to curl and
-    // got past its URL parser, so the list above is a class and not a wall.
+    // Non-vacuity: most of the swept characters got past curl's URL parser.
     expect(reached.length).toBeGreaterThan(rejected.length);
   });
 
   it("could not have encoded its way out of that class, which is why it does not try", () => {
-    // curl percent-decodes a host *before* validating it, so escaping the
-    // character changes nothing — while `%2E` for `.` does decode through to a
-    // connection attempt, which proves the decode step is real and that the
-    // rejection above is about the character, not about the escaping.
+    // curl percent-decodes a host before validating it, so escaping changes nothing. `%2E` still
+    // connects, which proves the decode step.
     expect(run(`curl --globoff 'http://a%21b.test:49152/v1'`).status).toBe(MALFORMED_URL);
     expect(run(`curl --globoff 'http://127%2E0%2E0%2E1:1/v1'`).status).toBe(CONNECT_REFUSED);
   });

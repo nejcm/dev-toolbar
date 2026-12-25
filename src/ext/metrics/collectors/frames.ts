@@ -1,4 +1,4 @@
-/** The rAF loop `fps` and `jank` share; see docs/ext/metrics.md. [dev-toolbar/ext/metrics] */
+/** The rAF loop `fps` and `jank` share; see docs/ext/metrics.md. */
 import { createRingBuffer } from "../../../runtime";
 import { clampCapacity } from "../../../runtime/ringBuffer";
 import type { RingBuffer } from "../../../runtime";
@@ -72,8 +72,7 @@ export function createFrameSource(options: FrameOptions = {}): FrameSource {
 
   const calibrate = (): number => {
     const sorted = [...calibrationSamples].sort((left, right) => left - right);
-    // p20 ignores startup stalls; mixed refresh-rate clusters need explicit `frameMs` until a
-    // mode-based estimator can distinguish them.
+    // p20 ignores startup stalls. Mixed refresh rates need an explicit `frameMs`.
     return sorted[Math.floor((sorted.length - 1) * 0.2)] as number;
   };
 
@@ -85,8 +84,8 @@ export function createFrameSource(options: FrameOptions = {}): FrameSource {
     let previous = 0;
     let handle = 0;
     let stopped = false;
-    // Record visibility-change times because rAF stops while hidden and its callback runs after
-    // return. rAF timestamps and `performance.now()` share an origin.
+    // rAF stops while hidden and its callback runs after return, so visibility changes are recorded
+    // as they happen.
     const changedAt: number[] = [];
     const doc = typeof document === "undefined" ? null : document;
     const onVisibilityChange = () => {
@@ -103,17 +102,16 @@ export function createFrameSource(options: FrameOptions = {}): FrameSource {
       handle = requestAnimationFrame(loop);
       if (previous !== 0) {
         const delta = timestamp - previous;
-        // Drain all markers delivered before this callback. rAF timestamps are stamped before
-        // the callback, so a `timestamp` bound can miss a visibility IPC handled after that
-        // stamp. Only markers after `previous` belong to this delta.
+        // Drained whole: a `timestamp` bound can miss a change handled after rAF stamped it. Only
+        // markers after `previous` belong to this delta.
         let wentAway = false;
         while (changedAt.length > 0) {
           if ((changedAt.shift() as number) > previous) wentAway = true;
         }
-        // `hidden` confirms an ongoing background interval; `visible` cannot rule out a completed
-        // one because the callback runs after return.
+        // `visible` cannot rule out a completed background interval: the callback runs after
+        // return.
         if (wentAway || doc?.visibilityState === "hidden" || delta > stallCeilingMs) {
-          // Hidden gaps and visible gaps past the ceiling are absent, not dropped frames.
+          // Absent, not dropped frames.
           discarded += 1;
         } else if (delta > idleGapMs) {
           stalls += 1;

@@ -1,18 +1,9 @@
 /**
- * WCAG 1.4.3 / 1.4.11 arithmetic over the shipped design tokens, shared by
- * core's `contrast.test.ts` and by the extension sheets that stack a token's
- * tint on top of another one.
- *
- * Not a colour library: it reads exactly the two value forms `src/styles.css`
- * declares (`#rrggbb` and `rgb()`/`rgba()`) and throws on anything else, so a
- * token this cannot parse fails the suite instead of being skipped.
+ * WCAG 1.4.3 / 1.4.11 arithmetic over the shipped design tokens. Reads only `#rrggbb` and
+ * `rgb()`/`rgba()`, and throws on anything else.
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-
-/* -------------------------------------------------------------------------- */
-/* Colour                                                                      */
-/* -------------------------------------------------------------------------- */
 
 export type Rgba = readonly [number, number, number, number];
 
@@ -44,7 +35,6 @@ export function composite(fg: Rgba, bg: Rgba): Rgba {
   return [fg[0] * a + bg[0] * (1 - a), fg[1] * a + bg[1] * (1 - a), fg[2] * a + bg[2] * (1 - a), 1];
 }
 
-/** WCAG 2.x relative luminance (sRGB). */
 function luminance(c: Rgba): number {
   const channel = (raw: number): number => {
     const s = raw / 255;
@@ -57,10 +47,6 @@ export function contrastRatio(a: Rgba, b: Rgba): number {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
   return (hi + 0.05) / (lo + 0.05);
 }
-
-/* -------------------------------------------------------------------------- */
-/* Tokens                                                                      */
-/* -------------------------------------------------------------------------- */
 
 export type Tokens = Readonly<Record<string, string>>;
 
@@ -103,10 +89,7 @@ export const light = declarationsAfter(LIGHT_BLOCK);
 export const darkExplicit = declarationsAfter(DARK_BLOCK);
 export const darkPreferred = declarationsAfter(DARK_MEDIA_BLOCK);
 
-/**
- * Dark is only ever an override of light: a token the dark blocks do not
- * restate keeps its light value, and is measured with the dark grounds.
- */
+/** A token the dark blocks do not restate keeps its light value. */
 export const THEMES: ReadonlyArray<readonly [string, Tokens]> = [
   ["light", light],
   ["dark", { ...light, ...darkExplicit }],
@@ -119,18 +102,12 @@ function read(tokens: Tokens, name: string): string {
   return value;
 }
 
-/* -------------------------------------------------------------------------- */
-/* Measuring                                                                   */
-/* -------------------------------------------------------------------------- */
-
 /** Small text owes 4.5:1 (1.4.3); non-text owes 3:1 (1.4.11). */
 export const FLOOR = { text: 4.5, nontext: 3 } as const;
 
 /**
- * A ground is a stack: the opaque surface first, then any translucent layers
- * painted over it, outermost last. `"@tint"` is the foreground's own
- * `<token>-bg`, which is how a badge and a banner are drawn — the severity
- * colour on a low alpha of itself over whatever surface it sits on.
+ * A ground is a stack: the opaque surface, then translucent layers, outermost last. `"@tint"` is
+ * the foreground's own `<token>-bg`.
  */
 export function ratioOn(tokens: Tokens, fg: string, ground: readonly string[]): number {
   const tint = `${fg}-bg`;

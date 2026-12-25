@@ -6,21 +6,14 @@ import type {
 } from "./contract";
 import { matchesShortcut, parseShortcut } from "./shortcut";
 
-/**
- * Failures already reported, so a broken `commands()` logs once, not per render.
- * Keyed by `<id>:<reason>` — a throw and a wrong-shape return are different
- * defects and shouldn't share a suppression slot.
- */
+/** Keyed by `<id>:<reason>` so a throw and a wrong-shape return each log once. */
 const warned = new Set<string>();
 
 /**
- * Reentrancy guard against an extension accidentally calling
- * `ExtensionRuntimeApi.getCommands()` from inside its own `commands()`, which
- * would otherwise recurse until the stack ends, inside a render.
+ * Stops an extension that calls `getCommands()` from inside its own `commands()` recursing forever.
  */
 let aggregating = false;
 
-/** Keeps only non-empty ids with runnable commands. */
 function isCommand(value: unknown): value is AnyToolbarCommand {
   if (typeof value !== "object" || value === null) return false;
   const candidate = value as Partial<AnyToolbarCommand>;
@@ -32,7 +25,6 @@ function isCommand(value: unknown): value is AnyToolbarCommand {
 function warnOnce(key: string, message: string, error?: unknown): void {
   if (warned.has(key)) return;
   warned.add(key);
-  // eslint-disable-next-line no-console
   console.error(`[dev-toolbar] ${message}`, ...(error === undefined ? [] : [error]));
 }
 
@@ -41,10 +33,7 @@ export function resetCommandWarnings(): void {
   warned.clear();
 }
 
-/**
- * Resolves one extension's `commands`, fail-closed. A throwing function form
- * contributes nothing and is logged once because it runs during render.
- */
+/** A throwing function form contributes nothing and logs once, because it runs during render. */
 export function resolveExtensionCommands(
   extension: DevToolbarExtension,
 ): readonly AnyToolbarCommand[] {
@@ -77,14 +66,9 @@ export function resolveExtensionCommands(
   return produced.filter(isCommand);
 }
 
-/**
- * Flattens extension commands, dropping later duplicates. Order follows the
- * extension list and each declaration list. Hidden extensions contribute nothing
- * because their commands must not remain runnable.
- */
+/** Drops later duplicates and everything a hidden extension declares. */
 export function collectCommands(extensions: readonly DevToolbarExtension[]): AnyToolbarCommand[] {
   if (aggregating) {
-    // Use warnOnce because StrictMode can encounter this more than once.
     warnOnce(
       "*:reentrant",
       "getCommands() was called from inside a commands() enumeration. The " +
@@ -111,14 +95,8 @@ export function collectCommands(extensions: readonly DevToolbarExtension[]): Any
 }
 
 /**
- * First command in `commands` whose declared shortcut matches `event`.
- *
- * Commands that declare `input` are skipped — a keypress has nowhere to put a
- * value. Later declarations of the same chord are shadowed; the second warns
- * once per id pair (`plans/extension-customization.md` § Phase 4).
- *
- * Parsed on every call so a function-form roster that starts declaring a
- * shortcut after mount is bound without a re-render.
+ * Skips commands that declare `input`: a keypress has nowhere to put a value. Parsed on every call,
+ * so a shortcut declared after mount works without a re-render.
  */
 export function findShortcutCommand(
   event: KeyboardEvent,
@@ -145,16 +123,14 @@ function warnShortcutConflict(winnerId: string, shadowedId: string): void {
   const key = `shortcut-conflict:${winnerId}\0${shadowedId}`;
   if (warned.has(key)) return;
   warned.add(key);
-  // eslint-disable-next-line no-console
   console.warn(`[dev-toolbar] command "${shadowedId}" shortcut is shadowed by "${winnerId}".`);
 }
 
-/** Once per command id: the toggle chord always wins and the command is not run. */
+/** Once per command id: the toggle chord always wins. */
 export function warnShortcutYieldsToToggle(commandId: string): void {
   const key = `shortcut-toggle:${commandId}`;
   if (warned.has(key)) return;
   warned.add(key);
-  // eslint-disable-next-line no-console
   console.warn(`[dev-toolbar] command "${commandId}" shortcut is shadowed by the toolbar toggle.`);
 }
 
@@ -162,10 +138,6 @@ export interface CommandHost {
   getCommands(): readonly AnyToolbarCommand[];
 }
 
-/**
- * Mounted instances, most recent last, for module-level `runCommand(id)`.
- * Mounting adds a host; unmounting removes it.
- */
 const hosts = new Set<CommandHost>();
 
 export function registerCommandHost(host: CommandHost): () => void {
@@ -188,26 +160,16 @@ function findCommand(
 }
 
 export interface InvokeCommandOptions {
-  /** Handed to `run()` unchanged. */
   input?: unknown;
-  /**
-   * Resolved at call time, not from a snapshot, since a list captured a render
-   * ago may already be stale with the function form of `commands`.
-   */
+  /** Resolved at call time: a list captured a render ago may be stale. */
   scope?: readonly AnyToolbarCommand[];
 }
 
 /**
- * Runs an aggregated command by id and resolves **what it returned**
- * (contract v2). `{ ok: false, reason: "unknown-command" }` when no mounted
- * toolbar declares the id.
+ * Runs an aggregated command by id and resolves what it returned, or `{ ok: false, reason:
+ * "unknown-command" }`. Rejects with whatever `run()` threw.
  *
- * An options bag rather than a third positional argument: `runCommand(id, scope)`
- * already spent position two, and `runCommand(id, input, scope)` would silently
- * reinterpret every existing two-argument call.
- *
- * If `run()` throws or rejects, this rejects with the same error. `/ext/agent`
- * converts that rejection to a value at its page boundary.
+ * Takes an options bag because `runCommand(id, scope)` already uses the second position.
  */
 export async function invokeCommand<Out = unknown>(
   id: string,
@@ -215,27 +177,20 @@ export async function invokeCommand<Out = unknown>(
 ): Promise<CommandInvocation<Out>> {
   const command = findCommand(id, options.scope);
   if (!command) {
-    // eslint-disable-next-line no-console
     console.warn(`[dev-toolbar] no command registered with id "${id}".`);
     return { ok: false, reason: "unknown-command" };
   }
-  // The roster erases each command's `In`/`Out`; restore the selected command's
-  // call signature once. `Out` is unchecked by construction.
+  // Restores the signature the roster erased. `Out` is unchecked by construction.
   const run = command.run as (this: AnyToolbarCommand, input: unknown) => Out | Promise<Out>;
   return { ok: true, result: await run.call(command, options.input) };
 }
 
 /**
- * Runs an aggregated command by id. Resolves `false` when no mounted toolbar
- * declares it. Use this from call sites without React context.
+ * Runs an aggregated command by id, without needing React context. Resolves `false` when no mounted
+ * toolbar declares it and rejects with whatever `run()` threw.
  *
- * Kept resolving a `boolean` through the contract v2 change on purpose: it is a
- * published export, and widening it to `invokeCommand`'s object would make
- * every `if (await runCommand(id))` pass silently. Reach for `invokeCommand`
- * when the result matters.
- *
- * If `run()` throws or returns a rejected promise, this rejects with that same
- * error — callers must catch it.
+ * Stays boolean: resolving an object would make every `if (await runCommand(id))` pass silently.
+ * Use `invokeCommand` for the result.
  */
 export async function runCommand(
   id: string,

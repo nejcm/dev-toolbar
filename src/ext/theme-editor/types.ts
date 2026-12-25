@@ -1,17 +1,10 @@
 /**
- * Shared vocabulary for `/ext/theme-editor`. Design tokens are
- * consumer-owned state: this extension owns no design system, only the
- * override map.
- *
- * A token *name* is validated but never redacted — it becomes a CSS
- * identifier, so the hazard is syntax (`;`/`}` closing a declaration), and
- * masking it would corrupt every export while guarding nothing. A token
- * *value* is both validated (it's written into the page) and redacted (it
- * can leave on a clipboard).
+ * A token name is validated but never redacted: masking it would corrupt every export. A value is
+ * both, because it is written into the page and can leave on a clipboard.
  */
 import { matchesQuery as matchesKitQuery, type SeverityWithOverride } from "@nejcm/dev-toolbar/kit";
 
-/** What kind of value a token holds — decides the editor, parsing strictness, and (per `render()` in the runtime) whether the value may be masked by key name. */
+/** What kind of value a token holds. Decides the editor and how strictly a value is parsed. */
 export type TokenType = "color" | "length" | "number" | "string";
 
 export interface DesignTokenDefinition {
@@ -25,19 +18,13 @@ export interface DesignTokenDefinition {
   /** Defaults to the shape of `value` / `defaultValue`, else `"string"`. */
   type?: TokenType;
   /**
-   * The application's own value, **before any toolbar edit**. Omit it and the
-   * extension reads the computed value off the surface element instead (the
-   * usual case). See `TokenView.base` for what that costs.
+   * The application's own value, before any toolbar edit. Omit it to read the computed value off
+   * the surface.
    */
   value?: string;
   /** What the design system calls this token's default. */
   defaultValue?: string;
-  /**
-   * Never render or copy this token's value.
-   *
-   * `redact()` already masks credential-shaped values; this is the manual
-   * override for one only you know is sensitive.
-   */
+  /** Never render or copy this token's value. `redact()` already masks credential-shaped values. */
   sensitive?: boolean;
 }
 
@@ -45,11 +32,7 @@ export type TokensInput =
   | readonly DesignTokenDefinition[]
   | (() => readonly DesignTokenDefinition[]);
 
-/**
- * One place edits are applied. The selector is resolved with
- * `document.querySelector` at apply time, so a surface not yet on the page
- * simply has nothing to write to and says so.
- */
+/** One place edits are applied. The selector is resolved at apply time. */
 export interface ThemeSurface {
   id: string;
   label?: string;
@@ -63,15 +46,9 @@ export const DEFAULT_SURFACE: ThemeSurface = {
   selector: ":root",
 };
 
-/* -------------------------------------------------------------------------- */
-/* Names                                                                       */
-/* -------------------------------------------------------------------------- */
-
 /**
- * Prefixes this extension will never write, whatever a consumer declares.
- * `:root` is an ancestor of the portalled toolbar root, so writing `--dtb-*`
- * or `--dev-toolbar-height` there would repaint the tool you're using to make
- * the edit — refused as a name, not fought as a cascade rule.
+ * Never written, whatever a consumer declares: `:root` is an ancestor of the toolbar, so `--dtb-*`
+ * there would repaint the tool making the edit.
  */
 export const RESERVED_PREFIXES: readonly string[] = ["--dtb-", "--dev-toolbar"];
 
@@ -102,21 +79,14 @@ export function describeRefusal(refusal: TokenRefusal): string {
     : "not a token name this editor will write — use --letters-digits-and-dashes.";
 }
 
-/* -------------------------------------------------------------------------- */
-/* Values                                                                      */
-/* -------------------------------------------------------------------------- */
-
 /** Why a value was refused. `null` means it was accepted. */
 export type ValueRefusal = "empty" | "syntax" | "too-long" | "type";
 
 export const MAX_VALUE_LENGTH = 512;
 
 /**
- * Deny list of escaping constructs (not an allow list — `var()`, `calc()`
- * etc. are fine): `;{}` open/close a declaration, `\` and comment markers
- * hide a terminated payload, `<` matters since this may be pasted into a
- * `<style>` block, and `url(`/`image-set(`/`@import` would let a shared
- * theme link fetch from another host.
+ * Constructs that escape a declaration: `;{}` close it, `\` and comments hide a payload, `<`
+ * matters inside a `<style>` block, and `url(` would let a shared link fetch from another host.
  */
 const VALUE_FORBIDDEN =
   /[;{}<>\\]|\/\*|\*\/|\burl\s*\(|\bimage-set\s*\(|\bexpression\s*\(|@import|\bsrc\s*:/i;
@@ -125,26 +95,17 @@ const VALUE_FORBIDDEN =
 const MAX_NESTING_DEPTH = 32;
 
 /**
- * A quote-aware structural scan for balance that `VALUE_FORBIDDEN`'s
- * character deny list can't catch (e.g. `calc(` that never closes) — an
- * unbalanced value printed into a `cssText()` export would swallow the
- * declarations after it.
+ * Catches what `VALUE_FORBIDDEN` can't, such as a `calc(` that never closes. Must run after it, so
+ * `\` needs no escape state.
  *
- * Must run after `VALUE_FORBIDDEN`: `\` is already denied by then, so this
- * scanner needs no escape state. Moving it earlier would make `"a\"b"`
- * misread as a string.
- *
- * `!` is refused outside quotes only (`--label: "wow!"` is legitimate)
- * because a bare `!important` is silently dropped whole by CSSOM, which
- * would leave the panel claiming an edit was applied that never took.
+ * `!` is refused outside quotes: CSSOM silently drops a value with a bare `!important`.
  */
 function structurallySound(value: string): boolean {
   const stack: string[] = [];
   let quote: string | null = null;
   for (const character of value) {
     if (quote !== null) {
-      // An unescaped newline makes a `<bad-string>` token; the browser drops
-      // the whole declaration silently, same as `!important`.
+      // The browser silently drops the whole declaration.
       if (character === "\n") return false;
       if (character === quote) quote = null;
       continue;
@@ -173,10 +134,8 @@ const LENGTH_SHAPE =
 const FUNCTIONAL = /^(?:calc|clamp|min|max|var|env|round)\s*\(/i;
 
 /**
- * The type-independent (and whole security-relevant) half of
- * `checkTokenValue`, split out so the pre-mount reader and the mounted
- * runtime share one policy. Not exported — `checkStoredEntry` is the
- * intended door for a caller with no catalogue.
+ * The security half of `checkTokenValue`, shared with the pre-mount reader. A caller with no
+ * catalogue uses `checkStoredEntry`.
  */
 function checkTokenValueShape(raw: string): ValueRefusal | null {
   const value = raw.trim();
@@ -188,10 +147,8 @@ function checkTokenValueShape(raw: string): ValueRefusal | null {
 }
 
 /**
- * Accepts or refuses one edited value. The type pass only refuses what's
- * definitely not that type (numbers/lengths have a fixed shape); colours and
- * free strings pass through, since enumerating valid color syntax would
- * refuse tomorrow's.
+ * Refuses only what is definitely not the type; colours and strings pass, because a list of valid
+ * colour syntax would refuse tomorrow's.
  */
 export function checkTokenValue(type: TokenType, raw: string): ValueRefusal | null {
   const shape = checkTokenValueShape(raw);
@@ -227,13 +184,8 @@ export const MASK_SENTINEL = "[redacted]";
 export type StoredEntryRefusal = TokenRefusal | ValueRefusal;
 
 /**
- * The one policy for a `name → value` pair arriving from storage rather than
- * the editor. `localStorage` is writable by every script on the origin, so
- * an entry can't be trusted just because we wrote it. Shared by the mounted
- * runtime's `vetStored` and the pre-mount `readStoredThemeOverrides`, which
- * used to disagree before this existed. `type` is optional since the
- * pre-mount caller may have no catalogue; omitting it falls back to the
- * loosest type, `"string"`.
+ * The one policy for an entry arriving from storage, which any script on the origin can write. An
+ * omitted `type` means `"string"`, the loosest.
  */
 export function checkStoredEntry(
   name: string,
@@ -241,25 +193,20 @@ export function checkStoredEntry(
   options: { type?: TokenType; mask?: string } = {},
 ): StoredEntryRefusal | null {
   const nameRefusal = checkTokenName(name);
-  // A **reserved** name is dropped rather than orphaned: it can never be
-  // written, so keeping it would be residue with no way to clear one row.
+  // Dropped, not orphaned: a reserved name could never be written.
   if (nameRefusal !== null) return nameRefusal;
   if (typeof value !== "string") return "syntax";
   const mask = options.mask ?? MASK_SENTINEL;
-  // Never the mask itself: a redacted export read back would otherwise pin a
-  // token to the literal string `[redacted]`.
+  // A redacted export read back would otherwise pin a token to the literal mask.
   if (value.trim() === mask || value.includes(MASK_SENTINEL)) return "syntax";
   return checkTokenValue(options.type ?? "string", value);
 }
 
 /**
- * True when a surface selector is safe to print into exported CSS text.
- * `querySelector` fails closed on a malformed selector at resolve time, but
- * `cssText` prints it regardless, so a selector like
- * `:root { } body { background: url(…) } .z` could export a working rule the
- * consumer never wrote. Combinators (`>`, `+`, `~`) are deliberately not
- * denied — refusing `#app > main` would silently export the block scoped to
- * `:root` instead, a wrong scope that's worse than a refusal.
+ * `cssText` prints the selector even when it resolves to nothing, so `:root { } body { … } .z`
+ * could export a rule the consumer never wrote.
+ *
+ * Combinators are allowed: refusing `#app > main` would silently export `:root` instead.
  */
 export function isPrintableSelector(selector: string): boolean {
   return (
@@ -314,10 +261,6 @@ export function humanise(name: string): string {
   return name.replace(/^--/, "").replace(/[-_]+/g, " ").trim();
 }
 
-/* -------------------------------------------------------------------------- */
-/* Views                                                                       */
-/* -------------------------------------------------------------------------- */
-
 export interface TokenView {
   name: string;
   label: string;
@@ -326,10 +269,8 @@ export interface TokenView {
   type: TokenType;
 
   /**
-   * The application's own value, ignoring this extension's edit. Read via
-   * `getComputedStyle` only while not overridden — once the override is on
-   * the element, the computed value *is* the override, so the last
-   * pre-override read is kept instead of re-reading.
+   * The application's own value, ignoring this extension's edit. While overridden, it is the last
+   * value read before the edit.
    */
   base: string | null;
   defaultValue: string | null;
@@ -339,23 +280,21 @@ export interface TokenView {
   effective: string | null;
   overridden: boolean;
 
-  /** Display strings. Already redacted; there is no unmasked path to the UI. */
+  /** Display strings, already redacted. */
   effectiveText: string;
   baseText: string;
   defaultText: string;
   /** True when redaction changed the value this row shows. */
   masked: boolean;
   /**
-   * True when redaction changed the description or group name rather than
-   * the value. Kept separate from `masked`, which drives the editor (it
-   * won't seed itself from a masked value); both still count toward what an
-   * export withholds.
+   * True when redaction changed the description or group name. Separate from `masked`, which drives
+   * the editor.
    */
   metadataMasked: boolean;
 
   /** Non-null when this token can never be edited. See `describeRefusal`. */
   refusal: TokenRefusal | null;
-  /** True when only a stored override names this token; the catalogue does not. */
+  /** True when only a stored override names this token. */
   orphaned: boolean;
   /** Set when writing this token to the surface failed. Cleared by its own success. */
   applyError?: string;
@@ -376,7 +315,7 @@ export interface ThemeSnapshot {
   /** Currently selected surface. */
   surface: ThemeSurface;
   surfaces: readonly ThemeSurface[];
-  /** False while edits are held back so you can see the application untouched. */
+  /** False while edits are held back. */
   preview: boolean;
   /** The application's colour mode, when a `mode` adapter was supplied. */
   mode: "light" | "dark" | null;
@@ -385,37 +324,29 @@ export interface ThemeSnapshot {
   applyErrors: Readonly<Record<string, string>>;
   /** Set when the token list itself could not be read. */
   readError: string | null;
-  /** What the last import/link/preset did, for the panel's status line. */
+  /** What the last import, link or preset did. */
   notice: string | null;
   /** The reset could not be confirmed in storage. */
   noticeError: boolean;
 }
 
 /**
- * What a consumer's `presentation` callbacks are told about the bar control.
- *
- * Deliberately not `ThemeSnapshot`: as a callback parameter this type is
- * contravariant, so every field here is one that can never be renamed without
- * breaking consumer code. It carries only what the chip paints —
- * `tokenCount`/`overriddenCount`/`preview` drive the value word and the
- * `data-dtb-edited`/`-preview` attributes; `supplied`/`writable` are the two
- * states an icon would most want to draw differently. Derivable fields
- * (`edited`, the value word, `surface`'s shape) are left out.
+ * What a `presentation` callback is told about the bar control. Not `ThemeSnapshot`, because a
+ * field here can never be renamed without breaking a consumer.
  */
 export interface ThemeEditorBarView {
-  /** How many design tokens the catalogue declares. The value word when nothing is edited. */
+  /** How many design tokens the catalogue declares. */
   tokenCount: number;
-  /** How many carry a local edit. Drives `data-dtb-edited` and the value word. */
+  /** How many carry a local edit. */
   overriddenCount: number;
-  /** False while edits are held back so you can see the application untouched. Drives `data-dtb-preview`. */
+  /** False while edits are held back. */
   preview: boolean;
   /** False when the consumer supplied no tokens at all. */
   supplied: boolean;
-  /** False when there is nowhere to write — no document, or no element matches the surface. */
+  /** False when there is no document, or no element matches the surface. */
   writable: boolean;
 }
 
-/** Chip/row colour. Same vocabulary the other extensions use. */
 export type TokenSeverity = Exclude<SeverityWithOverride, "ok">;
 
 export function severityFor(view: TokenView): TokenSeverity {
@@ -429,15 +360,9 @@ export function matchesQuery(view: TokenView, query: string): boolean {
   return matchesKitQuery([view.name, view.label, view.description, view.group], query);
 }
 
-/* -------------------------------------------------------------------------- */
-/* Recipes                                                                     */
-/* -------------------------------------------------------------------------- */
-
 /**
- * A shareable recipe. Deliberately not a colour-model delta (`{l, c, h}` etc)
- * since this extension owns no palette generator — an override is the
- * literal value the token takes, a self-describing document. That also makes
- * the Figma export deterministic: what's exported is what's applied.
+ * A shareable recipe of literal values, not colour-model deltas, so what is exported is what is
+ * applied.
  */
 export interface ThemeRecipe {
   schemaVersion: 1;
@@ -460,9 +385,7 @@ export interface RecipeParse {
 }
 
 /**
- * Parses foreign JSON into a recipe, refusing everything it cannot vouch for:
- * a wrong schema version, a non-object, a non-string entry. Names and values
- * are *not* filtered here — the caller checks those against its live
+ * Parses foreign JSON into a recipe. The caller must still check names and values against its
  * catalogue.
  */
 export function parseRecipe(raw: string): RecipeParse {
@@ -489,8 +412,7 @@ export function parseRecipe(raw: string): RecipeParse {
   const overrides: Record<string, string> = {};
   for (const [name, value] of Object.entries(rawOverrides as Record<string, unknown>)) {
     if (typeof value !== "string") continue;
-    // Object.defineProperty, not assignment: an override literally named
-    // `__proto__` must round-trip as data, not mutate the prototype.
+    // An override named `__proto__` must round-trip as data.
     Object.defineProperty(overrides, name, {
       value,
       writable: true,

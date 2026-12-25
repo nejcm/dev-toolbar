@@ -12,8 +12,8 @@ import type { ExtensionSettings } from "./store";
 import { acceptedPreset, isShownInBar } from "./viewerSettings";
 
 /**
- * Renders a slot function inside a child component so that a throw lands in
- * the surrounding error boundary rather than in the bar's own render.
+ * Runs a slot in a child component, so a throw reaches the error boundary instead of the bar's
+ * render.
  */
 export function Slot<T>({
   render,
@@ -25,7 +25,6 @@ export function Slot<T>({
   return <>{render(props)}</>;
 }
 
-/** Visible extensions, split by region and sorted by `order` (stable on ties). */
 export function sortExtensions(
   extensions: readonly DevToolbarExtension[],
   extensionSettings: ExtensionSettings = {},

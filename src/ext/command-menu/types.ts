@@ -1,9 +1,3 @@
-/**
- * Matching and ordering for the palette. [dev-toolbar/ext/command-menu]
- *
- * Pure functions, deliberately: what the palette shows for a given query and
- * aggregation is the part worth pinning down in tests, with no DOM involved.
- */
 import type { AnyToolbarCommand } from "../../core/contract";
 
 /** One row. `section` is the heading it renders under, `""` for none. */
@@ -45,7 +39,7 @@ function fieldScore(field: string, term: string, wordStart?: RegExp): number {
   const haystack = field.toLowerCase();
   if (haystack === term) return 8;
   if (haystack.startsWith(term)) return 6;
-  // A term starting any word — "over" in "Clear all local flag overrides".
+  // Matches "over" in "Clear all local flag overrides".
   const pattern = wordStart ?? new RegExp(`(^|[^a-z0-9])${escapeRegExp(term)}`);
   if (pattern.test(haystack)) return 4;
   if (haystack.includes(term)) return 3;
@@ -58,11 +52,8 @@ function escapeRegExp(value: string): string {
 }
 
 /**
- * Score for one command against one whitespace-separated query.
- *
- * Every term must match *something* (AND, not OR): typing more can only ever
- * narrow, which is the behaviour a keyboard user is steering by. `0` means it
- * is filtered out.
+ * Scores one command against a whitespace-separated query. Every term must match something; `0`
+ * means filtered out.
  */
 export function scoreCommand(
   command: AnyToolbarCommand,
@@ -94,12 +85,9 @@ export function scoreCommand(
 }
 
 /**
- * The displayed list, in display order. Browsing (no query): recents first
- * under their own heading, then the rest in aggregation order, sectioned by
- * consecutive `group`. Searching: one flat list by score, no headings.
- * Ordering is total and deterministic (score, then recency, then aggregation
- * order), so the row under the cursor doesn't move when an unrelated pass
- * re-enumerates.
+ * The displayed list. Browsing puts recents first, then the rest by consecutive `group`. Searching
+ * gives one flat list by score. The order is total, so the row under the cursor doesn't move on a
+ * re-enumeration.
  */
 export function filterCommands(
   commands: readonly AnyToolbarCommand[],

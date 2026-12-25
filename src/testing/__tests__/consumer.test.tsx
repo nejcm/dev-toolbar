@@ -1,11 +1,6 @@
 /**
- * The downstream-author view of the package.
- *
- * Nothing in this file reaches into `src/core/*` by relative path: it imports
- * `@nejcm/dev-toolbar` and `@nejcm/dev-toolbar/testing` exactly as a third-party
- * extension author would. Vitest maps those specifiers onto the entry modules
- * that `package.json#exports` publishes, so a missing or misnamed export shows
- * up here as a resolution failure.
+ * The view of a third-party extension author: only published specifiers, no relative path into
+ * `src/core/*`.
  */
 import { act } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -48,10 +43,8 @@ describe("@nejcm/dev-toolbar/testing", () => {
   });
 
   it("keeps a keepMounted panel in the DOM while it is closed", () => {
-    // The documented caveat on `panel()`: it answers presence, which is the
-    // same thing as *open* for an ordinary panel — but a `keepMounted` one is
-    // still there, `hidden`, after `closePanel()`. `activePanelId()` is the
-    // question to ask when open is what you mean.
+    // `panel()` answers presence, and a `keepMounted` panel is still present after closing. Ask
+    // `activePanelId()` for open.
     const sticky: DevToolbarExtension = {
       ...makeExtension({ id: "sticky", label: "Sticky", panel: "sticky detail" }),
       keepMounted: true,
@@ -87,8 +80,8 @@ describe("@nejcm/dev-toolbar/testing", () => {
   });
 
   it("reports collapsed ids without opening the ⋮ menu (the documented snippet)", () => {
-    // This is verbatim the snippet in README.md and docs/architecture.md. It
-    // must keep working exactly as written — no openOverflow() first.
+    // Verbatim the snippet in README.md and docs/architecture.md, so it must keep working as
+    // written.
     const myExtension = makeExtension({
       id: "my-extension",
       label: "Mine",
@@ -107,11 +100,9 @@ describe("@nejcm/dev-toolbar/testing", () => {
     expect(toolbar.overflowedIds()).toContain("my-extension");
     expect(toolbar.isOverflowed("my-extension")).toBe(true);
     expect(toolbar.isOverflowed("pinned")).toBe(false);
-    // The menu is still closed, so the collapsed item is genuinely not in the DOM.
     expect(toolbar.overflowMenu()).toBeNull();
     expect(toolbar.item("my-extension")).toBeNull();
 
-    // …and it appears once the menu is opened.
     toolbar.openOverflow();
     expect(toolbar.item("my-extension")).not.toBeNull();
     expect(toolbar.overflowedIds()).toContain("my-extension");
@@ -196,15 +187,13 @@ describe("@nejcm/dev-toolbar/testing", () => {
       return toolbar.barIds();
     };
 
-    // `a` is wider in the bar than beside a collapsed `b`, so there's no fixed
-    // point; cycle detection settles on the side that fits and refuses to
-    // return to the one that doesn't, however many deliveries ask for it.
+    // No fixed point, so cycle detection settles on the side that fits.
     expect(flip(900)).toEqual(["a", "c"]);
     expect(flip(60)).toEqual(["a", "c"]);
     expect(flip(900)).toEqual(["a", "c"]);
     expect(flip(60)).toEqual(["a", "c"]);
 
-    // Genuine growth is not a return, so it's still heard while settled.
+    // Genuine growth is not a return.
     expect(flip(950)).toEqual(["a"]);
 
     layout.setItemWidth("a", 900, false);
@@ -225,14 +214,12 @@ describe("@nejcm/dev-toolbar/testing", () => {
     const observers = layout.getObservers();
     const items = observers.find((observer) => observer.getTargets().includes(toolbar.item("a")!))!;
     const bar = observers.find((observer) => observer.getTargets().includes(toolbar.bar()!))!;
-    // The hosts currently in a region, then the two regions themselves — the
-    // regions are what a gap-only change resizes, so they are observed too.
+    // The regions are what a gap-only change resizes, so they are observed too.
     const hosts = () => [
       ...toolbar.bar()!.querySelectorAll('[data-dtb-part="region"] > [data-dtb-part="item"]'),
       ...toolbar.bar()!.querySelectorAll('[data-dtb-part="region"]'),
     ];
-    // As a set: the regions stay observed across a re-sync, so a returning
-    // host is appended after them rather than back in document order.
+    // As a set: a returning host is appended after the regions, not in document order.
     const observed = () => new Set(items.getTargets());
     expect(observed()).toEqual(new Set(hosts()));
     expect(items.getTargets()).toHaveLength(5);

@@ -19,9 +19,7 @@ export function useControlledToolbarState(
   setVisible(next: boolean): void;
   toggleVisible(): void;
   setPosition(next: ToolbarPosition): void;
-  /** For `ExtensionRuntimeApi`: last committed effective visibility. */
   visibleRef: RefObject<boolean>;
-  /** For `ExtensionRuntimeApi.subscribeVisibility`. */
   subscribeVisibility(callback: (visible: boolean) => void): () => void;
 } {
   const { visible: visibleProp, position: positionProp } = props;
@@ -58,7 +56,6 @@ export function useControlledToolbarState(
       try {
         onVisibleChangeRef.current?.(next);
       } catch (error) {
-        // eslint-disable-next-line no-console
         console.error("[dev-toolbar] onVisibleChange handler threw.", error);
       }
     },
@@ -69,7 +66,6 @@ export function useControlledToolbarState(
       try {
         onPositionChangeRef.current?.(next);
       } catch (error) {
-        // eslint-disable-next-line no-console
         console.error("[dev-toolbar] onPositionChange handler threw.", error);
       }
     },
@@ -80,22 +76,15 @@ export function useControlledToolbarState(
       try {
         onPanelChangeRef.current?.(next);
       } catch (error) {
-        // eslint-disable-next-line no-console
         console.error("[dev-toolbar] onPanelChange handler threw.", error);
       }
     },
     [onPanelChangeRef],
   );
 
-  // The baseline is the snapshot the *first render* saw, not the one that
-  // exists when the observer subscribes: React runs a descendant's effects
-  // before the parent's, so a child calling `setVisible`/`setPosition`/
-  // `openPanel` in its own mount effect has already mutated the store by the
-  // time this effect runs. Baselining here would swallow exactly that change.
-  // Reading through the store rather than the rendered `state` keeps
-  // hydration honest too — `state` is the *server* snapshot on the first
-  // client render, so it would make every persisted preference look like a
-  // change and fire the callbacks on mount.
+  // The snapshot the first render saw. A child's mount effect runs before this one, so a later
+  // baseline would swallow its change; the rendered `state` is the server snapshot and would report
+  // every persisted preference.
   const observedStateRef = useRef(store.getSnapshot());
   useEffect(() => {
     const observe = () => {
@@ -109,8 +98,7 @@ export function useControlledToolbarState(
       }
       if (next.activePanelId !== previous.activePanelId) reportPanelChange(next.activePanelId);
     };
-    // Reconcile before subscribing, so a mutation that landed between the
-    // first render and this line is reported rather than lost.
+    // Before subscribing, so a change made since the first render is reported.
     observe();
     return store.subscribe(observe);
   }, [store, reportVisibleChange, reportPositionChange, reportPanelChange, positionSection]);
@@ -121,7 +109,6 @@ export function useControlledToolbarState(
   const warnControlOnce = useCallback((key: string, message: string): void => {
     if (controlWarningsRef.current.has(key)) return;
     controlWarningsRef.current.add(key);
-    // eslint-disable-next-line no-console
     console.warn(`[dev-toolbar] ${message}`);
   }, []);
 
@@ -184,8 +171,7 @@ export function useControlledToolbarState(
     },
     [reportVisibleChange, store, visibleControlled, visibleProp],
   );
-  // Not closed over visibility: a stable identity keeps `useToolbarShortcuts`'s
-  // listener in place, and the store's sync state makes two batched toggles cancel.
+  // Not closed over visibility: the identity stays stable, and two batched toggles cancel.
   const toggleVisible = useCallback(
     () => (visibleControlled ? setVisible(!visibleRef.current) : store.toggleVisible()),
     [visibleControlled, visibleRef, setVisible, store],

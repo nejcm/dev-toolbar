@@ -87,9 +87,7 @@ describe("writeClipboardTextOrThrow", () => {
   });
 
   it("throws when it did not, so a palette has something to report", async () => {
-    // A silent resolve here is how copy commands used to appear to succeed
-    // while doing nothing — the palette only surfaces a message when the
-    // command throws.
+    // The palette only shows a message when the command throws.
     vi.stubGlobal("navigator", {});
     await expect(writeClipboardTextOrThrow("x")).rejects.toThrow("The clipboard is unavailable");
   });

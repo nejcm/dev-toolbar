@@ -1,14 +1,6 @@
 /**
- * `/ext/flags` styles. [dev-toolbar/ext/flags]
- *
- * Same rules as core, `/ext/metrics` and `/ext/environment`: scoped under
- * `[data-dev-toolbar]`, colours from `--dtb-*` tokens, `data-dtb-part` names
- * namespaced `flag-*`.
- *
- * An active override maps to `--dtb-accent` (§7's colour table). An override
- * the application never received outranks it and is graded `bad` (danger
- * tokens) — a row claiming "overridden" while the app disagrees is the one
- * failure this panel exists to make impossible.
+ * Styles for `/ext/flags`. An override the application never received is graded `bad`, above
+ * the accent of a working one.
  */
 import { KIT_CSS, createStyleInjector, ensureKitStyles } from "@nejcm/dev-toolbar/kit";
 
@@ -23,13 +15,11 @@ const FLAGS_EXTENSION_CSS = String.raw`@layer dev-toolbar {
     font-weight: 600;
   }
 
-  /* The promoted flag: its own control in the bar, not a row in the panel. */
   [data-dev-toolbar] [data-dtb-part="flag-promoted"] {
     display: inline-flex;
     align-items: center;
     gap: var(--dtb-chip-gap);
-    /* The same box a core trigger gets, so the pill does not sit shorter than
-       the chips either side of it. */
+    /* The same box a core trigger gets, so the pill lines up with the chips beside it. */
     height: calc(var(--dtb-bar-height) - 10px);
     padding: 0 var(--dtb-item-padding-x);
     border: 1px solid var(--dtb-border);
@@ -69,8 +59,6 @@ const FLAGS_EXTENSION_CSS = String.raw`@layer dev-toolbar {
     background: var(--dtb-accent);
   }
 
-  /* Inside a ⋮ row, which supplies the padding — see core's
-     overflow-menu-item. */
   [data-dev-toolbar] [data-dtb-part="flag-overflow"] {
     display: flex;
     flex-direction: column;
@@ -85,8 +73,6 @@ const FLAGS_EXTENSION_CSS = String.raw`@layer dev-toolbar {
     }
   }
 
-  /* Panel */
-
   [data-dev-toolbar] [data-dtb-part="flag-panel"] {
     display: flex;
     flex-direction: column;
@@ -95,8 +81,7 @@ const FLAGS_EXTENSION_CSS = String.raw`@layer dev-toolbar {
     min-height: 0;
   }
 
-  /* The search field leads, the actions follow it, and the note wraps to its
-     own line rather than squeezing the field — hence the field's basis. */
+  /* The note wraps to its own line rather than squeezing the search field. */
   [data-dev-toolbar] [data-dtb-part="flag-toolbar"] {
     flex: 0 0 auto;
   }
@@ -142,10 +127,8 @@ const FLAGS_EXTENSION_CSS = String.raw`@layer dev-toolbar {
     overflow: auto;
   }
 
-  /* One flag is one card: its name and tags on the first line, its values on
-     the second, its editor spanning both on the end side. The row gap has to
-     be small — the two lines are one statement — and the column gap large, so
-     the editor never crowds the values it is about to change. */
+  /* A small row gap, because the two lines are one statement; a large column gap, so the
+     editor doesn't crowd the values. */
   [data-dev-toolbar] [data-dtb-part="flag-row"] {
     grid-template-columns: 1fr max-content;
     gap: var(--dtb-space-1) var(--dtb-space-4);
@@ -215,8 +198,7 @@ const FLAGS_EXTENSION_CSS = String.raw`@layer dev-toolbar {
     border-color: var(--dtb-danger);
   }
 
-  /* Geometry and ground come from core's field rule. A value is a value, so
-     it is set in the same mono face the row prints it in. */
+  /* Geometry and ground come from core's field rule. */
   [data-dev-toolbar] [data-dtb-part="flag-input"] {
     width: 16ch;
     font-family: var(--dtb-font-mono);
@@ -273,8 +255,6 @@ const FLAGS_EXTENSION_CSS = String.raw`@layer dev-toolbar {
     color: var(--dtb-fg);
   }
 
-  /* The panel's floor: the last thing to read, under a rule that matches the
-     one closing the toolbar at the top. */
   [data-dev-toolbar] [data-dtb-part="flag-note"][data-dtb-role="escape-hatch"],
   [data-dev-toolbar] [data-dtb-part="flag-note"][data-dtb-role="reset-link"] {
     flex: 0 0 auto;
@@ -289,13 +269,12 @@ const FLAGS_EXTENSION_CSS = String.raw`@layer dev-toolbar {
 }
 `;
 
-// Self-contained manual CSS deliberately repeats KIT_CSS; automatic injection deduplicates it.
+// Repeats KIT_CSS so the export stands alone; automatic injection deduplicates it.
 export const FLAGS_CSS = `${KIT_CSS}\n${FLAGS_EXTENSION_CSS}`;
 
 const FLAGS_STYLE_ENTRY = "ext-flags";
 const injectFlagsStyles = createStyleInjector(FLAGS_STYLE_ENTRY, FLAGS_EXTENSION_CSS);
 
-/** Injects the kit and extension sheets once per document. */
 export function ensureFlagsStyles(doc?: Document, nonce?: string): HTMLStyleElement | null {
   ensureKitStyles(doc, nonce);
   return injectFlagsStyles(doc, nonce);

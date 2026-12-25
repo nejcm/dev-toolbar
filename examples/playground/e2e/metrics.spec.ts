@@ -13,11 +13,7 @@ const network = (toolbar: Toolbar) =>
     .ext<{ network?: NetworkDiagnostics }>("metrics")
     .then((data) => data?.network ?? null);
 
-/**
- * Opens the metrics panel from wherever it lives; at 1280 that is the `⋮` menu,
- * where `/ext/metrics` spells out one row per metric instead of its bar
- * trigger. Every row toggles the panel; none picks its own tab.
- */
+/** At 1280 the panel opens from the `⋮` menu, where every metric row toggles it. */
 async function openPanel(toolbar: Toolbar) {
   await toolbar.settled();
   if ((await toolbar.read()).shell.bar.some((item) => item.id === "metrics")) {

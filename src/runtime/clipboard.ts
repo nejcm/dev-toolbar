@@ -1,11 +1,6 @@
 /**
- * Write text to the clipboard, honestly. [dev-toolbar/runtime]
- *
- * Feature-detects `navigator.clipboard.writeText`, calls it, and maps the
- * outcome to a status — never throws (these run from click handlers) and
- * resolves `false` rather than showing a "Copied" badge over an empty
- * clipboard. No `document.execCommand("copy")` fallback: it needs a live
- * selection in a temporary node and is deprecated everywhere it still works.
+ * No `document.execCommand("copy")` fallback: it needs a live selection in a temporary node and is
+ * deprecated.
  */
 
 interface ClipboardLike {
@@ -13,10 +8,8 @@ interface ClipboardLike {
 }
 
 /**
- * The command-shaped wrapper: throws deliberately, since an aggregated
- * `ToolbarCommand` returns `void` and the command palette reports failure by
- * catching a throw — resolving silently would close the palette as if the
- * copy had worked.
+ * Like `writeClipboardText`, but throws on failure: the command palette reports a failure by
+ * catching a throw.
  */
 export async function writeClipboardTextOrThrow(
   text: string,
@@ -26,14 +19,12 @@ export async function writeClipboardTextOrThrow(
   throw new Error(`The clipboard is unavailable. ${hint}`);
 }
 
-/**
- * @returns `true` only when the write actually completed.
- */
+/** Never throws. Resolves `true` only when the write completed. */
 export async function writeClipboardText(text: string): Promise<boolean> {
   let clipboard: ClipboardLike | undefined;
   let writeText: ClipboardLike["writeText"];
   try {
-    // Reading `navigator.clipboard`, or a shim's `writeText`, can itself throw in a sandboxed frame.
+    // Reading `navigator.clipboard` can itself throw in a sandboxed frame.
     clipboard = (globalThis as { navigator?: { clipboard?: ClipboardLike } }).navigator?.clipboard;
     writeText = clipboard?.writeText;
   } catch {

@@ -1,13 +1,6 @@
-/**
- * Shared vocabulary for `/ext/environment`. [dev-toolbar/ext/environment]
- *
- * Everything here is consumer-supplied — no `process.env`, no globals — plus
- * facts the browser itself can answer (route, viewport, connection), labelled
- * `"detected"` so they're never mistaken for something the deploy asserted.
- */
 import type { Severity } from "@nejcm/dev-toolbar/kit";
 
-/** §3B's four, plus the two honest extras. Any other string is passed through. */
+/** Any other string is passed through. */
 export type EnvironmentKind =
   | "local"
   | "development"
@@ -17,7 +10,6 @@ export type EnvironmentKind =
   | "production"
   | "unknown";
 
-/** Chip/dot colour. Same vocabulary `/ext/metrics` uses, same `--dtb-*` tokens. */
 export type EnvironmentSeverity = Severity;
 
 export type EnvironmentGroup = "build" | "session" | "client";
@@ -67,7 +59,7 @@ export interface EnvironmentContext {
   workspaceId?: string;
   /** Employee / internal-user status. */
   internal?: boolean;
-  /** `true`, or the actor/subject pair. Rendered unmistakably either way. */
+  /** `true`, or the actor and subject. */
   impersonating?: boolean | ImpersonationContext;
   /** Permissions or roles. */
   roles?: readonly string[];
@@ -84,10 +76,7 @@ export interface EnvironmentFieldView {
   group: EnvironmentGroup;
   /** Display string, already redacted. `""` when the source is `"missing"`. */
   value: string;
-  /**
-   * `"supplied"` — the consumer told us. `"detected"` — the browser did, and it
-   * describes this tab, not the deployment. `"missing"` — nobody did.
-   */
+  /** `"supplied"` by the consumer, `"detected"` from this browser tab, or `"missing"`. */
   source: "supplied" | "detected" | "missing";
   /** True when `redact()` or the PII pass changed the value. Shown, never silent. */
   masked: boolean;
@@ -114,15 +103,13 @@ export interface FieldSpec {
   label: string;
   group: EnvironmentGroup;
   /**
-   * This field holds a URL or a URL reference, so its rendered value gets an
-   * explicit `redactUrl()` pass in `redactValues` on top of `redact()`'s own
-   * walk. Needed because `redact()`'s value pass only recognises *absolute*
-   * URLs (`scheme://…`), and `route` is a relative reference.
+   * This field may hold a relative URL, which `redact()` does not recognise, so it also gets a
+   * `redactUrl()` pass.
    */
   url?: true;
 }
 
-/** Order is §3B's order, which is also bar-to-panel reading order. */
+/** In panel order. */
 export const FIELD_SPECS: readonly FieldSpec[] = [
   { id: "environment", label: "Environment", group: "build" },
   { id: "release", label: "Release", group: "build" },
@@ -150,15 +137,14 @@ export const GROUP_LABELS: Record<EnvironmentGroup, string> = {
 };
 
 /**
- * The one word the bar chip paints as its value — `"unknown"` unless the
- * consumer supplied a kind. Exported so a `presentation` callback painting
- * the same value doesn't re-derive this rule and drift from it.
+ * The word the bar chip paints as its value, for a `presentation` callback that paints the same
+ * one.
  */
 export function kindLabel(snapshot: EnvironmentSnapshot): string {
   return snapshot.supplied && snapshot.kind !== "unknown" ? String(snapshot.kind) : "unknown";
 }
 
-/** Folds real-world spellings (`"Production"`, `" prod "`, `"PROD"`) onto the canonical names. */
+/** Folds `"Production"`, `" prod "` and `"PROD"` onto the canonical names. */
 export function normaliseKind(kind: string): string {
   const value = kind.trim().toLowerCase();
   switch (value) {
@@ -174,8 +160,8 @@ export function normaliseKind(kind: string): string {
 }
 
 /**
- * Production is `"bad"` on purpose, to mark it conspicuously — not because
- * anything is wrong with it. Impersonation outranks everything else.
+ * Production is `"bad"` to be conspicuous, not because anything is wrong. Impersonation outranks
+ * everything else.
  */
 export function severityForKind(kind: string, impersonating: boolean): EnvironmentSeverity {
   if (impersonating) return "bad";

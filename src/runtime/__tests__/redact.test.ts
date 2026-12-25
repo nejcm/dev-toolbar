@@ -60,9 +60,7 @@ describe("redact", () => {
     });
   });
 
-  // `redact()` is an anchored whole-value match — it must not fire on prose
-  // that merely starts with a scheme-like prefix (see `redactText` for the
-  // substring-scan counterpart that handles prose).
+  // `redact()` is an anchored whole-value match; `redactText` handles prose.
   it("leaves prose that merely starts like a scheme header byte-for-byte", () => {
     expect(redact({ h: "token expired, please log in" })).toEqual({
       h: "token expired, please log in",
@@ -140,7 +138,6 @@ describe("redact", () => {
       redact({ tenant: "acme", session: "s1" }, { extraKeys: ["tenant"], mask: "***" }),
     ).toEqual({ tenant: "***", session: "***" });
 
-    // allowKeys wins over the default list.
     expect(redact({ sessionName: "checkout" }, { allowKeys: ["sessionName"] })).toEqual({
       sessionName: "checkout",
     });
@@ -154,8 +151,7 @@ describe("redact", () => {
       }),
     ).toEqual({
       page: `https://app.test/cb?access_token=${REDACTED}&state=1`,
-      // Not a bare URL, so it is left alone: this is defence in depth, not a
-      // replacement for calling redactUrl() on something you know is a URL.
+      // Not a bare URL, so it is left alone.
       note: "see https://api.test/v1?api_key=abc123",
     });
 
@@ -168,11 +164,10 @@ describe("redact", () => {
   });
 
   it("returns an innocent URL byte-for-byte, normalisation included", () => {
-    // `URL.toString()` normalizes (adds path, lowercases host, punycodes IDN);
-    // a redactor with nothing to redact must not touch the value at all, or
-    // two identical diagnostic dumps would stop diffing as identical.
+    // `URL.toString()` normalizes, so an untouched value must be returned as is, or identical dumps
+    // stop diffing as identical.
     const untouched = [
-      "https://app.test?x=1", // gains "/" through URL.toString()
+      "https://app.test?x=1",
       "HTTPS://App.Test/path", // lowercased
       "https://münchen.de/x", // punycoded to xn--mnchen-3ya.de
       "https://app.test/a//b/../c", // path left exactly as written
@@ -181,7 +176,7 @@ describe("redact", () => {
       expect(redact({ page })).toEqual({ page });
     }
 
-    // …and the moment there *is* something to mask, rewriting is the point.
+    // with something to mask, rewriting is expected
     expect(redact({ page: "https://App.Test?token=t" })).toEqual({
       page: `https://app.test/?token=${REDACTED}`,
     });
@@ -200,10 +195,8 @@ describe("redact", () => {
   });
 
   it("bounds a shared (DAG) reference walked once per path with maxNodes", () => {
-    // The cycle guard is scoped to one path, so a value reachable through many
-    // paths is walked once per path — a DAG of 8 keys x 7 levels aliasing one
-    // child costs 8^7 walks with no bound but `maxNodes`. A `Proxy` `ownKeys`
-    // trap counts how many times the shared leaf is actually visited.
+    // The cycle guard is per path, so only `maxNodes` bounds a DAG: 8 keys x 7 levels aliasing one
+    // child is 8^7 walks.
     let leafWalks = 0;
     function buildLevel(depth: number): unknown {
       if (depth === 0) {
@@ -226,19 +219,17 @@ describe("redact", () => {
 
     const output = redact(sharedGraph, { maxNodes: 50 });
 
-    // Far fewer than the 8^7 = 2_097_152 walks an unbounded traversal would produce.
+    // unbounded: 8^7 = 2_097_152
     expect(leafWalks).toBeLessThan(200);
     expect(JSON.stringify(output)).toContain("[truncated]");
 
-    // The budget is shared by the whole call: a sibling not yet reached is
-    // truncated too, not just the branch that spent the count.
+    // The budget is shared by the whole call, so an unreached sibling is truncated too.
     const record = output as Record<string, unknown>;
     expect(record["k7"]).toBe("[truncated]");
   });
 
   it("falls back to the default maxArrayLength instead of throwing when it is NaN", () => {
-    // `new Array(NaN)` throws a RangeError, defeating redact()'s one guarantee
-    // that it never throws — a malformed bound must fall back to the default.
+    // `new Array(NaN)` throws a RangeError; a malformed bound must fall back to the default.
     const array = Array.from({ length: 250 }, (_, index) => index);
     expect(() => redact(array, { maxArrayLength: Number.NaN })).not.toThrow();
     expect(redact(array, { maxArrayLength: Number.NaN })).toEqual(
@@ -360,8 +351,7 @@ describe("redact", () => {
   });
 
   it("tags a revoked Proxy instead of letting Array.isArray throw", () => {
-    // `Array.isArray` throws a TypeError on a revoked Proxy, before `walk()`
-    // even gets to decide which branch to take.
+    // `Array.isArray` throws a TypeError on a revoked Proxy.
     const revokedObject = Proxy.revocable({}, {});
     revokedObject.revoke();
     expect(redact({ nested: revokedObject.proxy })).toEqual({ nested: "[unwalkable]" });
@@ -402,12 +392,9 @@ describe("redact", () => {
     expectTypeOf(redact(null)).toEqualTypeOf<null>();
     expectTypeOf(redact(undefined)).toEqualTypeOf<undefined>();
 
-    // Everything else stays `unknown`, because a plain object comes back as a
-    // record *or* as a tag string (a cycle, `maxDepth: 0`, a hostile Proxy).
     expectTypeOf(redact({ a: 1 })).toBeUnknown();
     expectTypeOf(redact([1, 2])).toBeUnknown();
-    // An explicit type argument must still land on the catch-all overload,
-    // not fail with TS2344.
+    // Must land on the catch-all overload, not fail with TS2344.
     expectTypeOf(redact<{ a: 1 }>({ a: 1 })).toBeUnknown();
     expectTypeOf(redact<string>("x")).toBeUnknown();
     expect(redact({ deep: { a: 1 } }, { maxDepth: 0 })).toBe("[truncated]");
@@ -421,7 +408,7 @@ describe("redact", () => {
 });
 
 describe("isSensitiveKey", () => {
-  // Default entries as a real payload spells them, plus separator/case variants.
+  // As a real payload spells them.
   const SENSITIVE = [
     ...DEFAULT_SENSITIVE_KEYS,
     "Authorization",
@@ -459,7 +446,6 @@ describe("isSensitiveKey", () => {
     "set-cookie",
     "Set-Cookie",
     "signature",
-    // Plural tolerance: `credential` still covers the `credentials` bag every SDK ships.
     "credential",
     "credentials",
     "tokens",
@@ -475,19 +461,16 @@ describe("isSensitiveKey", () => {
     "passcode",
     "otp",
     "otpCode",
-    // A PIN *is* the credential: matching the `pin` segment of `pinCode` is the
-    // rule working, not the over-match `spinner` was.
+    // A PIN is the credential, so `pinCode` should match.
     "pin",
     "pinCode",
-    // Run-together compounds have no boundary to segment on, so they're only
-    // matched because the list carries the concatenation itself.
+    // No boundary to segment on, so the list carries the concatenation itself.
     "accesstoken",
     "authtoken",
     "secretkey",
     "JSESSIONID",
     "PHPSESSID",
-    // `auth` no longer reaches inside a word, so spellings it used to cover by
-    // substring are entries of their own — same for the other named fields below.
+    // `auth` doesn't reach inside a word, so these are entries of their own.
     "Authentication",
     "authorisation",
     "bearer",
@@ -506,8 +489,7 @@ describe("isSensitiveKey", () => {
     expect(isSensitiveKey(key)).toBe(true);
   });
 
-  // Substring matching used to redact every one of these (`auth` hit `author`,
-  // `pin` hit `spinner`, `sid` hit `inside`), so the matcher reads word segments instead.
+  // Regression: substring matching redacted all of these (`auth` in `author`, `sid` in `inside`).
   const INNOCENT = [
     "author",
     "authorName",
@@ -527,9 +509,9 @@ describe("isSensitiveKey", () => {
     "cwd",
     "keystone",
     "pinnacle",
-    // A public key is the half of the pair that is meant to be published.
+    // meant to be published
     "publicKey",
-    // Not a credential: the response header naming the challenge scheme.
+    // names the challenge scheme, not a credential
     "www-authenticate",
   ];
 
@@ -537,8 +519,7 @@ describe("isSensitiveKey", () => {
     expect(isSensitiveKey(key)).toBe(false);
   });
 
-  // The segmenter used to treat every non-ASCII letter as punctuation, so
-  // `contraseña` split to `contrase`/`a` and `пароль` to nothing at all.
+  // Regression: non-ASCII letters were treated as punctuation, so `contraseña` split in two.
   it("segments a non-ASCII key, so extraKeys can name one", () => {
     expect(isSensitiveKey("contraseña", { extraKeys: ["contraseña"] })).toBe(true);
     expect(isSensitiveKey("Contraseña", { extraKeys: ["contraseña"] })).toBe(true);
@@ -547,21 +528,18 @@ describe("isSensitiveKey", () => {
     expect(isSensitiveKey("mot_de_passe", { extraKeys: ["motdepasse"] })).toBe(true);
     // NFC: a decomposed combining mark must still match the composed extraKey.
     expect(isSensitiveKey("Passw\u006f\u0308rter", { extraKeys: ["passwörter"] })).toBe(true);
-    // And the non-ASCII letter is a letter, not a boundary: an entry cannot
-    // reach half a word.
+    // An entry can't reach half a word.
     expect(isSensitiveKey("contraseña", { extraKeys: ["contrase"] })).toBe(false);
     expect(isSensitiveKey("Passwörter", { extraKeys: ["contraseña"] })).toBe(false);
   });
 
-  // An entry is canonicalised through the same segmenter as the key; stripping
-  // only `-_.` and whitespace used to leave `x/y` unmatchable.
+  // An entry is canonicalised through the same segmenter as the key.
   it("accepts an extraKey spelled with any separator", () => {
     expect(isSensitiveKey("x/y", { extraKeys: ["x/y"] })).toBe(true);
     expect(isSensitiveKey("x-y", { extraKeys: ["x/y"] })).toBe(true);
     expect(isSensitiveKey("xY", { extraKeys: ["x y"] })).toBe(true);
     expect(isSensitiveKey("a.b:c", { extraKeys: ["a-b-c"] })).toBe(true);
-    // An entry of pure punctuation segments to nothing and matches nothing,
-    // rather than matching every key the way `includes("")` did.
+    // It segments to nothing, and must not match everything the way `includes("")` did.
     expect(isSensitiveKey("anything", { keys: ["---"] })).toBe(false);
   });
 
@@ -570,39 +548,31 @@ describe("isSensitiveKey", () => {
     expect(isSensitiveKey("sessionName", { allowKeys: ["sessionName"] })).toBe(false);
     expect(isSensitiveKey("session-name", { allowKeys: ["sessionName"] })).toBe(false);
     expect(isSensitiveKey("session_name", { allowKeys: ["session name"] })).toBe(false);
-    // And extraKeys still land on the same segment rule.
     expect(isSensitiveKey("tenantCode", { extraKeys: ["tenantcode"] })).toBe(true);
     expect(isSensitiveKey("tenant_code", { extraKeys: ["tenant-code"] })).toBe(true);
   });
 
-  // `keys`/`extraKeys` match a *run* of segments; `allowKeys` matches the
-  // *whole* canonical key.
+  // `extraKeys` matches a run of segments; `allowKeys` matches the whole key.
   it("does not let allowKeys exempt by partial match", () => {
-    // "session" alone still sensitises "sessionName" — allowKeys has to name
-    // the whole key, not just the segment that triggered the match.
+    // allowKeys has to name the whole key.
     expect(isSensitiveKey("sessionName", { allowKeys: ["session"] })).toBe(true);
     // allowKeys still tolerates the same separator/case variance keys do...
     expect(isSensitiveKey("session-name", { allowKeys: ["sessionName"] })).toBe(false);
     expect(isSensitiveKey("SESSION_NAME", { allowKeys: ["sessionName"] })).toBe(false);
-    // ...but it is still equality against the *entire* key, not a run inside
-    // it: an extra trailing segment is enough to miss.
+    // equality against the entire key
     expect(isSensitiveKey("sessionNameV2", { allowKeys: ["sessionName"] })).toBe(true);
   });
 
-  // `isSensitiveKey` memoises the resolved form of an options object by identity
-  // (`resolveCached` in redact.ts): a snapshot taken the first time the object
-  // is seen, so mutating it later is not picked up by calls sharing that object.
+  // Memoised by the options object's identity, so mutating it later is not picked up.
   it("resolves an options object once: later mutation of that same object is not observed", () => {
     const shared: RedactOptions = { extraKeys: ["tenantcode"] };
     expect(isSensitiveKey("tenantCode", shared)).toBe(true);
     expect(isSensitiveKey("shipCode", shared)).toBe(false);
 
-    // Mutating the same object after it has already been resolved once.
     (shared.extraKeys as string[]).push("shipcode");
     expect(isSensitiveKey("shipCode", shared)).toBe(false);
 
-    // A fresh object with the same new content matches immediately: nothing
-    // is cached against content, only against the object's own identity.
+    // a fresh object is resolved again
     expect(isSensitiveKey("shipCode", { extraKeys: ["shipcode"] })).toBe(true);
   });
 
@@ -641,8 +611,7 @@ describe("redactUrl", () => {
     expect(output).toContain("state=1");
   });
 
-  // The old fragment pass parsed the whole hash as query params, mangling a
-  // hash-router path like `/settings?token`.
+  // Regression: the whole hash was parsed as query params, mangling a path like `/settings?token`.
   it("masks only the query in a hash-router fragment and keeps the path", () => {
     expect(redactUrl("https://app.test/#/settings?token=abc&tab=general")).toBe(
       `https://app.test/#/settings?token=${REDACTED}&tab=general`,
@@ -656,16 +625,14 @@ describe("redactUrl", () => {
   });
 
   it("never throws on a malformed percent-escape", () => {
-    // Reachable synchronously inside the patched fetch, so a URIError here
-    // would be an exception in the host app's network layer.
+    // Reached synchronously inside the patched fetch, so a URIError would surface in the host app.
     expect(() => redactUrl("http://bad host/?%zz=1&api_key=abc")).not.toThrow();
     expect(redactUrl("http://bad host/?%zz=1&api_key=abc")).not.toContain("abc");
     expect(() => redactUrl("::::?%e0%a4%a=1")).not.toThrow();
   });
 
   describe("a credential-shaped value under a parameter name not on the list", () => {
-    // `redact({ state: JWT })` has always masked; the same JWT in a URL used
-    // to survive, because the URL pass looked only at parameter names.
+    // Regression: a JWT in a URL survived, because only parameter names were checked.
     const JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NSJ9.dBjftJeZ4CVPmB92K";
 
     it("masks a JWT in the query, the fragment and a hash-router query", () => {
@@ -749,8 +716,7 @@ describe("redactUrl", () => {
     expect(redactUrl("cb?token=1")).toBe(`cb?token=${REDACTED}`);
   });
 
-  // Every reference form callers hand over: absolute, the three relative
-  // forms, and non-URL strings that reach here anyway via a fetch argument.
+  // Every reference form callers hand over, and non-URLs that arrive as a fetch argument.
   const UNMASKED = [
     "https://api.test/v1/users?page=2",
     "HTTPS://App.Test/path",
@@ -794,8 +760,7 @@ describe("redactUrl", () => {
     expect(redactUrl(input)).toBe(expected);
   });
 
-  // The mask goes into a URL literally so a dump reads `[redacted]` rather
-  // than percent-encoded, and can be compared against the exported `REDACTED`.
+  // Literal, so a dump reads `[redacted]` and compares equal to the exported `REDACTED`.
   it("writes the mask literally in userinfo, query and fragment", () => {
     expect(redactUrl("https://user:pw@a.test/p")).toBe(`https://${REDACTED}:${REDACTED}@a.test/p`);
     expect(redactUrl("https://a.test/p?token=abc&x=1")).toBe(
@@ -833,12 +798,11 @@ describe("redactUrl", () => {
       `https://${mask}:${mask}@a.test/p?token=${mask}`,
     );
     expect(redactUrl("#access_token=a", { mask })).toBe(`#access_token=${mask}`);
-    // The unparseable-URL fallback agrees with the parsed path.
+    // The unparseable-URL fallback agrees.
     expect(redactUrl("::::?api_key=abc&ok=1", { mask })).toBe(`::::?api_key=${mask}&ok=1`);
   });
 
-  // A mask carrying a URL delimiter must stay percent-encoded, or it would
-  // change what the URL means.
+  // A mask with a URL delimiter would change what the URL means.
   it("percent-encodes a mask that would break the URL", () => {
     expect(redactUrl("https://a.test/p?token=abc&x=1", { mask: "a&b=c" })).toBe(
       `https://a.test/p?token=${encodeURIComponent("a&b=c")}&x=1`,
@@ -848,7 +812,7 @@ describe("redactUrl", () => {
     );
   });
 
-  // The internal placeholder must not collide with input that happens to look like it.
+  // The internal placeholder must not collide with similar input.
   it("does not rewrite input that looks like the internal placeholder", () => {
     const input = "https://a.test/p?note=dtb*mask*&more=dtb%2Amask%2A&token=abc";
     const output = redactUrl(input);
@@ -862,9 +826,8 @@ describe("redactUrl", () => {
     expect(redactUrl("https://a.test/p?note=dtb*mask*")).toBe("https://a.test/p?note=dtb*mask*");
   });
 
-  // The placeholder must be cleared against the normalised serialisation (the
-  // parser lowercases the host and strips tabs/newlines/CRs), not the raw
-  // argument, or the swap corrupts the host and rewrites unrelated text.
+  // Checked against the normalised URL (lowercased host, no tabs or newlines), or the swap corrupts
+  // the host.
   it.each([
     [
       "a host the parser lowercases into the placeholder",
@@ -889,8 +852,7 @@ describe("redactUrl", () => {
     expect(new URL(output).host).toBe(new URL(input).host);
   });
 
-  // Clearing the placeholder used to append one `*` and re-scan — quadratic
-  // in a run of `*`s, 11.5s at 300k of them, synchronously inside `fetch`.
+  // Regression: quadratic in a run of `*`s, synchronously inside `fetch`.
   it("clears the placeholder in one pass over a long run of stars", () => {
     const stars = "*".repeat(300_000);
     const output = redactUrl(`https://a.test/p?n=dtb*mask${stars}&token=1`);
@@ -899,9 +861,7 @@ describe("redactUrl", () => {
 });
 
 describe("ACRONYM segmentation cost", () => {
-  // The old greedy pattern backtracked from every start position on a long
-  // uppercase run with no lowercase terminator — 5.6s at 100k `A`s against a
-  // 2s timeout; the lookahead form takes under 1ms.
+  // Regression: the greedy pattern backtracked from every start position.
   it("segments a long uppercase run with no lowercase terminator in one pass", () => {
     const key = "A".repeat(100_000);
     expect(isSensitiveKey(key)).toBe(false);
@@ -931,8 +891,7 @@ describe("redactHeaders", () => {
       ]),
     ).toEqual({ "set-cookie": REDACTED, accept: "application/json" });
 
-    // The array branch must join duplicate keys like the Headers branch does,
-    // not overwrite (last value winning).
+    // Duplicate keys must join, not overwrite.
     expect(
       redactHeaders([
         ["x-trace", "a"],
@@ -970,9 +929,7 @@ describe("redactHeaders", () => {
 });
 
 describe("a Headers or URL instance nested inside a plain object", () => {
-  // A network collector's dump shape: `{ url, headers, body }` where `url`/`headers`
-  // are real instances `walk()` meets while recursing, not top-level arguments —
-  // they must be masked the same way the top-level helpers mask them.
+  // Instances met while recursing must be masked like top-level arguments.
   it("redacts a nested Headers instance", () => {
     const headers = new Headers({ Authorization: "Bearer x", Accept: "application/json" });
     expect(redact({ headers })).toEqual({
@@ -995,9 +952,7 @@ describe("a Headers or URL instance nested inside a plain object", () => {
   });
 
   it("honours allowKeys on a nested Headers instance", () => {
-    // A plain value, not credential-shaped — `redactString` masks a
-    // credential-shaped value regardless of `allowKeys`, which names keys, so
-    // the value here must not trip that separate rule.
+    // Not credential-shaped: a credential-shaped value is masked regardless of `allowKeys`.
     const headers = new Headers({ "Session-Name": "checkout" });
     expect(redact({ headers }, { allowKeys: ["sessionName"] })).toEqual({
       headers: { "session-name": "checkout" },
@@ -1027,8 +982,7 @@ describe("a Headers or URL instance nested inside a plain object", () => {
 
 describe("hostile inputs walk() has not yet been asked to survive in this file", () => {
   it("tags a Proxy array whose length getter throws", () => {
-    // `Array.isArray` sees through a Proxy to its target, so this still takes
-    // the array branch; reading `.length` is what can throw here.
+    // `Array.isArray` sees through a Proxy, so reading `.length` is what can throw here.
     const hostile = new Proxy([1, 2, 3], {
       get(target, prop, receiver) {
         if (prop === "length") throw new Error("length blew up");
@@ -1051,12 +1005,8 @@ describe("hostile inputs walk() has not yet been asked to survive in this file",
   );
 
   it("tags an object whose own getPrototypeOf call throws, distinct from the instanceof cascade", () => {
-    // `instanceof` invokes the same `getPrototypeOf` trap as the explicit
-    // `Object.getPrototypeOf(value)` call later in `walk()`, so a trap that
-    // always throws would be caught by the instanceof cascade's own try/catch
-    // first. Returning null for its six checks (Date, Error, URL, Headers,
-    // Map, Set) before throwing isolates the later, standalone call instead;
-    // `expect(calls).toBe(7)` pins that count so a changed cascade fails loudly here.
+    // `instanceof` invokes the same trap, so it answers null for the six checks before throwing.
+    // The count of 7 fails loudly if the cascade changes.
     let calls = 0;
     const hostile = new Proxy(
       {},
@@ -1073,10 +1023,7 @@ describe("hostile inputs walk() has not yet been asked to survive in this file",
   });
 
   it("tags an object whose constructor getter throws instead of propagating it", () => {
-    // Reading `.constructor` only happens past the `proto !== Object.prototype`
-    // guard, so `class Weird {}` gives it a non-default prototype; the
-    // instance's own `constructor` is then overridden with a throwing getter
-    // (class syntax itself rejects `get constructor()` on the class).
+    // `.constructor` is read only for a non-default prototype.
     class Weird {}
     const hostile = new Weird();
     Object.defineProperty(hostile, "constructor", {
@@ -1089,13 +1036,10 @@ describe("hostile inputs walk() has not yet been asked to survive in this file",
 });
 
 describe("a key called __proto__", () => {
-  // A flag literally keyed `__proto__` used to render as "[object Object]" with
-  // a spurious "masked" badge: assigning into a plain object during rebuild hit
-  // `Object.prototype`'s `__proto__` setter, which silently swallowed the write.
+  // Regression: assigning `__proto__` during the rebuild hit the setter and swallowed the write.
   it("survives the rebuild as data", () => {
     const output = redact({ __proto__: undefined, a: 1 } as object) as Record<string, unknown>;
-    // Defined via defineProperty: an object *literal* `__proto__:` sets the
-    // prototype rather than creating a key.
+    // An object literal `__proto__:` would set the prototype instead.
     const input: Record<string, unknown> = {};
     Object.defineProperty(input, "__proto__", {
       value: "keep-me",
@@ -1109,7 +1053,7 @@ describe("a key called __proto__", () => {
     expect(Object.keys(redacted).sort()).toEqual(["__proto__", "token"]);
     expect(Object.getOwnPropertyDescriptor(redacted, "__proto__")?.value).toBe("keep-me");
     expect(redacted["token"]).toBe(REDACTED);
-    // Must not leak a null prototype across the public API.
+    // no null prototype across the public API
     expect(Object.getPrototypeOf(redacted)).toBe(Object.prototype);
     expect(output).toBeTypeOf("object");
   });
@@ -1219,8 +1163,7 @@ describe("redactText", () => {
     expect(redactText("see https://api.test/v1?access_token=abc.")).toBe(
       `see https://api.test/v1?access_token=${REDACTED}.`,
     );
-    // `]` must not end the match: the credential after it is still masked and
-    // the wrapping `)` survives (the URL parser percent-encodes the brackets).
+    // `]` must not end the match: the credential after it is still masked.
     const wrapped = redactText("(https://api.test/v1?ids[]=1&access_token=abc)");
     expect(wrapped).not.toContain("abc");
     expect(wrapped).toBe(`(https://api.test/v1?ids%5B%5D=1&access_token=${REDACTED})`);
@@ -1277,17 +1220,14 @@ it("redactText combines a whole relative URL with credential spans", () => {
 it.each([
   "https://a.test/?x=1 https://b.test/?token=SECRET",
   "/a b?x=https://b.test/?token=SECRET",
-  // A `#` ends the query, so the fragment is not swallowed by the outer parse, and
-  // `maskUrl` reads neither userinfo nor the path — a second URL's credentials go
-  // unseen even when the whole-value pass did mask something.
+  // A `#` ends the query, and `maskUrl` reads neither userinfo nor the path, so a second URL's
+  // credentials went unseen.
   "https://a.test/?token=x #https://SECRET:pw@b.test/",
   "https://a.test/?token=x #https://SECRET:pw@b.test/?x=1",
   "https://a.test/p https://SECRET:pw@b.test/ ?token=x",
   "/a?token=x #https://SECRET:pw@b.test/",
 ])("redactText scans embedded URLs alongside the whole value: %s", (value) => {
-  // Regression: `url: true` used to replace the embedded-URL scan rather than run
-  // alongside it, so a value with whitespace parsed as one URL that hid the rest of
-  // itself from inspection.
+  // Regression: `url: true` replaced the embedded-URL scan instead of running alongside it.
   expect(redactText(value, { url: true })).not.toContain("SECRET");
 });
 
@@ -1295,7 +1235,7 @@ it("redactText keeps the precise rewrite when the whole value is one URL", () =>
   expect(redactText("https://a.test/?token=SECRET", { url: true })).toBe(
     "https://a.test/?token=[redacted]",
   );
-  // The outer query swallows the second URL, so masking that value covers both.
+  // The outer query swallows the second URL, so masking it covers both.
   expect(
     redactText("https://a.test/?token=FIRST https://b.test/?token=SECRET", { url: true }),
   ).not.toContain("SECRET");
@@ -1327,7 +1267,7 @@ describe("redactProse", () => {
     ["code 500https://x/?token=abc", "code 500https://x/?token=[redacted]"],
     ["", ""],
     ["nothing to see", "nothing to see"],
-    // Known limits, pinned at today's behaviour so a change is visible.
+    // Known limits, pinned so a change is visible.
     [`${JWT}.`, `${JWT}.`],
     ["auth failed: Bearer secret rejected", "auth failed: Bearer secret rejected"],
     ["Authorization: hunter2", "Authorization: hunter2"],
@@ -1339,7 +1279,7 @@ describe("redactProse", () => {
       'failed "https://x/?ok=1","https://y/?token=abc"',
     ],
     ["see https://x/?token=abchttps://y/?ok=1", "see https://x/?token=[redacted]"],
-    // A wrapping bracket glued to the value goes with it; a later one survives, percent-encoded.
+    // A bracket glued to the value goes with it; a later one survives, percent-encoded.
     ["see [https://x/?token=abc]", "see [https://x/?token=[redacted]"],
     ["see [https://x/?token=abc&ok=1]", "see [https://x/?token=[redacted]&ok=1%5D"],
   ])("masks %j as %j", (input, expected) => {
@@ -1370,8 +1310,7 @@ describe("redactProse", () => {
     expect(redactProse("see https://x/?token=abc", { allowKeys: ["token"] })).toBe(
       "see https://x/?token=abc",
     );
-    // `values: false` turns off the anchored shape pass; the URL sweep is key
-    // matching and still runs.
+    // `values: false` turns off the shape pass, but not the URL sweep.
     expect(redactProse("Bearer abc", { values: false })).toBe("Bearer abc");
     expect(redactProse("see https://x/?token=abc", { values: false })).toBe(
       "see https://x/?token=[redacted]",
@@ -1382,17 +1321,14 @@ describe("redactProse", () => {
     );
   });
 
-  // A lone surrogate as the mask makes `redactUrl()`'s fallback rewrite throw
-  // mid-sweep; `redactProse` catches that per match and keeps it as written,
-  // same as the shipped `maskUrls` did.
+  // A lone surrogate as the mask makes `redactUrl()`'s fallback throw mid-sweep.
   describe("hands a URL back as written when its own rewrite throws", () => {
     const surrogate = { mask: "\uD800" };
 
     it.each([
       ["failed http://[?token=secret", "failed http://[?token=secret"],
       ["failed +.-500http://[?token=secret", "failed +.-500http://[?token=secret"],
-      // A well-formed URL earlier in the text is still masked — the parser
-      // substitutes U+FFFD for the surrogate — so the output is partial.
+      // A well-formed URL earlier in the text is still masked, so the output is partial.
       [
         "see https://x/?token=abc then 500http://[?token=secret",
         "see https://x/?token=%EF%BF%BD then 500http://[?token=secret",
@@ -1415,10 +1351,8 @@ describe("redactProse", () => {
     });
   });
 
-  // The shipped `URL_LIKE` had no lookbehind, so a long run with no `://` was
-  // quadratic (10-22s at 200k vs. `PROSE_URL`'s 1-3ms); the quotes and
-  // angle-wrapper rows aren't quadratic but pin the sweep's behavior on the
-  // two non-letter shapes the fixture would otherwise miss.
+  // Without a lookbehind, a long run with no `://` was quadratic. The quote and angle rows only pin
+  // behaviour.
   it.each([
     ["letters", "a".repeat(200_000)],
     ["hex", "3f9a2b7c1d".repeat(20_000)],

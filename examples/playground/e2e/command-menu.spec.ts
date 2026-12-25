@@ -16,7 +16,7 @@ const menu = (toolbar: { ext<T>(id: string): Promise<T | null> }) =>
   toolbar.ext<MenuState>("command-menu");
 
 test.beforeEach(async ({ page }) => {
-  // The shortcut listens on the document; give it focus without hitting a control.
+  // The shortcut listens on the document, so focus it without hitting a control.
   await page.locator("body").click({ position: { x: 5, y: 5 } });
 });
 
@@ -32,8 +32,7 @@ test("Mod+K opens the palette and enumerates every command it can run", async ({
   expect(m.activeIndex).toBe(0);
   expect(m.activeId).toBeTruthy();
   expect(m.resultCount).toBe(m.commandCount);
-  // Commands that declare an input schema are live but never offered here —
-  // the palette has no form to collect the input with.
+  // Commands with an input schema are never offered here: the palette has no form.
   const withInput = s.commands.filter((c) => c.input !== undefined);
   expect(withInput.length).toBeGreaterThan(0);
   expect(m.commandCount).toBe(s.commands.length - withInput.length);
@@ -77,7 +76,7 @@ test("never offers a command that needs input", async ({ toolbar, page }) => {
 
 test("re-enumerates: a flag added after mount gets a palette entry", async ({ toolbar, page }) => {
   await page.getByTestId("flag-add").click();
-  // The flags extension picks the new catalogue entry up on its next poll.
+  // The flags extension picks up the new entry on its next poll.
   await expect
     .poll(() => toolbar.read().then((s) => s.commands.some((c) => c.id.startsWith("flags.toggle.runtime-"))))
     .toBe(true);

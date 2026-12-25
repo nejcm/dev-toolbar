@@ -1,10 +1,6 @@
 /**
- * The `overlay` slot, added by P2's third extension.
- *
- * It exists because the bar is not a place to hang a modal: a compact item that
- * has collapsed into the `⋮` menu is not in the DOM at all, so an extension
- * whose whole surface is a dialog would lose it exactly when the window got
- * narrow. Everything below is that promise, plus the usual containment.
+ * The slot exists because a compact item collapsed into the `⋮` menu is not in the DOM, so a dialog
+ * hosted there would be lost.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
@@ -23,7 +19,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Tracked by `mountToolbar`, so the `afterEach` above tears every mount down. */
 const mount = mountToolbar;
 
 describe("overlay slot", () => {
@@ -47,7 +42,6 @@ describe("overlay slot", () => {
     });
     toolbar.resize(120);
     expect(toolbar.isOverflowed("palette")).toBe(true);
-    // The compact item is gone; the overlay is not.
     expect(toolbar.item("palette")).toBeNull();
     expect(toolbar.overlay("palette")).not.toBeNull();
   });
@@ -122,23 +116,17 @@ describe("overlay slot", () => {
       ],
     });
     const before = renders;
-    // A panel-height drag fires one of these per pointermove; without the memo
-    // the overlay's whole dialog would re-render on each frame.
+    // A panel-height drag fires one of these per pointermove.
     toolbar.openPanel("b");
     toolbar.setPanelHeight(240);
     toolbar.setPanelHeight(260);
     expect(renders).toBe(before);
-    // It does re-render for something it renders from.
     toolbar.setPosition("top");
     expect(renders).toBeGreaterThan(before);
   });
 
   it("is laid out with display: contents, so it adds no box of its own", () => {
-    // This used to assert `--dev-toolbar-height` was unchanged with an overlay
-    // present, but that passed regardless — `/testing`'s fake layout stubs a
-    // fixed height. Under jsdom there's no real layout to measure, so the
-    // honest assertion is on the CSS rule itself; the real-browser half is
-    // checked by hand in the playground.
+    // jsdom has no layout, so assert on the CSS rule.
     for (const [name, css] of [
       ["CORE_CSS", CORE_CSS],
       ["styles.css", readFileSync(resolve(process.cwd(), "src/styles.css"), "utf8")],
@@ -150,18 +138,14 @@ describe("overlay slot", () => {
   });
 
   it("puts a throwing overlay's chip in the root's own flex column", () => {
-    // Documented rather than fixed: the error chip is a plain child of the
-    // root (`flex-direction: column`), so it lands as a row between the bar
-    // and the panel and does add to `--dev-toolbar-height`. Error path only —
-    // a visible failure beats a hidden one — but it's the one case where "an
-    // overlay adds no layout" isn't true.
+    // Documented, not fixed: the error chip is a row in the root's column, so it does add to
+    // `--dev-toolbar-height`. Only on the error path.
     const { toolbar } = mount(null, {
       extensions: [makeExtension({ id: "boom", throwInOverlay: true })],
     });
     const chip = toolbar.errorChip("boom");
     expect(chip?.dataset["dtbSlot"]).toBe("overlay");
-    // Its only ancestor below the root is the `display: contents` wrapper,
-    // which is exactly what makes the chip a flex child of the root itself.
+    // The `display: contents` wrapper makes the chip a flex child of the root itself.
     expect(chip?.parentElement).toBe(toolbar.overlay("boom"));
     expect(chip?.parentElement?.parentElement).toBe(toolbar.root());
   });

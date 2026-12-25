@@ -10,14 +10,11 @@ import type {
 const extensionCounter = { current: 0 };
 const commandCounter = { current: 0 };
 
-/** Generates the next `<prefix>-N` id, mutating the counter as a side effect. */
 const nextId = (prefix: string, counter: { current: number }): string =>
   `${prefix}-${++counter.current}`;
 
 /**
- * Resets both auto-generated id counters — `makeExtension`'s `fake-N` and
- * `makeCommand`'s `fake-command-N` — back to zero; they are independent.
- * Only needed when a test asserts on a generated id.
+ * Resets the generated `fake-N` and `fake-command-N` ids. Only needed when a test asserts on one.
  */
 export function resetExtensionIds(): void {
   extensionCounter.current = 0;
@@ -28,17 +25,13 @@ export interface MakeExtensionOptions extends Partial<
   Omit<DevToolbarExtension, "compact" | "panel" | "overlay">
 > {
   /**
-   * `true` renders a default toggle button, a string renders that text inside
-   * it, a function is used as the slot itself, `false` omits the slot so core
-   * falls back to its own trigger. Default `true`.
+   * `true` renders a default toggle button, a string is its text, a function is the slot itself,
+   * and `false` omits the slot so core renders its own trigger. Default `true`.
    */
   compact?: boolean | string | ((props: CompactSlotProps) => ReactNode);
   /** Same shape as `compact`, but for the panel slot. Default `false`. */
   panel?: boolean | string | ((props: PanelSlotProps) => ReactNode);
-  /**
-   * Same shape again, for the overlay slot — the one core never collapses.
-   * Default `false`.
-   */
+  /** Same shape as `compact`, but for the overlay slot. Default `false`. */
   overlay?: boolean | string | ((props: OverlaySlotProps) => ReactNode);
   /** Throw from `overlay`. */
   throwInOverlay?: boolean | Error;
@@ -54,8 +47,8 @@ const asError = (value: boolean | Error, message: string): Error =>
   value instanceof Error ? value : new Error(message);
 
 /**
- * Builds a throwaway extension for tests. Called with no options, it yields a
- * valid extension with a generated id, a clickable compact slot, and no panel.
+ * Builds a throwaway extension. With no options: a generated id, a clickable compact slot and no
+ * panel.
  */
 export function makeExtension(options: MakeExtensionOptions = {}): DevToolbarExtension {
   const {

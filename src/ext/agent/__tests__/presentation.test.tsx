@@ -1,21 +1,9 @@
 /**
- * `/ext/agent`'s `presentation` option, against the real shell.
+ * With no icon the chip stays the plain span named by `title`. With one it becomes `role="img"`
+ * plus `aria-label`, because a bare `<span aria-label>` names nothing.
  *
- * Agent is group C (`plans/bar-presentation-icons-v1.md`): no value, no
- * store, nothing to preset against — so the option is two knobs, `icon` and
- * `name`, and the facts are a fork rather than a truth table:
- *
- * 1. With no icon the chip is the span it has always been, down to the byte
- *    (captured from the commit before this option existed) — `title` is
- *    still the only thing naming it.
- * 2. With an icon the chip becomes a named node: `role="img"` plus
- *    `aria-label`, since a bare `<span aria-label>` names nothing. The icon
- *    replaces the label in the bar and joins it in the `⋮` menu.
- *
- * Regenerate the pinned strings only against a deliberate, documented change
- * to the bar DOM — every consumer's CSS and Playwright selector reads these
- * attributes, and `examples/playground/e2e/overflow.spec.ts` measures this
- * chip to the pixel.
+ * Regenerate the pinned strings only against a deliberate change to the bar DOM;
+ * `examples/playground/e2e/overflow.spec.ts` measures this chip to the pixel.
  *
  * [dev-toolbar/plans/bar-presentation-icons-v1 §5 group C]
  */
@@ -26,7 +14,6 @@ import { agentBridge } from "../index";
 import type { AgentBridgeOptions, AgentChipView } from "../index";
 import { accessibleName } from "../../overlays";
 
-/** A consumer's own inline `<svg>` — the proof that nothing was bundled. */
 const ICON = (
   <svg viewBox="0 0 16 16" data-icon="robot">
     <rect x="2" y="4" width="12" height="9" />
@@ -49,7 +36,6 @@ const barChip = (options: AgentBridgeOptions = {}): HTMLElement => {
   return chip as HTMLElement;
 };
 
-/** The `⋮` row, with the bar collapsed to nothing. */
 const overflowChip = (options: AgentBridgeOptions = {}): HTMLElement => {
   const { toolbar } = mount(options);
   toolbar.resize(60);
@@ -66,7 +52,6 @@ const kitSheets = (): number =>
 const kitSheet = (): HTMLStyleElement | null =>
   document.head.querySelector<HTMLStyleElement>(`style[${STYLE_ATTRIBUTE}="kit"]`);
 
-/** Captured from the commit before `presentation` existed, in both places. */
 const DEFAULT_CHIP =
   '<span data-dtb-part="trigger" data-dtb-agent-mode="read-only"' +
   ' title="Agent bridge on __DEV_TOOLBAR__.instances[&quot;default&quot;] —' +
@@ -92,10 +77,8 @@ describe("the default presentation", () => {
   });
 
   /**
-   * The name `src/ext/__tests__/presentation.test.tsx` used to pin, before
-   * agent was exempt from its "named by an attribute" rule. That file now
-   * mounts this extension *with* an icon, so the role-less case is pinned
-   * here instead, via the same `accessibleName()`.
+   * `src/ext/__tests__/presentation.test.tsx` mounts this extension with an icon, so the role-less
+   * case is pinned here.
    */
   it("is named by its title, and only by its title", () => {
     expect(accessibleName(barChip())).toBe(
@@ -141,7 +124,6 @@ describe("an icon", () => {
     expect(chip.getAttribute("title")).toContain("reads state and can run commands");
   });
 
-  /** Assertion (3) of the roster test, applied here to the icon-only chip. */
   it("is named by its aria-label, not by its text or its title", () => {
     const chip = barChip({ presentation: { icon: ICON } });
     const bare = chip.cloneNode(false) as Element;
@@ -161,11 +143,7 @@ describe("an icon", () => {
   });
 });
 
-/**
- * The same facts `/ext/flags` and `/ext/overlays` pin for their own sheets,
- * on the one path that injects here (the icon chip). The no-icon chip
- * injects nothing to stamp — the last case below.
- */
+/** Only the icon chip injects a sheet; the last case below covers the one that doesn't. */
 describe("styleNonce", () => {
   it("stamps the factory option on the kit sheet", () => {
     mount({ styleNonce: "from-option", presentation: { icon: ICON } });
@@ -227,9 +205,7 @@ describe("a function icon", () => {
     expect(barChip({ presentation: { icon: () => null } }).outerHTML).toBe(DEFAULT_CHIP);
   });
 
-  // Kit's emptiness rule, not a presence test — accepting `false` would give
-  // this chip `role="img"` and an `aria-label` around an empty glyph: an
-  // image named "Agent" that isn't there.
+  // Accepting `false` would give an image named "Agent" around an empty glyph.
   it.each([
     ["false, from a && guard", false],
     ["true", true],
@@ -258,9 +234,8 @@ describe("a name override", () => {
   });
 
   /**
-   * `name` is the accessible name, not the visible text: with no icon there's
-   * no `aria-label` for it to land on, and inventing one would change what
-   * the chip announces today.
+   * With no icon there is no `aria-label` for `name` to land on, and adding one would change what
+   * the chip announces.
    */
   it("does nothing without an icon, because there is no named node to name", () => {
     expect(barChip({ presentation: { name: () => "Whatever" } }).outerHTML).toBe(DEFAULT_CHIP);

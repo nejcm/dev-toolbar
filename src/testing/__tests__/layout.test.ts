@@ -1,31 +1,19 @@
 /**
- * The fake layout's measurements, observer delivery and install lifetime.
- *
- * The two things an install owns are `globalThis` state — the measurer slot
- * core reads through, and the `ResizeObserver` jsdom lacks — so installing and
- * restoring must stay disciplined (e.g. never capturing a *previous* value
- * that was itself a fake, then putting that back).
- *
- * Measurements are asserted through the registered `Measurer`, since that is
- * the only way core sees them. The complementary assertion — that a live
- * install leaves every DOM read at jsdom's own answer — lives in
- * `src/core/__tests__/layoutMeasurer.test.tsx`.
+ * Measurements are asserted through the registered `Measurer`, the only way core sees them. That
+ * DOM reads stay untouched is asserted in `src/core/__tests__/layoutMeasurer.test.tsx`.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Measurer } from "../../core/measurer";
 import { installToolbarLayout, restoreToolbarLayouts } from "../layout";
 
-// The same well-known key `../layout` registers under, re-derived rather than
-// imported: `Symbol.for` is the whole point of the seam.
+// Re-derived, not imported: `Symbol.for` is the point of the seam.
 const MEASURER_SLOT = Symbol.for("@nejcm/dev-toolbar.measurer");
 type Slot = { [MEASURER_SLOT]?: Measurer };
 
-// Captured before this file installs anything, so "restored" means restored to
-// what the runner started with rather than to some earlier fake.
+// Captured before this file installs anything.
 const nativeSlot = Object.getOwnPropertyDescriptor(globalThis, MEASURER_SLOT);
 const hadResizeObserver = "ResizeObserver" in globalThis;
 
-/** The measurer a live install registered. Throws if nothing is installed. */
 const measurer = (): Measurer => {
   const registered = (globalThis as Slot)[MEASURER_SLOT];
   if (!registered) throw new Error("no measurer registered");
@@ -72,7 +60,6 @@ const barWithRegion = () => {
   return element;
 };
 
-/** Both globals this module writes, back the way the runner had them. */
 const isPristine = () =>
   Object.getOwnPropertyDescriptor(globalThis, MEASURER_SLOT)?.value === nativeSlot?.value &&
   "ResizeObserver" in globalThis === hadResizeObserver;
@@ -127,8 +114,7 @@ describe("installToolbarLayout", () => {
   it("reports explicit zero padding and gap", () => {
     installToolbarLayout({ paddingX: 0, gap: 0 });
     const target = barWithRegion();
-    // An explicit `0` is an override, not an omission: it must report `0`
-    // rather than fall through to the element's own computed style.
+    // An explicit `0` is an override, not an omission.
     target.style.cssText = "padding: 3px 5px";
     document.body.append(target);
     try {
@@ -147,7 +133,7 @@ describe("installToolbarLayout", () => {
     document.body.append(target);
     try {
       const handle = installToolbarLayout();
-      // Core's own fallback, still in play: the numbers are the element's.
+      // The element's own padding.
       expect(measurer().padding(target)).toBe(10);
       expect(measurer().regionGap(target)).toBe(9);
       handle.setGap(0);
@@ -161,14 +147,11 @@ describe("installToolbarLayout", () => {
   });
 
   it("missing getComputedStyle preserves fallback", () => {
-    // No `getComputedStyle` at all must answer `undefined`, same as
-    // `domMeasurer`'s own guard, so core keeps its existing value rather than
-    // throwing.
+    // Must answer `undefined`, so core keeps its existing value.
     const native = globalThis.getComputedStyle;
     installToolbarLayout();
     const target = barWithRegion();
-    // Deleted, not `undefined`: `typeof` is the one read of an absent binding
-    // that isn't a `ReferenceError`.
+    // `typeof` is the one read of an absent binding that isn't a `ReferenceError`.
     Reflect.deleteProperty(globalThis, "getComputedStyle");
     try {
       expect(measurer().padding(target)).toBeUndefined();
@@ -225,8 +208,7 @@ describe("installToolbarLayout", () => {
     try {
       const before = getComputedStyle(unrelated).cssText;
       const handle = installToolbarLayout({ paddingX: 12, gap: 8 });
-      // A live install must not fight a consumer's own styles or stubs — the
-      // override reaches core through the measurer only.
+      // A live install must not fight a consumer's own styles.
       expect(getComputedStyle(target).cssText).toBe(before);
       expect(getComputedStyle(target)).toMatchObject({
         paddingLeft: "5px",
@@ -286,8 +268,7 @@ describe("installToolbarLayout", () => {
     handle.flush();
     const entries = callback.mock.lastCall![0];
     expect(entries.map((entry) => entry.target)).toEqual(targets);
-    // A consumer's own observer reads these entries directly, so a zero
-    // rectangle would silently send `if (width < 500)` down the wrong branch.
+    // A zero rectangle would send a consumer's `if (width < 500)` down the wrong branch.
     expect(entries.map((entry) => [entry.contentRect.width, entry.contentRect.height])).toEqual([
       [500, 0],
       [123, 0],
@@ -298,8 +279,8 @@ describe("installToolbarLayout", () => {
     ]);
     expect(entries.map((entry) => entry.borderBoxSize)).toEqual([[], [], [], [], [], []]);
 
-    // Matches a real entry's shape: `DOMRectReadOnly`, not `DOMRect` — derived
-    // edges show up in `toJSON()`, but own keys and a spread stay empty.
+    // Matches a real entry: `DOMRectReadOnly`, whose edges show up in `toJSON()` but not in own
+    // keys.
     const itemRect = entries[1]!.contentRect;
     expect(itemRect).toBeInstanceOf(DOMRectReadOnly);
     expect(itemRect).not.toBeInstanceOf(DOMRect);
@@ -322,8 +303,7 @@ describe("installToolbarLayout", () => {
     expect(callback.mock.lastCall?.[0][2]?.contentRect.height).toBe(64);
     expect(callback).toHaveBeenCalledTimes(4);
 
-    // Entries captured at the first flush still read what they were
-    // delivered with, three setters later.
+    // Entries keep what they were delivered with.
     expect(itemRect.width).toBe(123);
     expect(entries[0]?.contentRect.width).toBe(500);
     expect(entries[2]?.contentRect.height).toBe(42);
@@ -345,7 +325,7 @@ describe("installToolbarLayout", () => {
 
     handle.setItemWidth("a", 900, false);
     handle.resize(999, false);
-    // Measured immediately, delivered to nobody: that is what `false` buys.
+    // Measured immediately, delivered to nobody.
     expect(measurer().itemWidth(itemTarget)).toBe(900);
     expect(measurer().barWidth(barTarget)).toBe(999);
     expect(barCallback).not.toHaveBeenCalled();
@@ -404,8 +384,7 @@ describe("installToolbarLayout", () => {
     const inner = installToolbarLayout({ barWidth: 222 });
     expect(inner.getObservers()).toEqual([]);
     outerObserver.flush();
-    // Fired by the outer handle, measured by the inner install: the topmost
-    // one answers, whoever delivered.
+    // The topmost install answers, whoever delivered.
     expect(seen).toEqual([222]);
     outer.restore();
     outerObserver.flush();
@@ -428,7 +407,7 @@ describe("installToolbarLayout", () => {
     const a = installToolbarLayout({ barWidth: 111 });
     const b = installToolbarLayout({ barWidth: 222 });
 
-    // Insertion order, not reverse — used to leave `a`'s fakes registered for good.
+    // Insertion order, not reverse: this once left `a`'s fakes registered for good.
     a.restore();
     b.restore();
 
@@ -441,7 +420,7 @@ describe("installToolbarLayout", () => {
     a.restore();
     expect(isPristine()).toBe(true);
 
-    // And a stale restore cannot take a *live* install's registration away.
+    // A stale restore can't take a live install's registration away.
     const b = installToolbarLayout({ barWidth: 222 });
     a.restore();
     expect(measurer().barWidth(bar())).toBe(222);
@@ -475,8 +454,7 @@ describe("installToolbarLayout", () => {
     const innerObserver = new ResizeObserver(() => innerSeen.push(measurer().barWidth(bar())));
     innerObserver.observe(document.body);
 
-    // `outer.flush()` fires only what was constructed while `outer` was on top,
-    // and the width it reads is the topmost install's — `inner`'s.
+    // Fires only what was constructed while `outer` was on top, but reads `inner`'s width.
     outer.flush();
     expect(outerSeen).toEqual([222]);
     expect(innerSeen).toEqual([]);
@@ -485,8 +463,7 @@ describe("installToolbarLayout", () => {
     expect(innerSeen).toEqual([300]);
 
     inner.restore();
-    // Restoring drops that install's observers rather than leaving a detached
-    // set to be fired by a later flush.
+    // Restoring drops that install's observers.
     inner.flush();
     expect(innerSeen).toEqual([300]);
 
@@ -500,14 +477,12 @@ describe("installToolbarLayout", () => {
   it("never touches an element's own rectangle, root or not", () => {
     const handle = installToolbarLayout({ barWidth: 640, rootHeight: 42 });
     const rootTarget = root();
-    // The root's height reaches core through `Measurer.height`;
-    // `getBoundingClientRect()` stays jsdom's own, unpatched.
+    // `getBoundingClientRect()` stays jsdom's own.
     expect(measurer().height(rootTarget)).toBe(42);
     const rect = rootTarget.getBoundingClientRect();
     expect(rect.height).toBe(0);
     expect(rect.width).toBe(0);
-    // jsdom's own zero rectangle, not a synthesized one: a plain object,
-    // neither a `DOMRect` nor carrying `toJSON()`.
+    // jsdom's own zero rectangle: a plain object.
     expect(rect).not.toBeInstanceOf(DOMRect);
     expect((rect as { toJSON?: unknown }).toJSON).toBeUndefined();
     expect(document.createElement("div").getBoundingClientRect().height).toBe(0);
@@ -520,16 +495,13 @@ describe("installToolbarLayout", () => {
     const observer = new ResizeObserver(() => seen.push(measurer().itemWidth(item("a"))));
     observer.observe(document.body);
 
-    // Items without an override still read the default.
     expect(measurer().itemWidth(item("a"))).toBe(80);
     expect(measurer().itemWidth(item("b"))).toBe(80);
 
     handle.setItemWidth("a", 150);
 
     expect(measurer().itemWidth(item("a"))).toBe(150);
-    // Unrelated items are untouched.
     expect(measurer().itemWidth(item("b"))).toBe(80);
-    // And every observer under this install fired, exactly like resize().
     expect(seen).toEqual([150]);
 
     handle.restore();
@@ -546,7 +518,6 @@ describe("installToolbarLayout", () => {
     handle.setRootHeight(64);
 
     expect(measurer().height(root())).toBe(64);
-    // The bar width reported alongside it is unaffected.
     expect(measurer().barWidth(bar())).toBe(700);
     expect(seen).toEqual([64]);
 

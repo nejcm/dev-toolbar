@@ -2,15 +2,9 @@ import { useMemo } from "react";
 import type { ReactNode } from "react";
 import type { TimeSeries } from "../../runtime";
 
-/**
- * A history sparkline. [dev-toolbar/ext/metrics]
- *
- * Reads the ring buffer via `copyInto` into a `Float64Array` allocated once by
- * this component. Re-renders on `revision`, not on every sample.
- */
 export interface SparklineProps {
   series: TimeSeries;
-  /** Snapshot revision. Changing it is what makes this re-read the ring. */
+  /** Changing it is what makes this re-read the ring. */
   revision: number;
   label: string;
 }
@@ -19,7 +13,6 @@ const WIDTH = 240;
 const HEIGHT = 40;
 
 export function Sparkline({ series, revision, label }: SparklineProps): ReactNode {
-  // One allocation per capacity, not per render.
   const buffer = useMemo(() => new Float64Array(series.capacity), [series.capacity]);
 
   const path = useMemo(() => {

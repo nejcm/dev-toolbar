@@ -1,14 +1,6 @@
 /**
- * `@nejcm/dev-toolbar/ext/agent` exposes core's command and diagnostics
- * aggregations to an in-page agent. Uses a registry, not a singleton, because
- * core supports multiple mounted roots; `default` throws unless there is
- * exactly one rather than guessing.
- *
- * The chip renders `compact` (rather than omitting it) so `Bar.tsx` doesn't
- * fall back to a generic `trigger` span; `priority: -1` makes it collapse
- * before an ordinary extension. `allowRun` defaults off since the published
- * global is reachable by any page script. This extension imports only core
- * types and uses `/runtime` for redaction — core may not import `/runtime`.
+ * `@nejcm/dev-toolbar/ext/agent`: exposes core's command and diagnostics aggregations to an in-page
+ * agent, through a registry keyed by `instanceId`.
  */
 import { useEffect } from "react";
 import {
@@ -28,19 +20,12 @@ import { DEFAULT_GLOBAL_NAME } from "./types";
 import type { DevToolbarExtension, ExtensionRuntimeApi, ToolbarAlign } from "../../core/contract";
 
 /**
- * What this chip is built from, and all a presentation knob is handed.
- *
- * Every other extension passes its store's snapshot; this one has none — the
- * bridge publishes to a global, not a React surface — so it gets the four
- * facts the chip *is* instead: `label`, `allowRun`, and the global/instance
- * key. `allowRun` is the one worth branching on —
- * `icon: (view) => (view.allowRun ? <Armed /> : <ReadOnly />)` paints the
- * distinction `data-dtb-agent-mode` already carries.
+ * What a presentation callback is handed. This extension has no store, so it gets the facts the
+ * chip is built from.
  */
 export interface AgentChipView {
-  /** The configured `label`. Default `"Agent"`. */
   label: string;
-  /** Mirrors `AgentBridgeOptions.allowRun`, as the published snapshot does. */
+  /** Mirrors `AgentBridgeOptions.allowRun`. */
   allowRun: boolean;
   /** The global the bridge publishes on. */
   globalName: string;
@@ -49,43 +34,30 @@ export interface AgentChipView {
 }
 
 /**
- * The agent chip's presentation: an icon, and an accessible name to go with
- * it. Two knobs, not four — this chip has one text and no value, so `preset`
- * and `render` would be a no-op or a lie here, unlike the other seven
- * extensions' `CompactPresentation` (`plans/bar-presentation-icons-v1.md`,
- * group C; `docs/adr/ADR-004-per-extension-bar-presentation.md`).
- *
- * A `Pick` of the shared interface, not a lookalike, so `icon` and `name`
- * mean exactly what they mean on the other eight and widening later is
- * additive.
+ * The agent chip's `icon` and `name`. No `preset` or `render`: the chip has one text and no value
+ * (ADR-004).
  */
 export type AgentPresentation = Pick<CompactPresentation<AgentChipView>, "icon" | "name">;
 
 export interface AgentBridgeOptions {
-  /**
-   * Global name. Default `"__DEV_TOOLBAR__"`. Set it to opt into a different
-   * one, not to hide the surface — obscurity is not a control.
-   */
+  /** Global name. Default `"__DEV_TOOLBAR__"`. Renaming it does not hide the surface. */
   globalName?: string;
   /**
-   * Default `false` — reads only. Running a command is arbitrary effect; the
-   * consumer opts in. When off, the published handle has no `runCommand`.
+   * Default `false`: reads only, and the published handle has no `runCommand`. Any script on the
+   * page can reach the handle.
    */
   allowRun?: boolean;
-  /** Extra `redact()` keys for consumer-supplied diagnostics. */
+  /** Extra `redact()` keys for diagnostics. */
   extraKeys?: readonly string[];
   /**
-   * Off-page transport. Absent (default) means the bridge opens no
-   * connection — the global is the whole surface. Present means the page
-   * POSTs its coalesced, redacted snapshot to `report.url` and picks up
-   * queued commands, letting an agent that never loads the app `curl` the
-   * state. Point it at a **dev-server route on the same origin** (see the
-   * Vite recipe in the README); `allowRun` still gates running.
+   * Off-page transport. Absent by default, so the bridge opens no connection. When set, the page
+   * POSTs its redacted snapshot to `report.url` and picks up queued commands; `allowRun` still
+   * gates running. Point it at a dev-server route on the same origin (see the README).
    */
   report?: AgentReportOptions;
   /**
-   * The `instanceId` you pass to `<DevToolbar>`. Default `"default"`. The
-   * contract hands `start(api)` no instance identity, so you repeat it here.
+   * The `instanceId` you pass to `<DevToolbar>`, repeated here because `start(api)` is not told it.
+   * Default `"default"`.
    */
   instanceId?: string;
   /** Extension id. Default `"agent"`. */
@@ -93,35 +65,13 @@ export interface AgentBridgeOptions {
   /** Bar label, used by the error chip and the label chip. Default `"Agent"`. */
   label?: string;
   /**
-   * Your own icon for the bar chip, and the accessible name to go with it.
-   * Two knobs, not the four value-bearing extensions take; see
-   * {@link AgentPresentation}.
-   *
-   * Supplying an icon **replaces the label** in the bar — an icon and a word
-   * side by side would say the same thing twice in the space the bar is
-   * short of. The `⋮` menu keeps the word and puts the icon before it.
-   *
-   * With an icon the chip becomes `role="img"` with an `aria-label`, since a
-   * bare `<span aria-label>` names nothing — the chip would fall back to its
-   * `title`, or to nothing. Without one it stays the role-less span it has
-   * always been, named by its own text.
-   *
-   * The icon lives in this factory's closure, like `label`, so no `ReactNode`
-   * reaches `read()` or the `report` transport — both of which must stay
-   * JSON.
+   * Your own icon for the bar chip, and an accessible name. The icon replaces the label in the bar
+   * and precedes it in the `⋮` menu, and the chip becomes `role="img"` with an `aria-label`.
    */
   presentation?: AgentPresentation;
   /**
-   * Inject `KIT_CSS` while an icon is on the bar. Default `true`.
-   *
-   * This extension has no stylesheet of its own — an icon is the only thing
-   * it paints that needs one: `/kit`'s glyph clamp, which stops a 24px
-   * `<svg>` from setting the bar's height. Other extensions carry `KIT_CSS`
-   * on their own sheet; this injects it directly, only when there's an icon
-   * to clamp.
-   *
-   * Turn it off if you disabled core's `injectStyles` and ship the toolbar's
-   * CSS yourself — `KIT_CSS` is exported from `@nejcm/dev-toolbar/kit`.
+   * Inject `KIT_CSS` while an icon is on the bar. Default `true`. Turn it off if you ship the
+   * toolbar's CSS yourself.
    */
   injectStyles?: boolean;
   /**
@@ -131,7 +81,10 @@ export interface AgentBridgeOptions {
   styleNonce?: string;
   align?: ToolbarAlign;
   order?: number;
-  /** Overflow collapse order, lowest first. Default `-1`, below core's `0`, so this chip yields the bar before an ordinary extension. */
+  /**
+   * Overflow collapse order, lowest first. Default `-1`, below core's `0`, so this chip collapses
+   * early.
+   */
   priority?: number;
   hidden?: boolean;
 }
@@ -139,7 +92,6 @@ export interface AgentBridgeOptions {
 interface AgentIconChipProps {
   view: AgentChipView;
   presentation: ResolvedCompactPresentation<AgentChipView>;
-  /** Already resolved, and already proved paintable by the caller's guard. */
   icon: ReactNode;
   agentMode: string;
   title: string;
@@ -148,17 +100,7 @@ interface AgentIconChipProps {
   styleNonce?: string;
 }
 
-/**
- * The chip once a consumer has supplied an icon.
- *
- * A component, not more JSX in the slot, because injecting `KIT_CSS` needs an
- * effect and a slot function has nowhere to put one. Declared at module
- * scope — `react/no-unstable-nested-components` is an error here, and a
- * per-render component would remount the icon every tick.
- *
- * Deliberately not shared with the no-icon path: that chip must stay the
- * exact span it has always been, and needs no stylesheet.
- */
+/** A component, because injecting `KIT_CSS` needs an effect. */
 function AgentIconChip({
   view,
   presentation,
@@ -178,19 +120,12 @@ function AgentIconChip({
     <span
       data-dtb-part="trigger"
       data-dtb-agent-mode={agentMode}
-      // `role="img"` is what makes `aria-label` count — a role-less span
-      // names nothing, which is why this chip was exempt from the "named by
-      // an attribute" rule in `src/ext/__tests__/presentation.test.tsx`
-      // before it had an icon. The role also hides the `⋮` row's duplicate
-      // word from the announcement.
+      // A role-less span names nothing, so `aria-label` needs the role.
       role="img"
       aria-label={resolveAccessibleName(presentation.name, view, view.label)}
       title={title}
     >
-      {/* `parts.icon: true` is safe here — this branch already proved the icon
-          paintable, satisfying `renderCompactParts`' precondition by
-          construction rather than a parts table (no preset to fill it). The
-          `⋮` row keeps the word and puts the icon before it. */}
+      {/* `icon: true` is safe: the caller already proved the icon paintable. */}
       {renderCompactParts({
         parts: { icon: true, text: isOverflowed ? "full" : "none", value: false },
         icon,
@@ -206,8 +141,7 @@ function AgentIconChip({
 /**
  * Builds the extension. Call it once, outside render.
  *
- * **For development builds.** The handle is reachable by any script on the
- * page; ship it where you would ship a devtool, not to production.
+ * For development builds: any script on the page can reach the handle.
  */
 export function agentBridge(options: AgentBridgeOptions = {}): DevToolbarExtension {
   const {
@@ -227,8 +161,6 @@ export function agentBridge(options: AgentBridgeOptions = {}): DevToolbarExtensi
     hidden,
   } = options;
 
-  // Resolved once here — the closure where an icon and a name callback live,
-  // like `label` and `allowRun`.
   const presentation = resolvePresentation<AgentChipView>(presentationOption);
   const view: AgentChipView = { label, allowRun, globalName, instanceId };
   const agentMode = allowRun ? "run-enabled" : "read-only";
@@ -249,12 +181,7 @@ export function agentBridge(options: AgentBridgeOptions = {}): DevToolbarExtensi
 
     compact: ({ isOverflowed, styleNonce }) => {
       const icon = resolveIcon(presentation.icon, view);
-      // Kit's emptiness rule: `false`, `true`, `null`, `undefined`, `""` are
-      // all "no icon" (React paints nothing for any of them). This is a
-      // branch, not a parts table, because with no icon the chip must stay
-      // the exact span it always was — no role, no `aria-label`, label as a
-      // bare text child. So `icon: (view) => view.busy && <Spinner />` falls
-      // back to that span when it declines.
+      // With no icon the chip stays the plain span: no role, no `aria-label`.
       if (!hasPaintableIcon(icon)) {
         return (
           <span data-dtb-part="trigger" data-dtb-agent-mode={agentMode} title={title}>

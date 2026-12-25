@@ -1,9 +1,4 @@
-/**
- * Dropped frames. [dev-toolbar/ext/metrics]
- *
- * Reads the shared frame source in `frames.ts`, which owns the loop, the
- * visibility and stall classification and the frame-budget calibration.
- */
+/** Dropped frames, over the shared frame source in `frames.ts`. */
 import { createTimeSeries } from "../../../runtime";
 import { clampCapacity } from "../../../runtime/ringBuffer";
 import { formatMs, formatPercent, NOT_AVAILABLE } from "../format";
@@ -19,7 +14,7 @@ import {
 import type { Frame, FrameOptions, FrameSource } from "./frames";
 
 export interface JankCollectorOptions extends FrameOptions {
-  /** Rolling active window. Default `5000` ms, per §3D. */
+  /** Rolling active window. Default `5000` ms. */
   windowMs?: number;
   /** Frames retained. Defaults to cover `windowMs` at `frameMs` (or 4 ms) plus slack. */
   historySize?: number;
@@ -31,7 +26,7 @@ export function createJankCollector(options: JankCollectorOptions = {}): Collect
   return createJankReader(createFrameSource(options), options);
 }
 
-/** Jank over a frame source another reader may share; its classifier options are the source's. */
+/** Over a frame source another reader may share, whose classifier options apply. */
 export function createJankReader(
   source: FrameSource,
   options: JankCollectorOptions = {},
@@ -52,10 +47,10 @@ export function createJankReader(
     let dropped = 0;
     let count = 0;
     let slowest = 0;
-    // Summed intervals, not wall-clock span: stalls and time since the last frame are not active.
+    // Summed intervals, not wall-clock span: stalls are not active time.
     let activeMs = 0;
     const { frames } = source;
-    // The shared ring may hold more than this reader's own history; scan only that.
+    // The shared ring may hold more than this reader's own history.
     for (let index = Math.max(0, frames.size - slots); index < frames.size; index += 1) {
       const frame = frames.at(index);
       // Calibration frames have no budget to be dropped against.
@@ -94,7 +89,7 @@ export function createJankReader(
         if (frame.expected === 0) return;
         if (frame.delta > worstFrame) worstFrame = frame.delta;
         sinceSample += 1;
-        // One sparkline point per ~500 ms of frames, not one per frame.
+        // One sparkline point per ~500 ms of frames.
         if (sinceSample >= 30) {
           sinceSample = 0;
           series.push(context.now(), summarise(context.now()).ratio);

@@ -1,22 +1,7 @@
 /**
- * Everything `/ext/overlays` owns that is not React. [dev-toolbar/ext/overlays]
- *
- * Built by `overlays()`, not by `start(api)`: slot functions run during the
- * toolbar's first render (before any effect fires), so the store the chip
- * reads must exist by the time the factory returns.
- *
- * First extension that draws over the host application:
- * - Never takes a pointer event it doesn't own — the surface is
- *   `pointer-events: none` throughout; the inspector only observes via a
- *   passive, capturing `pointermove` listener + `elementFromPoint`.
- * - Leaves nothing behind — everything drawn is React inside `overlay`.
- *   Sole exception: `boxes`' stylesheet in `document.head`
- *   (`setHostOutlines`), torn down alongside the listeners.
- * - Observes nothing while the bar is hidden — core never pauses anybody
- *   (§2), so this decides "hidden" for itself (§13.2).
- * - Nothing here may throw — measurement runs inside a
- *   `requestAnimationFrame`/`MutationObserver` where nobody upstream could
- *   catch it, so a throw switches every overlay off instead of recurring.
+ * Nothing here may throw: measurement runs inside an animation frame or a `MutationObserver`, so a
+ * throw switches every overlay off. The one thing left outside React is `boxes`' stylesheet
+ * (`setHostOutlines`).
  */
 import {
   STYLE_ATTRIBUTE,
@@ -64,16 +49,10 @@ export const BOXES_STYLE_ENTRY = "ext-overlays-boxes";
 export const DEFAULT_FOCUS_LIMIT = 200;
 
 /**
- * The one stylesheet this extension puts in front of the application.
+ * Not in `@layer dev-toolbar`: this sheet must show over the app's own styles. Not `!important`
+ * either, so a more specific app rule can beat it, and the panel says so.
  *
- * Deliberately not inside `@layer dev-toolbar` — unlike every other
- * stylesheet here, this one must be visible over the app's own styles while
- * switched on. Still not `!important`, so a higher-specificity app rule can
- * beat it; the panel says so rather than hiding the limitation.
- *
- * `outline`, not `border`/`box-shadow`, since it paints outside the box and
- * never reflows the page. The `:not()` pair keeps it off every dev toolbar on
- * the page — ours and anybody else's.
+ * `outline`, because it never reflows the page.
  */
 export const BOXES_CSS = String.raw`html body :not([data-dev-toolbar]):not([data-dev-toolbar] *) {
   outline: 1px solid rgba(88, 166, 255, 0.42);
@@ -84,7 +63,7 @@ export const BOXES_CSS = String.raw`html body :not([data-dev-toolbar]):not([data
 export interface OverlaysRuntimeOptions {
   /** Overlays on at first mount, before anything is persisted. Default: none. */
   defaults?: Partial<OverlayFlags>;
-  /** Column-grid shape. See `GridSettings`. */
+  /** Column-grid shape. */
   grid?: Partial<GridSettings>;
   /** Cap on focus-order badges. Default `200`. */
   focusLimit?: number;
@@ -93,11 +72,8 @@ export interface OverlaysRuntimeOptions {
   /** Persist the toggles through `api.storage`. Default `true`. */
   persist?: boolean;
   /**
-   * Hold the layout-boxes insert until `setStyleNonce()` has been called once,
-   * so first-writer-wins cannot make an un-nonced sheet permanent. Default
-   * `false`: a headless runtime with no React surface to learn a nonce from
-   * wants boxes to insert immediately. `overlays()` sets it, since the
-   * overlay surface is what learns the slot nonce.
+   * Hold the layout-boxes insert until `setStyleNonce()` is called, because the first writer wins
+   * and an un-nonced sheet would be permanent. Default `false`.
    */
   deferOutlinesUntilStyleNonce?: boolean;
 }
@@ -110,17 +86,15 @@ export interface OverlaysRuntime {
   isOn(id: OverlayId): boolean;
   set(id: OverlayId, on: boolean): void;
   toggle(id: OverlayId): void;
-  /** Turns everything off. The escape hatch the panel and a command both use. */
+  /** Turns everything off. */
   disableAll(): void;
   /**
-   * CSP nonce for the layout-boxes sheet. Only matters ahead of the first
-   * insert: the sheet is first-writer-wins. `undefined` means "no nonce,
-   * insert un-nonced". Under `deferOutlinesUntilStyleNonce` the insert waits
-   * for the first call.
+   * CSP nonce for the layout-boxes sheet, used only by its first insert. `undefined` inserts
+   * without one.
    */
   setStyleNonce(nonce?: string): void;
   start(api: ExtensionRuntimeApi): () => void;
-  /** Which layers are on, plus the scan's own health. Measures nothing. */
+  /** Which layers are on, plus the scan's own health. */
   diagnostics(): unknown;
 }
 
@@ -128,11 +102,8 @@ export interface OverlaysRuntime {
 export const BOXES_REFS_ATTRIBUTE = "data-dtb-refs";
 
 /**
- * Acquires or releases the host-outline stylesheet. Reference-counted via
- * `data-dtb-refs` on the element (DOM-state, not module-state — two toolbars,
- * or two bundled copies of this extension, are separate closures sharing one
- * `document.head`). Without the count, one instance unmounting would remove
- * outlines still owned by another instance.
+ * Reference-counted on the element, not in module state: two toolbars, or two bundled copies, share
+ * one `document.head`.
  */
 export function setHostOutlines(on: boolean, doc?: Document, nonce?: string): void {
   const target = doc ?? (typeof document === "undefined" ? null : document);
@@ -145,7 +116,7 @@ export function setHostOutlines(on: boolean, doc?: Document, nonce?: string): vo
   ];
   const readRefs = (node: HTMLElement): number => {
     const parsed = Number.parseInt(node.getAttribute(BOXES_REFS_ATTRIBUTE) ?? "", 10);
-    // No count = somebody else's sheet (or an older version) — held once, not free to remove.
+    // No count means somebody else's sheet, which isn't free to remove.
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
   };
 
@@ -211,23 +182,12 @@ export function createOverlaysRuntime(options: OverlaysRuntimeOptions = {}): Ove
   const rawLimit = Number.isFinite(focusLimit) ? focusLimit : DEFAULT_FOCUS_LIMIT;
   const limit = Math.max(1, Math.min(1000, Math.round(rawLimit)));
 
-  /** What a mount starts from when nothing is stored: the consumer's `defaults`. */
   const initialFlags: OverlayFlags = { ...NO_OVERLAYS, ...defaults };
   let flags: OverlayFlags = { ...initialFlags };
   let storage: ToolbarStorage | null = null;
   /**
-   * The toggle map as this extension serialises it, stored byte-for-byte.
-   *
-   * `fallback: null` is the kit's "nothing chosen yet" (the shape metrics' `tab`
-   * uses), and it is deliberate: the fallback is *not* the serialised
-   * `defaults`. `writePreference` removes the key when a value equals the
-   * fallback, and `serializeFlags` never yields `null`, so every write here
-   * persists — all-off included. The map records that the developer chose,
-   * not merely what they chose: with no `defaults` configured, all-off *is*
-   * the default, and had that removed the key, a consumer later adding
-   * `defaults: { grid: true }` would revive the grid for someone who had
-   * explicitly turned everything off. Nothing stored reads back as `null`,
-   * and `start()` maps that to `initialFlags`.
+   * `fallback: null`, not the serialised `defaults`, because `writePreference` removes a key that
+   * equals the fallback: an explicit all-off must survive a consumer adding `defaults` later.
    */
   const enabledPreference: Preference<string | null> = {
     key: ENABLED_KEY,
@@ -239,28 +199,21 @@ export function createOverlaysRuntime(options: OverlaysRuntimeOptions = {}): Ove
   let active = false;
   let error: string | null = null;
 
-  /* ------------------------------------------------------------------ */
-  /* Measured state                                                       */
-  /* ------------------------------------------------------------------ */
-
   let hover: HoverTarget | null = null;
-  /** Retained for geometry observation, not just as a description of `hover`. */
+  /** Kept for geometry observation too. */
   let hoverElement: Element | null = null;
   let hoverNameElement: Element | null = null;
   let hoverName: string | null = null;
   let hoverNameStale = true;
   let focusItems: readonly FocusItem[] = [];
   let focusTruncated = false;
-  /** Candidates the last scan dropped for having no box, observed so a CSS-only reveal still rescans. */
+  /** Dropped for having no box, but observed, so a CSS-only reveal still rescans. */
   let droppedElements = new Set<Element>();
   let unnamedCount = 0;
 
   /**
-   * The elements the focus overlay is drawing over. Strong references to host
-   * nodes, so a removed node stays reachable until the next measurement drops
-   * anything with `isConnected === false` — a one-frame-wide retention window.
-   * Name and tabindex are resolved at scan time, so a scroll frame costs one
-   * rect per element and nothing else.
+   * Strong references: a removed node stays reachable until the next measurement. Name and tabindex
+   * are resolved at scan time, so a scroll frame costs one rect per element.
    */
   let focusElements: Scanned[] = [];
 
@@ -269,10 +222,8 @@ export function createOverlaysRuntime(options: OverlaysRuntimeOptions = {}): Ove
   let pointerSeen = false;
   let rescanQueued = false;
   /**
-   * Whether the focus overlay was drawing after the previous `sync()`. Scan
-   * is queued on the false -> true edge here, not on MutationObserver
-   * creation, since that observer is shared with `inspect` — enabling focus
-   * while inspect is already on creates no observer of its own.
+   * A scan is queued on the false to true edge here, not on observer creation, because `inspect`
+   * may already have created the observer.
    */
   let focusDrawing = false;
 
@@ -289,10 +240,9 @@ export function createOverlaysRuntime(options: OverlaysRuntimeOptions = {}): Ove
   });
 
   const store = createThrottledStore<OverlaysSnapshot>(snapshot(), {
-    // 0 because coalescing on a timer would lag the cursor.
+    // A timer would lag the cursor.
     intervalMs: 0,
-    // An unchanged frame costs 0.05 ms at 200 focus items and 0.23 ms at the
-    // 1,000 clamp in Chromium 153 — the re-renders it saves cost more.
+    // Cheaper than the re-renders it saves, even at 1,000 focus items.
     equals: snapshotEquals<OverlaysSnapshot>(),
   });
 
@@ -300,27 +250,18 @@ export function createOverlaysRuntime(options: OverlaysRuntimeOptions = {}): Ove
     store.set(snapshot());
   };
 
-  /* ------------------------------------------------------------------ */
-  /* Failure                                                              */
-  /* ------------------------------------------------------------------ */
-
-  /**
-   * A throw inside a frame callback or `MutationObserver` can't be caught
-   * upstream and would recur every frame, so the only honest response is to
-   * stop drawing.
-   */
+  /** The throw would recur every frame, so stop drawing. */
   const fail = (where: string, thrown: unknown): void => {
-    // `error` reaches `diagnostics()`, which leaves the page: mask before building this sentence, never after.
+    // `error` leaves the page through `diagnostics()`, so it is masked before the sentence is
+    // built.
     const { message } = describeError(thrown);
     error = `${where} failed: ${message} — every overlay was switched off.`;
-    // eslint-disable-next-line no-console
     console.error(
       `[dev-toolbar/ext/overlays] ${where} threw. Switching every overlay off ` +
         "rather than retrying it every frame.",
       thrown,
     );
-    // Not persisted: a transient failure shouldn't cost the developer their
-    // saved toggles — storage still has their picks, restored on reload.
+    // Not persisted: a transient failure shouldn't cost the developer their saved toggles.
     flags = { ...NO_OVERLAYS };
     hover = null;
     focusItems = [];
@@ -336,15 +277,9 @@ export function createOverlaysRuntime(options: OverlaysRuntimeOptions = {}): Ove
     } catch (thrown) {
       try {
         fail(where, thrown);
-      } catch {
-        /* the failure path itself must not throw out of a frame callback */
-      }
+      } catch {}
     }
   };
-
-  /* ------------------------------------------------------------------ */
-  /* Measuring                                                            */
-  /* ------------------------------------------------------------------ */
 
   const viewport = () => ({
     width: typeof window === "undefined" ? 0 : window.innerWidth,
@@ -352,7 +287,7 @@ export function createOverlaysRuntime(options: OverlaysRuntimeOptions = {}): Ove
   });
 
   const resolveHoverName = (element: Element): string | null => {
-    // Cache is only sound while a MutationObserver is attached; without one, re-walk every frame.
+    // The cache is sound only while a MutationObserver is attached.
     if (observer === null) return accessibleName(element);
     if (hoverNameElement !== element || hoverNameStale) {
       hoverNameElement = element;
@@ -382,13 +317,13 @@ export function createOverlaysRuntime(options: OverlaysRuntimeOptions = {}): Ove
     };
   };
 
-  /** Resolves what the pointer is over. Never returns anything in a toolbar. */
+  /** Never returns anything in a toolbar. */
   const readPointer = (): void => {
     const previous = hoverElement;
     if (
       !pointerSeen ||
       typeof document === "undefined" ||
-      // Absent in jsdom and other layout-less environments — not a thrown error.
+      // Absent in jsdom.
       typeof document.elementFromPoint !== "function"
     ) {
       hover = null;
@@ -397,7 +332,7 @@ export function createOverlaysRuntime(options: OverlaysRuntimeOptions = {}): Ove
       return;
     }
     const found = document.elementFromPoint(pointerX, pointerY);
-    // Can return the toolbar itself when the pointer is over the bar/panel/palette.
+    // The pointer may be over the bar, panel or palette.
     if (!found || isInToolbar(found)) {
       hover = null;
       hoverElement = null;
@@ -409,7 +344,7 @@ export function createOverlaysRuntime(options: OverlaysRuntimeOptions = {}): Ove
     if (hoverElement !== previous) syncObservedGeometry();
   };
 
-  /** Full re-query. Only ever runs on enable and on a debounced mutation burst. */
+  /** Runs only on enable and on a debounced mutation burst. */
   const scanFocusables = (): void => {
     if (typeof document === "undefined") {
       focusElements = [];
@@ -426,7 +361,7 @@ export function createOverlaysRuntime(options: OverlaysRuntimeOptions = {}): Ove
       if (element.matches(":disabled")) continue;
       if (element.closest("[inert]") !== null) continue;
       if (element.getAttribute("contenteditable") === "false") continue;
-      // Not retained, so it cannot hold a badge-limit slot; observed below so a reveal rescans.
+      // Not kept, so it can't take a badge slot; observed below, so a reveal rescans.
       if (isUnrendered(element)) {
         if (droppedElements.size < limit) droppedElements.add(element);
         continue;
@@ -437,13 +372,8 @@ export function createOverlaysRuntime(options: OverlaysRuntimeOptions = {}): Ove
         break;
       }
     }
-    // Resolved here, once per scan, not per frame — too costly to repeat for
-    // up to 200 elements every scroll frame. Cache safety depends on every
-    // mutation that can change a name being observed below: a name written
-    // into an existing Text node is a `characterData` record, not `childList`
-    // — missing that once left an emptied button badge saying "named"
-    // indefinitely. If `accessibleName` grows a branch reading something new,
-    // add its mutation type below too.
+    // Resolved once per scan, not per frame. Every mutation that can change a name must be observed
+    // below: add its type there if `accessibleName` reads something new.
     focusElements = inTabOrder(found).map((element) => ({
       element,
       name: accessibleName(element),
@@ -453,9 +383,8 @@ export function createOverlaysRuntime(options: OverlaysRuntimeOptions = {}): Ove
   };
 
   /**
-   * Re-measures retained elements on every scroll/resize frame — no re-query.
-   * Numbering counts every element with a box regardless of on-screen
-   * visibility, so scrolling moves badges without renumbering them.
+   * Re-measures without a re-query. Numbering counts off-screen elements too, so scrolling doesn't
+   * renumber the badges.
    */
   const measureFocus = (): void => {
     const bounds = viewport();
@@ -468,7 +397,7 @@ export function createOverlaysRuntime(options: OverlaysRuntimeOptions = {}): Ove
       if (!element.isConnected) continue;
       alive.push(scanned);
       const rect = toRect(element.getBoundingClientRect());
-      // 0×0 is display:none in every practical case, at no style-resolution cost.
+      // `display: none` in practice, at no style-resolution cost.
       if (rect.width <= 0 && rect.height <= 0) continue;
       index += 1;
       if (scanned.name === null) unnamed += 1;
@@ -488,10 +417,6 @@ export function createOverlaysRuntime(options: OverlaysRuntimeOptions = {}): Ove
     unnamedCount = unnamed;
     syncObservedGeometry();
   };
-
-  /* ------------------------------------------------------------------ */
-  /* Frame loop                                                           */
-  /* ------------------------------------------------------------------ */
 
   let frame: number | null = null;
 
@@ -527,10 +452,6 @@ export function createOverlaysRuntime(options: OverlaysRuntimeOptions = {}): Ove
     frame = null;
   };
 
-  /* ------------------------------------------------------------------ */
-  /* Listeners — attached only for the overlays that need them            */
-  /* ------------------------------------------------------------------ */
-
   const onPointerMove = (event: PointerEvent | MouseEvent) => {
     pointerX = event.clientX;
     pointerY = event.clientY;
@@ -556,8 +477,7 @@ export function createOverlaysRuntime(options: OverlaysRuntimeOptions = {}): Ove
   const GEOMETRY_ATTRS = new Set(["class", "style"]);
 
   const onMutation = (records: MutationRecord[]) => {
-    // Skip records we caused ourselves — the surface is portaled into `body`,
-    // so drawing/removing badges as the page scrolls is itself a mutation.
+    // Skip our own records: drawing badges mutates `body`.
     if (records.length > 0 && records.every((record) => isInToolbar(record.target))) {
       return;
     }
@@ -581,9 +501,7 @@ export function createOverlaysRuntime(options: OverlaysRuntimeOptions = {}): Ove
     if (needsRescan) queueRescan();
   };
 
-  // Debounced, not per-record: a React commit is a burst of records, and
-  // re-querying on each one would make this overlay the perf problem it was
-  // installed to find.
+  // A React commit is a burst of records.
   const queueRescan = () => {
     if (mutationTimer !== null) return;
     mutationTimer = setTimeout(() => {
@@ -625,7 +543,7 @@ export function createOverlaysRuntime(options: OverlaysRuntimeOptions = {}): Ove
 
   const onObservedResize = (entries: ResizeObserverEntry[]) => {
     schedule();
-    // A dropped candidate gaining a box (`:hover`, a media query, a class) needs a rescan to join the order.
+    // It may have gained a box from `:hover`, a media query or a class.
     if (entries.some((entry) => droppedElements.has(entry.target))) queueRescan();
   };
 
@@ -637,7 +555,7 @@ export function createOverlaysRuntime(options: OverlaysRuntimeOptions = {}): Ove
     if (on === pointerAttached || typeof window === "undefined") return;
     pointerAttached = on;
     const method = on ? "addEventListener" : "removeEventListener";
-    // Capture so a host stopping propagation can't blind the inspector; passive so it can't delay a scroll.
+    // Capture, so a host stopping propagation can't blind the inspector.
     window[method]("pointermove", onPointerMove as EventListener, {
       capture: true,
       passive: true,
@@ -665,7 +583,7 @@ export function createOverlaysRuntime(options: OverlaysRuntimeOptions = {}): Ove
     if (on === geometryAttached || typeof window === "undefined") return;
     geometryAttached = on;
     const method = on ? "addEventListener" : "removeEventListener";
-    // Capture: scroll doesn't bubble, so a window listener alone would miss app content scrolling in its own containers.
+    // Capture: scroll doesn't bubble, so nested scrollers would be missed.
     window[method]("scroll", onGeometry, { capture: true, passive: true });
     window[method]("resize", onGeometry, { passive: true });
   };
@@ -681,15 +599,13 @@ export function createOverlaysRuntime(options: OverlaysRuntimeOptions = {}): Ove
         childList: true,
         subtree: true,
         attributes: true,
-        // React writes nodeValue on a sole text child rather than replacing
-        // the node — a characterData record, not childList. Without watching
-        // it, `<button>{label}</button>` going "Save" -> "" left the cached
-        // name stale.
+        // React writes nodeValue on a sole text child, which is a characterData record, not
+        // childList.
         characterData: true,
-        // Everything the scan filters on, everything accessibleName reads,
-        // plus geometry attrs — kept as one list so neither set can drift.
+        // Everything the scan filters on, everything accessibleName reads, and the geometry
+        // attributes.
         attributeFilter: [
-          // geometry — routed to `schedule()`, never `rescanQueued`
+          // geometry: routed to `schedule()`, never `rescanQueued`
           "class",
           "style",
           // tabbability
@@ -747,7 +663,7 @@ export function createOverlaysRuntime(options: OverlaysRuntimeOptions = {}): Ove
   let outlinesWanted = false;
 
   const flushOutlines = () => {
-    // Insert waits for a nonce source; teardown never waits — a sheet must not outlive us.
+    // The insert waits for a nonce source; teardown never waits.
     if (outlinesWanted && !nonceKnown) return;
     if (outlinesWanted === outlinesOn) return;
     outlinesOn = outlinesWanted;
@@ -760,15 +676,13 @@ export function createOverlaysRuntime(options: OverlaysRuntimeOptions = {}): Ove
   };
 
   const setStyleNonce = (nonce?: string) => {
-    // Unconditional, including `undefined`: the sheet is recreated whenever
-    // the bar comes back, so a remembered nonce would outlive the host's own
-    // rotation and stamp a stale one on the new sheet.
+    // Even `undefined`: the sheet is recreated when the bar comes back, and a remembered nonce may
+    // be stale by then.
     styleNonce = nonce;
     nonceKnown = true;
     flushOutlines();
   };
 
-  /** Brings the world into line with `flags` and `active`; every mutator ends here. */
   function sync(): void {
     const on = active;
     setOutlines(on && flags.boxes);
@@ -786,15 +700,11 @@ export function createOverlaysRuntime(options: OverlaysRuntimeOptions = {}): Ove
       droppedElements = new Set();
       unnamedCount = 0;
     }
-    // Retained sets just changed shape; without this the ResizeObserver keeps stale targets.
+    // Or the ResizeObserver keeps stale targets.
     syncObservedGeometry();
     if (on && (flags.inspect || flags.focus)) schedule();
     else cancelFrame();
   }
-
-  /* ------------------------------------------------------------------ */
-  /* Persistence                                                          */
-  /* ------------------------------------------------------------------ */
 
   function persistFlags(): void {
     if (!persist) return;
@@ -809,8 +719,6 @@ export function createOverlaysRuntime(options: OverlaysRuntimeOptions = {}): Ove
     publish();
     store.flush();
   };
-
-  /* ------------------------------------------------------------------ */
 
   return {
     store,
@@ -881,7 +789,7 @@ export function createOverlaysRuntime(options: OverlaysRuntimeOptions = {}): Ove
 
       let disposed = false;
       const dispose = () => {
-        // Idempotent: this is both the abort handler and the returned cleanup.
+        // Both the abort handler and the returned cleanup.
         if (disposed) return;
         disposed = true;
         active = false;
@@ -892,7 +800,6 @@ export function createOverlaysRuntime(options: OverlaysRuntimeOptions = {}): Ove
         setGeometryListeners(false);
         setGeometryObserver(false);
         setDomObserver(false);
-        // Releases only our reference (ref-counted, see setHostOutlines).
         setOutlines(false);
         stopWatchingVisibility();
         storage = null;
@@ -907,7 +814,8 @@ export function createOverlaysRuntime(options: OverlaysRuntimeOptions = {}): Ove
         unnamedCount = 0;
         // So a StrictMode remount sees the enable edge again and rescans.
         focusDrawing = false;
-        // Store outlives one start/stop cycle — destroying it here would freeze the panel across StrictMode's remount.
+        // The store must outlive one start/stop cycle: StrictMode's first cleanup would otherwise
+        // freeze the panel.
         publish();
         store.flush();
       };

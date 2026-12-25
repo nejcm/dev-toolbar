@@ -1,7 +1,3 @@
-/**
- * Mount bookkeeping, so a test file does not have to keep its own array of
- * `unmount` functions and an `afterEach` that drains it.
- */
 import { renderWithToolbar } from "./renderWithToolbar";
 import type { RenderWithToolbarOptions, RenderWithToolbarResult } from "./renderWithToolbar";
 import { restoreToolbarLayouts } from "./layout";
@@ -11,13 +7,11 @@ interface Entry {
   done: boolean;
 }
 
-/** Live mounts, oldest first. Torn down last-in-first-out. */
 const mounted: Entry[] = [];
 
 /**
- * `renderWithToolbar` that remembers what it mounted. Identical otherwise,
- * except the returned `unmount` is idempotent and de-registers the mount, so a
- * test may call it itself without `cleanupToolbar()` unmounting it again.
+ * `renderWithToolbar` that remembers what it mounted, for `cleanupToolbar()`. The returned
+ * `unmount` is idempotent.
  */
 export function mountToolbar(
   ui?: Parameters<typeof renderWithToolbar>[0],
@@ -40,15 +34,10 @@ export function mountToolbar(
 }
 
 /**
- * Unmounts everything `mountToolbar()` mounted, newest first, and restores any
- * fake layout still installed. Idempotent, safe with nothing mounted. Anyone
- * using `mountToolbar()` must call this — e.g. from an `afterEach` — since the
- * tracked list never hears about RTL's auto-cleanup. For plain
- * `renderWithToolbar()` it's only a safety net.
+ * Unmounts everything `mountToolbar()` mounted, newest first, and restores any fake layout. Call it
+ * from an `afterEach`: RTL's auto-cleanup does not cover these mounts.
  *
- * A throwing unmount does not abort the teardown: every mount is still
- * unmounted and the layout restored, with the failure(s) re-thrown after
- * (`AggregateError` for more than one).
+ * A throwing unmount does not stop the rest; failures are re-thrown at the end.
  */
 export function cleanupToolbar(): void {
   const errors: unknown[] = [];

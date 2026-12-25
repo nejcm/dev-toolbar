@@ -1,16 +1,6 @@
 /**
- * Playground-only Vite middleware that answers `GET /__status/<code>` with
- * that HTTP status, so the app's *3 requests (404)* button produces real
- * non-2xx responses for `/ext/metrics`' network collector to count as failed.
- *
- * A made-up path is not enough: Vite's SPA fallback serves `index.html` with
- * `200` for any extension-less path a `fetch` asks for (its `Accept: *\/*`
- * admits HTML), so the "failures" would all land as `completed` with
- * `failed: 0` and the `ok: false` path would go unexercised.
- *
- * Dev-server only (`apply: "serve"`), installed ahead of Vite's own
- * middlewares so the fallback never sees these paths. Codes outside 400–599
- * are refused with `400`: this exists to fail requests on purpose.
+ * Answers `GET /__status/<code>` with that status, dev server only. A made-up path is not enough:
+ * Vite's SPA fallback serves `index.html` with `200`.
  */
 import type { Plugin } from "vite";
 

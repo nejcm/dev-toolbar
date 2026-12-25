@@ -1,8 +1,6 @@
 /**
- * Keep the kit stateless: ESM extensions share this module, while the package
- * specifier prevents CJS from inlining a private copy into each extension.
- * Keep it free of extension markers because the bundle boundary test treats
- * those markers as proof that one extension contains another's code.
+ * Keep this module stateless and free of `[dev-toolbar/ext/…]` markers: every extension shares it
+ * (boundary.test.ts).
  */
 import { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
 import type { ThrottledStore } from "../runtime";
@@ -12,9 +10,8 @@ import type { Source } from "./source";
 const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 /**
- * Read a live extension snapshot and optionally ensure its stylesheet.
- * `getSnapshot` is also the server snapshot because extension stores are
- * created eagerly from the same inputs; another shape or a throw would break SSR.
+ * Reads a live extension snapshot and optionally injects its stylesheet. `getSnapshot` also serves
+ * as the server snapshot, so it must not throw.
  */
 export function useExtensionSurface<T>(
   store: Pick<ThrottledStore<T>, "subscribe" | "getSnapshot">,
@@ -24,19 +21,15 @@ export function useExtensionSurface<T>(
 ): T {
   useEffect(() => {
     if (inject) ensureStyles(undefined, nonce);
-    // The sheet is first-writer-wins: a nonce arriving after injection never reaches it.
-    // Injectors deduplicate in the document, so a new function identity is harmless.
+    // First-writer-wins: a nonce arriving after injection never reaches the sheet.
   }, [inject, ensureStyles, nonce]);
 
   return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
 }
 
 /**
- * Assign a React-owned value into a module-scope `Source` from a layout effect:
- * subscribers see it in the same commit, and the extension store rebuilds
- * synchronously (publication still goes through that store's throttle).
- * Clears nothing on unmount — the source outlives any one component, and a
- * reset here read as "absent" between StrictMode's double mount.
+ * Assigns a React-owned value into a module-scope `Source`, so subscribers see it in the same
+ * commit. Not cleared on unmount: a reset would read as "absent" between StrictMode's double mount.
  */
 export function useSource<T>(source: Pick<Source<T>, "set">, value: T): void {
   useIsomorphicLayoutEffect(() => {

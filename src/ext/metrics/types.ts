@@ -1,9 +1,3 @@
-/**
- * Shared vocabulary for `/ext/metrics`. [dev-toolbar/ext/metrics]
- *
- * Severity lives here, not in core, since "healthy" is app-specific. Every
- * threshold below is a default you are expected to override.
- */
 import type { Severity as KitSeverity } from "@nejcm/dev-toolbar/kit";
 import type { TimeSeries } from "../../runtime";
 
@@ -69,10 +63,7 @@ export interface NetworkEntryView {
   error: string | undefined;
 }
 
-/**
- * What `network.export` returns, and what a bug report gets pasted into.
- * `requests` is the array the panel is rendering, not a re-derivation of it.
- */
+/** What `network.export` returns. */
 export interface NetworkExport {
   generatedAt: string;
   /** The page, redacted. `null` outside a browser. */
@@ -88,7 +79,7 @@ export interface NetworkExport {
 }
 
 export interface MetricsSnapshot {
-  /** Bumped on every publish. Sparklines read the rings directly and key off this. */
+  /** Bumped on every publish. Sparklines key off this. */
   revision: number;
   at: number;
   /** Only the metrics that are switched on, in bar order. */
@@ -111,7 +102,7 @@ export interface CollectorContext {
 
 export interface Collector {
   readonly id: CollectorId;
-  /** §5's cost annotation. Surfaced in the panel so the cost is not a secret. */
+  /** Shown in the panel. */
   readonly estimatedCost: "minimal" | "moderate" | "high";
   /** False when the platform API is missing. `start()` is then never called. */
   readonly supported: boolean;
@@ -119,25 +110,17 @@ export interface Collector {
   readonly unsupportedReason?: string;
   start(context: CollectorContext): void;
   /**
-   * Aggregates the raw buffers into something renderable. Called per tick, and
-   * the result is published by reference, so return plain data that is either
-   * built fresh or never mutated again. Mutate a view the runtime already
-   * published and the store compares that object against itself: the change
-   * never publishes on its own, and reaches the panel only when something else
-   * does. A class instance is compared by identity rather than walked, which
-   * cuts the same two ways — retained, it never publishes on its own; rebuilt
-   * each tick, it publishes every tick. A `detail` value that genuinely changes
-   * each tick — a live counter — is fine, and publishes at the tick rate.
+   * Aggregates the raw buffers into a view, once per tick.
+   *
+   * Published by reference: return plain data, built fresh or never mutated again. A view mutated
+   * after publication compares equal to itself and never publishes. A class instance is compared by
+   * identity: retained, it never publishes; rebuilt each tick, it publishes every tick.
    */
   read(now: number): MetricView;
   /** History behind the sparkline. */
   readonly series: TimeSeries;
   reset(): void;
-  /**
-   * Rows for a metric whose detail is a table rather than a handful of
-   * label/value pairs. Only the network collector has one. Same ownership
-   * contract as `read()`: the array and its rows are published by reference.
-   */
+  /** Table rows for the panel. Published by reference, like `read()`. */
   entries?(now: number): readonly NetworkEntryView[];
   /** JSON-safe, redacted dump for "Copy diagnostic data". */
   diagnostics(now: number): unknown;

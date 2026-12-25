@@ -1,18 +1,6 @@
 /**
- * Everything `/ext/theme-editor` owns that is not React.
- *
- * Built by `themeEditor()`, not `start(api)`: slot functions run during the
- * toolbar's first render, before any effect fires, so the store must exist by
- * the time the factory returns.
- *
- * An edit outlives the tab, so a kill switch (`?dtb-theme=reset`) runs before
- * any override is applied — the edit that makes the page unreadable is
- * exactly the one you can't see the panel to remove. Reversal is exact: the
- * inline value each property had before we wrote it is recorded and
- * restored.
- *
- * Unlike `/ext/overlays`, hiding the bar does not revert the edits — an
- * override is a state the developer chose, not a drawing tied to visibility.
+ * Hiding the bar does not revert the edits, unlike `/ext/overlays`: an override is a state the
+ * developer chose.
  */
 import { createDerivedStore, describeError, redact, redactUrl } from "../../runtime";
 import {
@@ -50,17 +38,11 @@ import type {
   ValueRefusal,
 } from "./types";
 
-/** Keys, inside the extension's own storage scope. */
 export const OVERRIDES_KEY = "overrides";
 export const SURFACE_KEY = "surface";
 export const PREVIEW_KEY = "preview";
 
-/**
- * The edit map as it is laid down in storage: this extension's own JSON, stored
- * byte-for-byte, so the raw-string encoding never changes what a consumer
- * already has persisted. The serialised empty map is the fallback, which is
- * what makes "no edits left" remove the key.
- */
+/** The empty map is the fallback, so clearing the last edit removes the key. */
 const OVERRIDES_PREFERENCE: Preference<string> = {
   key: OVERRIDES_KEY,
   encoding: "string",
@@ -82,7 +64,7 @@ export const DEFAULT_THEME_PARAM = "dtb-theme";
 export type ThemeMode = "light" | "dark";
 
 export interface ThemeModeAdapter {
-  /** Your application's current colour mode. Wrapped; a throw is survivable. */
+  /** Your application's current colour mode. A throw is survivable. */
   read(): ThemeMode;
   /** Omit and the panel reports the mode without offering to change it. */
   set?(next: ThemeMode): void;
@@ -90,21 +72,13 @@ export interface ThemeModeAdapter {
 
 export interface ThemeEditorRuntimeOptions {
   /**
-   * The design tokens your application publishes.
-   *
-   * Pass a function for a catalogue that changes; it is re-read on demand and
-   * every `pollMs`. Names must be custom properties (`--like-this`) and must
-   * not be the toolbar's own `--dtb-*` — see `RESERVED_PREFIXES`.
+   * The design tokens your application publishes. A function is re-read every `pollMs`. Names must
+   * be custom properties, and not the toolbar's own (`RESERVED_PREFIXES`).
    */
   tokens?: TokensInput;
   /**
-   * Apply an edit yourself instead of letting the extension write the custom
-   * property onto the surface element. `value === undefined` means the token
-   * no longer has a local edit.
-   *
-   * Does **not** stop the extension from writing to the surface — it runs
-   * alongside, so you can mirror the edit into your own theme provider
-   * without losing the live preview.
+   * Called with every edit, alongside the write to the surface, so you can mirror it into your own
+   * theme provider. `undefined` means the token has no local edit any more.
    */
   onApply?(name: string, value: string | undefined): void;
   /** Surfaces the edits may be applied to. Default: `:root` only. */
@@ -115,15 +89,14 @@ export interface ThemeEditorRuntimeOptions {
   mode?: ThemeModeAdapter;
   /** Re-read a function `tokens` this often, in ms. Default `1000`. */
   pollMs?: number;
-  /** Merged into every `redact()` call. `allowKeys` is the usual reason here. */
+  /** Merged into every `redact()` call. */
   redactOptions?: RedactOptions;
   /** Query parameter carrying a shared recipe. Default `"dtb-theme"`. `null` disables. */
   themeParam?: string | null;
   /**
    * Persist edits through `api.storage`. Default `true`.
    *
-   * `true` also keeps edits across a `stop()`/`start()` when the adapter throws
-   * and nothing could be written; `false` resets the map on every `start()`.
+   * `false` resets the map on every `start()`.
    */
   persist?: boolean;
   /** Clock, injectable for tests. Default `Date.now`. */
@@ -139,27 +112,20 @@ export interface ThemeEditorRuntime {
   /**
    * `null` until `start(api)` runs.
    *
-   * @deprecated Nothing in the package reads it any more: every persisted
-   * preference goes through `readPreferenceIfReadable`, `readPreference` or
-   * `writePreference` from `@nejcm/dev-toolbar/kit`, which guard the adapter for
-   * you. Use those with `api.storage` instead. Removal is a published-API change
-   * and waits for the next major.
+   * @deprecated Use `readPreference`/`writePreference` from `@nejcm/dev-toolbar/kit` with
+   * `api.storage`. Removed in the next major.
    */
   storage(): ToolbarStorage | null;
   start(api: ExtensionRuntimeApi): () => void;
-  /** Re-read the tokens and publish. */
   refresh(): void;
   /** The current edit map. A copy. */
   overrides(): Record<string, string>;
-  /**
-   * Sets one token's value. Returns `null` on success, or why it was refused —
-   * the editor shows the reason and keeps the draft rather than coercing it.
-   */
+  /** Sets one token's value. Returns `null` on success, or why it was refused. */
   setOverride(name: string, value: string): ValueRefusal | null;
   clearOverride(name: string): void;
   /** Removes every edit and restores the surface exactly. */
   resetAll(): void;
-  /** Holds the edits back without discarding them. §3H's before/after. */
+  /** `false` holds the edits back without discarding them, for a before/after. */
   setPreview(on: boolean): void;
   togglePreview(): void;
   selectSurface(id: string): void;
@@ -168,26 +134,18 @@ export interface ThemeEditorRuntime {
   importRecipe(raw: string): { applied: number; dropped: number; error: string | null };
   applyPreset(name: string): boolean;
   presets(): readonly ThemeRecipe[];
-  /** §3H's export formats. All redacted. */
+  /** The export formats, all redacted. */
   cssText(): string;
   recipeText(): string;
   figmaText(): string;
   /** `null` when there is no `location` to build one from. */
   shareLink(): string | null;
-  /** JSON-safe, redacted. Same source as everything above. */
   diagnostics(): unknown;
 }
 
-/* -------------------------------------------------------------------------- */
-/* Small guards                                                                */
-/* -------------------------------------------------------------------------- */
-
 /**
- * Reads one consumer redaction property once; a throw yields the default.
- * Guarded because this runs inside `themeEditor()`, before core mounts, where
- * an uncaught throw takes down the host app's render rather than an error
- * chip. Read once and reused, so a changing getter can't make the panel
- * disagree with itself mid-render.
+ * A throw yields the default: this runs inside `themeEditor()`, before core mounts. Read once, so a
+ * changing getter can't make the panel disagree with itself.
  */
 function readRedactionProperty<T, K extends keyof T>(
   options: T | undefined,
@@ -196,7 +154,6 @@ function readRedactionProperty<T, K extends keyof T>(
   try {
     return options?.[key];
   } catch (error) {
-    // eslint-disable-next-line no-console
     console.error(
       `[dev-toolbar/ext/theme-editor] the supplied ${String(key)} getter threw. Using the default.`,
       error,
@@ -206,7 +163,7 @@ function readRedactionProperty<T, K extends keyof T>(
 }
 
 const nowIso = (at: number): string => {
-  // A patched/broken `Date` must not throw out of a click handler.
+  // A patched `Date` must not throw out of a click handler.
   try {
     return new Date(at).toISOString();
   } catch {
@@ -234,10 +191,7 @@ function defineAny(target: Record<string, unknown>, key: string, value: unknown)
   });
 }
 
-/**
- * True when the URL asks for every edit to be dropped — an escape hatch for
- * when a broken edit hides the panel you'd use to remove it.
- */
+/** The escape hatch for an edit that hides the panel you'd use to remove it. */
 export function themeParamValue(param: string | null): string | null {
   if (param === null) return null;
   try {
@@ -258,9 +212,8 @@ export function parseOverrides(raw: string | null): Record<string, string> {
 }
 
 /**
- * Reads the persisted edit map without mounting anything, so an app building
- * its own theme object before React mounts doesn't disagree with the panel
- * for one paint. Honours `?dtb-theme=reset` the same as `start()`.
+ * Reads the persisted edit map without mounting anything, so your first paint can agree with the
+ * panel. Returns `{}` while `?dtb-theme=reset` is in the URL.
  */
 export function readStoredThemeOverrides(
   options: {
@@ -269,10 +222,8 @@ export function readStoredThemeOverrides(
     storage?: ToolbarStorage;
     themeParam?: string | null;
     /**
-     * The same catalogue you pass to `themeEditor()`. Supply it and this
-     * helper reaches parity with the mounted runtime's own vetting; omit it
-     * and every entry is checked as a `"string"`, the loosest type — the
-     * whole security-relevant pass still runs either way.
+     * The same catalogue you pass to `themeEditor()`. Omit it and every entry is checked as a
+     * `"string"`, the loosest type.
      */
     tokens?: TokensInput;
     /** `redactOptions.mask`, when you changed it. Default `"[redacted]"`. */
@@ -289,8 +240,7 @@ export function readStoredThemeOverrides(
   const mask = readRedactionProperty(options, "mask") ?? MASK_SENTINEL;
   try {
     const declared = declaredTypesOf(tokens);
-    // Same entry policy `start()` applies to the same bytes, so a consumer
-    // seeding its own theme provider from this doesn't disagree with the panel.
+    // The same policy `start()` applies.
     const accepted = readStoredRecord(
       { instanceId, extensionId: id, key: OVERRIDES_KEY, storage, resetParam: themeParam },
       (value, name): value is string =>
@@ -305,11 +255,7 @@ export function readStoredThemeOverrides(
   }
 }
 
-/**
- * `name → inferred type` for a catalogue supplied to a pre-mount helper.
- * Wrapped since `tokens` may be a throwing getter; a throw degrades to the
- * type-independent half of the check rather than to no check at all.
- */
+/** A throwing `tokens` getter degrades to the type-independent half of the check. */
 function declaredTypesOf(tokens: TokensInput | undefined): Map<string, TokenType> {
   const declared = new Map<string, TokenType>();
   if (tokens === undefined) return declared;
@@ -320,15 +266,9 @@ function declaredTypesOf(tokens: TokensInput | undefined): Map<string, TokenType
       if (typeof definition?.name !== "string" || declared.has(definition.name)) continue;
       declared.set(definition.name, inferType(definition));
     }
-  } catch {
-    /* see above */
-  }
+  } catch {}
   return declared;
 }
-
-/* -------------------------------------------------------------------------- */
-/* The surface — the one place this extension touches the host document        */
-/* -------------------------------------------------------------------------- */
 
 interface PriorDeclaration {
   value: string;
@@ -336,23 +276,15 @@ interface PriorDeclaration {
 }
 
 /**
- * Owns the inline custom properties written to one element, and what that
- * element's inline style said before we touched it. Not module state: two
- * toolbars, or two bundled copies of this extension, are separate closures
- * sharing only the element, each restoring only what it displaced.
+ * Owns the inline custom properties written to one element, and what each said before. Not module
+ * state: two bundled copies share only the element.
  *
- * Weaker for the *same* token edited by two holders: if A writes `--x`
- * (prior `""`) and B then writes `--x` (prior: A's value), tearing down A
- * before B leaves A's value live with nobody holding it. Accepted limitation
- * of any per-closure inline-restore scheme, not a bug.
+ * Accepted limit: when two holders edit the same token, tearing down the first leaves its value
+ * live.
  */
 class SurfaceHold {
   readonly element: HTMLElement;
-  /**
-   * Whether the element already had a `style` attribute (even empty) when
-   * this hold was created. Not redundant with `tidy()`'s `style.length`
-   * check: `style=""` isn't ours to remove — `[style]` is a legal selector.
-   */
+  /** `style=""` isn't ours to remove when it was there before: `[style]` is a legal selector. */
   private readonly hadStyleAttribute: boolean;
   private readonly prior = new Map<string, PriorDeclaration>();
 
@@ -390,20 +322,13 @@ class SurfaceHold {
     return this.prior.size;
   }
 
-  /**
-   * `removeProperty` empties `style` but leaves `style=""` behind — residue
-   * that fails a byte-for-byte exact-reversal check.
-   */
+  /** `removeProperty` leaves `style=""` behind. */
   private tidy(): void {
     if (this.hadStyleAttribute) return;
     if (this.element.style.length > 0) return;
     this.element.removeAttribute("style");
   }
 }
-
-/* -------------------------------------------------------------------------- */
-/* The runtime                                                                 */
-/* -------------------------------------------------------------------------- */
 
 export function createThemeEditorRuntime(
   options: ThemeEditorRuntimeOptions = {},
@@ -459,19 +384,11 @@ export function createThemeEditorRuntime(
   let readError: string | null = null;
   /** Per token, not one slot — one failure must not hide another's. */
   const applyErrors = new Map<string, string>();
-  /**
-   * The application's own computed value, captured the last time the token was
-   * *not* overridden. Once the override is on the element the computed value is
-   * the override, and re-reading would make every row claim the app agreed.
-   */
+  /** Captured while the token is not overridden: afterwards the computed value is the override. */
   const capturedBase = new Map<string, string | null>();
 
   const doc = (): Document | null =>
     injectedDocument ?? (typeof document === "undefined" ? null : document);
-
-  /* ------------------------------------------------------------------ */
-  /* Reading the consumer's catalogue. Never throws.                      */
-  /* ------------------------------------------------------------------ */
 
   const readTokens = (): readonly DesignTokenDefinition[] => {
     try {
@@ -482,7 +399,6 @@ export function createThemeEditorRuntime(
       return value as readonly DesignTokenDefinition[];
     } catch (error) {
       readError = "The token list could not be read — it threw. See the console.";
-      // eslint-disable-next-line no-console
       console.error(
         "[dev-toolbar/ext/theme-editor] the supplied tokens getter threw. " +
           "Showing an empty list.",
@@ -497,7 +413,6 @@ export function createThemeEditorRuntime(
       const value = typeof presetOption === "function" ? presetOption() : presetOption;
       return Array.isArray(value) ? (value as readonly ThemeRecipe[]) : [];
     } catch (error) {
-      // eslint-disable-next-line no-console
       console.error("[dev-toolbar/ext/theme-editor] the supplied presets getter threw.", error);
       return [];
     }
@@ -508,15 +423,10 @@ export function createThemeEditorRuntime(
     try {
       return mode.read() === "dark" ? "dark" : "light";
     } catch (error) {
-      // eslint-disable-next-line no-console
       console.error("[dev-toolbar/ext/theme-editor] the mode adapter's read() threw.", error);
       return null;
     }
   };
-
-  /* ------------------------------------------------------------------ */
-  /* Applying                                                             */
-  /* ------------------------------------------------------------------ */
 
   const resolveElement = (): HTMLElement | null => {
     const target = doc();
@@ -527,9 +437,7 @@ export function createThemeEditorRuntime(
           ? target.documentElement
           : target.querySelector<HTMLElement>(surface.selector);
       if (found === null) return null;
-      // Belt and braces on top of the name guard: a surface inside any dev
-      // toolbar is refused, since "write the app's tokens onto the toolbar"
-      // is never what was meant.
+      // A second guard, after the name check.
       if (typeof found.closest === "function" && found.closest("[data-dev-toolbar]") !== null) {
         return null;
       }
@@ -544,18 +452,15 @@ export function createThemeEditorRuntime(
     const element = resolveElement();
     if (element === null) return null;
     if (hold !== null && hold.element === element) return hold;
-    // A replacement, not the first acquisition — release the old hold or its
-    // edits strand on a node no longer in the document.
+    // Release the old hold, or its edits strand on a detached node.
     if (hold !== null) hold.releaseAll();
     hold = new SurfaceHold(element);
     return hold;
   };
 
   /**
-   * Reentrancy latch: migration re-applies every edit through `writeOne`,
-   * which reconciles again. Against a resolver that doesn't return the same
-   * element twice (a proxy, a test double), that re-entry would otherwise be
-   * exponential rather than a fast stack overflow; this latch bounds it.
+   * Migration re-applies every edit through `writeOne`, which reconciles again. Against a resolver
+   * that never returns the same element, that would be exponential.
    */
   let migrating = false;
 
@@ -563,26 +468,21 @@ export function createThemeEditorRuntime(
   let active = false;
 
   /**
-   * Keeps the edits on whatever element the surface selector resolves to
-   * *now*. Called from `publish()` and as `writeOne()`'s first statement —
-   * deliberately not from `buildSnapshot()`, since export helpers build a
-   * snapshot without publishing and a read that repaints the page would be
-   * worse than what this fixes.
+   * Keeps the edits on whatever element the selector resolves to now. Not called from
+   * `buildSnapshot()`: an export must not repaint the page.
    *
-   * Compares element identity, not `isConnected`: an SPA re-render can swap
-   * in a live element while the old one is still connected, so identity is
-   * what catches it and makes releasing the old element mandatory.
+   * Compares identity, not `isConnected`: an SPA can swap in a new element while the old one is
+   * still connected.
    */
   const reconcileSurface = (): void => {
     if (migrating || !active) return;
     const element = resolveElement();
     if (hold !== null && hold.element === element) return;
     if (hold !== null) releaseAll();
-    // No per-token applyError here: a transient null between renders would
-    // otherwise spam every row, and `writable: false` already reports it.
+    // No per-token error: a transient null between renders would mark every row.
     if (element === null || !preview) return;
     capturedBase.clear();
-    // All before any write: one written edit can change another token's computed value.
+    // All before any write: one edit can change another token's computed value.
     for (const name of Object.keys(overrides)) capturedBase.set(name, computedBase(name));
     migrating = true;
     try {
@@ -593,23 +493,17 @@ export function createThemeEditorRuntime(
     }
   };
 
-  /**
-   * Calls the consumer's optional adapter. Wrapped since it's consumer code
-   * running inside our click handler, and the failure is recorded, never
-   * swallowed — a row saying "edited" while the app never heard about it
-   * would be a lie.
-   */
+  /** A failure is recorded: a row saying "edited" while the app never heard about it is a lie. */
   const notifyConsumer = (name: string, value: string | undefined): void => {
     if (typeof onApply !== "function") return;
     try {
       onApply(name, value);
     } catch (error) {
-      // Rendered as a row title, so it's redacted before this sentence is built.
+      // Rendered as a title, so it is redacted first.
       applyErrors.set(
         name,
         `${describeError(error, redactOptions).message} — your application's own onApply did not accept this edit.`,
       );
-      // eslint-disable-next-line no-console
       console.error(
         `[dev-toolbar/ext/theme-editor] the onApply adapter threw for "${name}".`,
         error,
@@ -623,15 +517,11 @@ export function createThemeEditorRuntime(
   const writeOne = (name: string, value: string): void => {
     if (!active) return;
     reconcileSurface();
-    // Unreachable today — every door into `overrides` already stops a
-    // reserved name earlier — but kept as the invariant at the boundary that
-    // actually matters, so a door added later is covered automatically.
+    // Unreachable today, but kept at the boundary that matters.
     if (checkTokenName(name) !== null) return;
     try {
       if (preview) {
-        // Capture what the app resolves *before* the write lands: once the
-        // custom property is on the element, re-reading would falsely show
-        // "app" and "now" agreeing.
+        // Captured before the write lands.
         if (!capturedBase.has(name)) capturedBase.set(name, computedBase(name));
         const target = currentHold();
         if (target === null) {
@@ -642,14 +532,8 @@ export function createThemeEditorRuntime(
           return;
         }
         target.write(name, value);
-        // Read it back: `setProperty` reports nothing when CSSOM silently
-        // rejects a declaration (e.g. `red !important`), and without this
-        // check that refusal would launder into a reported success.
-        //
-        // Safe only because this writes custom properties exclusively
-        // (`checkTokenName`'s `^--` shape): those round-trip their specified
-        // value verbatim, unlike a standard property where e.g. `1.0px`
-        // legitimately normalises to `1px`.
+        // `setProperty` reports nothing when CSSOM rejects a declaration such as `red !important`.
+        // Safe to compare because custom properties round-trip verbatim.
         const applied = target.element.style.getPropertyValue(name);
         if (normalise(applied) !== normalise(value)) {
           applyErrors.set(
@@ -667,7 +551,6 @@ export function createThemeEditorRuntime(
         name,
         `${describeError(error, redactOptions).message} — the page did not take this value.`,
       );
-      // eslint-disable-next-line no-console
       console.error(
         `[dev-toolbar/ext/theme-editor] writing "${name}" to the surface threw.`,
         error,
@@ -679,40 +562,26 @@ export function createThemeEditorRuntime(
     try {
       hold?.release(name);
     } catch {
-      /* the element went away; there is nothing left to restore */
+      /* the element went away */
     }
   };
 
-  /**
-   * Every stored edit, on. The first `writeOne` reconciles, which already
-   * writes every override, so this loop rewrites them — harmless since
-   * `write` records `prior` only on the first write of a name.
-   */
+  /** The first `writeOne` may already have written them all; rewriting is harmless. */
   const applyAll = (): void => {
     for (const [name, value] of Object.entries(overrides)) writeOne(name, value);
   };
 
-  /** Exact reversal. Used on reset, on surface change, on preview off, on teardown. */
+  /** Exact reversal, for reset, surface change, preview off and teardown. */
   const releaseAll = (): void => {
     try {
       hold?.releaseAll();
-    } catch {
-      /* nothing left to restore */
-    }
+    } catch {}
     hold = null;
   };
 
-  /* ------------------------------------------------------------------ */
-  /* Redaction — once, on the way in                                      */
-  /* ------------------------------------------------------------------ */
-
   /**
-   * Renders one token value as the single line every surface shows. Only a
-   * free `string` type is matched on its *name* too — `redact()` strips `-`
-   * from keys, so an innocent `--session-panel-bg` would otherwise mask on
-   * "session", but a colour/length/number can't carry a credential by name.
-   * Every type still matches on the value's shape; `sensitive: true` masks
-   * unconditionally.
+   * Only a free `string` is also matched on its name: `--session-panel-bg` would otherwise mask on
+   * "session".
    */
   const render = (
     name: string,
@@ -722,9 +591,7 @@ export function createThemeEditorRuntime(
   ): { text: string; masked: boolean } => {
     if (value === null) return { text: "—", masked: false };
     if (sensitive) return { text: maskText, masked: true };
-    // Kept as `unknown`, not asserted: a hostile `redactOptions` (e.g.
-    // `maxDepth: 0`) can make the object walk return a tag string instead of
-    // a record, hence the `typeof` guard below.
+    // `unknown`: odd `redactOptions` can make the walk return a string.
     const after: unknown =
       type === "string"
         ? (redact({ [name]: value }, redactOptions) as Record<string, unknown>)[name]
@@ -732,10 +599,6 @@ export function createThemeEditorRuntime(
     const text = typeof after === "string" ? after : maskText;
     return { text, masked: text !== value };
   };
-
-  /* ------------------------------------------------------------------ */
-  /* Snapshot                                                             */
-  /* ------------------------------------------------------------------ */
 
   const computedBase = (name: string): string | null => {
     const target = doc();
@@ -755,7 +618,7 @@ export function createThemeEditorRuntime(
 
   const baseFor = (definition: DesignTokenDefinition, overridden: boolean): string | null => {
     if (typeof definition.value === "string") return definition.value;
-    // Without a hold nothing of ours is on the page, so the live read is the application's own.
+    // Without a hold nothing of ours is on the page.
     if (overridden && hold !== null) return capturedBase.get(definition.name) ?? null;
     const read = computedBase(definition.name);
     capturedBase.set(definition.name, read);
@@ -795,8 +658,7 @@ export function createThemeEditorRuntime(
         definition.description === undefined
           ? undefined
           : redact(definition.description, redactOptions);
-      // The group is a JSON key in the Figma export, so a credential buried
-      // in the prose is the hazard — shape-only match against a bare string.
+      // The group is a JSON key in the Figma export, so it is matched by value shape.
       const rawGroup = definition.group ?? "Tokens";
       const group = redact(rawGroup, redactOptions);
 
@@ -824,14 +686,13 @@ export function createThemeEditorRuntime(
       });
     }
 
-    // Edits whose token the catalogue no longer declares. Still written to
-    // the page on every mount, so they must appear here too or they'd be
-    // unclearable.
+    // The catalogue no longer declares these, but they are still written on every mount, so they
+    // must stay clearable.
     for (const name of Object.keys(overrides)) {
       if (seen.has(name)) continue;
       const value = overrides[name] as string;
       const refusal = checkTokenName(name);
-      // Nothing declares it any more, so nothing vouches that it was not `sensitive`.
+      // Nothing vouches any more that it was not `sensitive`.
       const rendered = render(name, "string", value, true);
       if (rendered.masked) maskedCount += 1;
       views.push({
@@ -883,13 +744,9 @@ export function createThemeEditorRuntime(
     };
   };
 
-  /**
-   * Nothing here may propagate: the first call runs inside the factory,
-   * before core mounts, so an uncaught throw would take down the host app's
-   * render instead of degrading to an error chip.
-   */
+  /** Nothing may propagate: the first call runs inside the factory, before core mounts. */
   const build = (revision: number): ThemeSnapshot => {
-    // A throwing surface getter degrades to the safe root because the catch must not read it again.
+    // The catch must not read a throwing surface getter again.
     let surfaceSnapshot: ThemeSurface | null = null;
     let surfaceSnapshots: readonly ThemeSurface[] | null = null;
     try {
@@ -901,7 +758,6 @@ export function createThemeEditorRuntime(
           : (surfaceSnapshots[selectedIndex] as ThemeSurface);
       return buildSnapshot(revision, surfaceSnapshot, surfaceSnapshots);
     } catch (error) {
-      // eslint-disable-next-line no-console
       console.error(
         "[dev-toolbar/ext/theme-editor] building the token snapshot threw. " +
           "Showing an empty list; a getter on a token definition is the usual cause.",
@@ -933,25 +789,17 @@ export function createThemeEditorRuntime(
 
   const store = createDerivedStore<ThemeSnapshot>(build, {
     intervalMs: 250,
-    // A per-build counter; nothing renders it.
     ignorePaths: [["revision"]],
   });
 
   const publish = () => {
-    // Before the revision bump, so the snapshot this publishes already
-    // describes the surface the edits are actually on.
+    // First, so the snapshot describes the surface the edits are on.
     reconcileSurface();
     store.rebuild();
     store.flush();
   };
 
-  /* ------------------------------------------------------------------ */
-  /* Persistence                                                          */
-  /* ------------------------------------------------------------------ */
-
-  // Fallback is `null` ("nothing chosen yet"), not the first surface's id —
-  // an explicit pick of the first surface must persist too, or reordering
-  // `surfaces` later would silently move that choice onto the new first entry.
+  // `null`, not the first surface's id: an explicit pick of the first must survive a reordering.
   const surfacePreference: Preference<string | null> = {
     key: SURFACE_KEY,
     encoding: "string",
@@ -974,16 +822,9 @@ export function createThemeEditorRuntime(
     writePreference(storage, surfacePreference, id);
   };
 
-  /* ------------------------------------------------------------------ */
-  /* Foreign recipes — one sanitiser for all three doors                  */
-  /* ------------------------------------------------------------------ */
-
   /**
-   * Filters a foreign override map (from the Import box, a preset, or a
-   * shared link — one trust boundary, one place to review) down to names the
-   * current catalogue declares and values that pass the editor's own check.
-   * A stored edit is treated differently (kept as an orphan instead) since it
-   * was made against a catalogue that once existed.
+   * The one check for the Import box, a preset and a shared link: names the catalogue declares, and
+   * values the editor would accept.
    */
   const sanitize = (
     incoming: Readonly<Record<string, string>>,
@@ -1015,17 +856,14 @@ export function createThemeEditorRuntime(
     return { accepted, dropped };
   };
 
-  /** Falls back to `"string"`, the loosest type, for an orphaned token. */
   const declaredType = (name: string): TokenType => {
     const definition = readTokens().find((candidate) => candidate?.name === name);
     return definition ? inferType(definition) : "string";
   };
 
   /**
-   * Re-checks a persisted edit map. `localStorage` is writable by any script
-   * on the origin, so it can't be trusted just because we wrote it. Unlike
-   * `sanitize()`, names are not filtered against the catalogue — a renamed
-   * token is the developer's own work and gets an orphan row instead.
+   * Any script on the origin can write `localStorage`. Unlike `sanitize()`, a name the catalogue
+   * lacks is kept as an orphan: it is the developer's own work.
    */
   const vetStored = (
     incoming: Record<string, string>,
@@ -1033,8 +871,7 @@ export function createThemeEditorRuntime(
     const accepted = emptyMap();
     const dropped: string[] = [];
     for (const [name, value] of Object.entries(incoming)) {
-      // Same policy as `readStoredThemeOverrides`, which vets the same bytes
-      // pre-mount — inlining the condition here is what let the two drift.
+      // Shared with `readStoredThemeOverrides`, so the two can't drift.
       if (checkStoredEntry(name, value, { type: declaredType(name), mask: maskText }) !== null) {
         dropped.push(name);
         continue;
@@ -1049,10 +886,7 @@ export function createThemeEditorRuntime(
     source: string,
   ): { applied: number; dropped: number } => {
     const { accepted, dropped } = sanitize(incoming);
-    // Adopting a recipe *replaces* the current edits rather than merging —
-    // half of one theme merged over half of another is a theme nobody
-    // designed. There's no undo, so the count of what was displaced travels
-    // in the notice.
+    // Replaces, not merges: half of one theme over half of another is a theme nobody designed.
     const replaced = Object.keys(overrides).length;
     releaseAll();
     for (const name of Object.keys(overrides)) notifyConsumer(name, undefined);
@@ -1079,11 +913,7 @@ export function createThemeEditorRuntime(
     return { applied, dropped };
   };
 
-  /* ------------------------------------------------------------------ */
-  /* Exports — every one of them reads the redacted snapshot              */
-  /* ------------------------------------------------------------------ */
-
-  /** Overridden rows worth exporting, in catalogue order. */
+  /** In catalogue order. */
   const exportable = (snapshot: ThemeSnapshot): readonly TokenView[] =>
     snapshot.tokens.filter((view) => view.overridden && view.refusal === null);
 
@@ -1099,9 +929,7 @@ export function createThemeEditorRuntime(
       return `/* No theme overrides are active. */\n`;
     }
     const masked = rows.filter((view) => view.masked).length;
-    // The selector is a foreign value too, easy to miss since it looks like
-    // configuration — an unprintable one falls back to `:root` rather than
-    // being escaped into something that might still parse.
+    // The selector is foreign too. An unprintable one falls back to `:root`.
     const printable = isPrintableSelector(snapshot.surface.selector);
     const idText = isPrintableSelector(snapshot.surface.id)
       ? snapshot.surface.id
@@ -1121,10 +949,8 @@ export function createThemeEditorRuntime(
   };
 
   /**
-   * The recipe, for the two outputs meant to be *executed* — the re-imported
-   * JSON and the shared link. Masked tokens are omitted (the count is stated
-   * instead) rather than carried as `[redacted]`: a document a machine
-   * applies must not contain a value that isn't one.
+   * For the outputs a machine applies, so masked tokens are omitted rather than carried as
+   * `[redacted]`.
    */
   const executableRecipe = (): {
     recipe: ThemeRecipe;
@@ -1155,15 +981,8 @@ export function createThemeEditorRuntime(
   };
 
   /**
-   * The exact object both executable exports serialise — one builder, so
-   * they can't disagree.
-   *
-   * The belt-and-braces `redact()` pass runs in two pieces on purpose:
-   * `recipe.overrides` is keyed by *token names*, and handing it to the
-   * full-object walk would re-mask ordinary names like `--session-panel-bg`
-   * (segments to `session`) into `"[redacted]"`, breaking re-import. So
-   * metadata gets the full walk, while each override value is redacted on
-   * its own as a bare string (shape-only matching).
+   * Redacted in two pieces: a walk over `recipe.overrides` would mask an ordinary name like
+   * `--session-panel-bg` and break the re-import.
    */
   const executablePayload = (): Record<string, unknown> => {
     const { recipe, omitted } = executableRecipe();
@@ -1178,8 +997,7 @@ export function createThemeEditorRuntime(
       define(redactedOverrides, name, redact(value, redactOptions));
     }
 
-    // Rebuilt in the original key order rather than spread, so a human
-    // diffing the document doesn't see it reshuffle.
+    // In the original key order, for a readable diff.
     const payload: Record<string, unknown> = {};
     for (const key of Object.keys(source)) {
       defineAny(payload, key, key === "overrides" ? redactedOverrides : redactedMetadata[key]);
@@ -1202,11 +1020,7 @@ export function createThemeEditorRuntime(
     string: "string",
   };
 
-  /**
-   * The W3C Design Tokens community-group format (`$type`/`$value`, grouped)
-   * that Figma Variables importers read. No plugin ships here — only this
-   * deterministic, versioned half.
-   */
+  /** The W3C Design Tokens format (`$type`/`$value`) that Figma Variables importers read. */
   const figmaText = (): string => {
     const snapshot = store.read();
     const rows = exportable(snapshot);
@@ -1219,12 +1033,11 @@ export function createThemeEditorRuntime(
       }
       defineAny(group, view.name.replace(/^--/, ""), {
         $type: FIGMA_TYPE[view.type],
-        // The redacted display string, never the raw value.
         $value: view.effectiveText,
         ...(view.description === undefined ? {} : { $description: view.description }),
       });
     }
-    // Descriptions are exported here and nowhere else, so this count includes them.
+    // Descriptions are exported only here, so this count includes them.
     const masked = rows.filter((view) => view.masked || view.metadataMasked).length;
     try {
       return JSON.stringify(
@@ -1256,12 +1069,7 @@ export function createThemeEditorRuntime(
     }
   };
 
-  /**
-   * Before/after comparison, done by *removing* the edits rather than
-   * rendering a second copy of the application. Edits stay in state and
-   * storage; only the surface is restored, via the same exact-reversal path
-   * teardown uses.
-   */
+  /** Removes the edits from the surface; they stay in state and storage. */
   const setPreview = (on: boolean): void => {
     if (preview === on) return;
     preview = on;
@@ -1275,10 +1083,6 @@ export function createThemeEditorRuntime(
     );
     publish();
   };
-
-  /* ------------------------------------------------------------------ */
-  /* Public surface                                                       */
-  /* ------------------------------------------------------------------ */
 
   return {
     store,
@@ -1322,8 +1126,7 @@ export function createThemeEditorRuntime(
       const names = Object.keys(overrides);
       overrides = emptyMap();
       persistOverrides();
-      // Exact reversal, unconditionally: `releaseAll` restores whatever was
-      // displaced rather than checking a flag that could disagree with the DOM.
+      // Unconditional: a flag could disagree with the DOM.
       releaseAll();
       applyErrors.clear();
       for (const name of names) notifyConsumer(name, undefined);
@@ -1356,7 +1159,6 @@ export function createThemeEditorRuntime(
       try {
         mode.set(next);
       } catch (error) {
-        // eslint-disable-next-line no-console
         console.error("[dev-toolbar/ext/theme-editor] the mode adapter's set() threw.", error);
         setNotice("The application's mode adapter refused that change.");
       }
@@ -1400,7 +1202,6 @@ export function createThemeEditorRuntime(
           .filter((view) => view.overridden)
           .map((view) => ({
             name: view.name,
-            // The redacted display strings, never the raw values.
             value: view.effectiveText,
             was: view.baseText,
             masked: view.masked,
@@ -1415,17 +1216,16 @@ export function createThemeEditorRuntime(
       active = true;
 
       if (persist) {
-        // The null fallback preserves the session surface when storage cannot answer.
+        // The null fallback keeps the session's surface when storage cannot answer.
         const storedSurface = readPreference(storage, surfacePreference);
         const found = surfaces.find((candidate) => candidate.id === storedSurface);
         if (found) surface = found;
         const storedPreview = readPreferenceIfReadable(storage, PREVIEW_PREFERENCE);
-        // A failed read must preserve session choices; a missing key restores preview on.
+        // A failed read keeps the session's choice; a missing key turns preview on.
         if (storedPreview.readable) preview = storedPreview.value !== "0";
       }
 
-      // The kill switch runs before anything is applied, so an edit that made
-      // the page unreadable never reaches it on the reset load.
+      // Before anything is applied, so a breaking edit never reaches the page.
       if (themeParam !== null && resetRequested(themeParam)) {
         if (!resetHonoured) {
           resetHonoured = true;
@@ -1454,8 +1254,7 @@ export function createThemeEditorRuntime(
           const vetted = vetStored(parseOverrides(storedOverrides.value));
           overrides = vetted.accepted;
           if (vetted.dropped.length > 0) {
-            // Persist the cleaned map so refused entries aren't re-read and
-            // re-refused on every load.
+            // So refused entries aren't refused again on every load.
             persistOverrides();
             setNotice(
               `${vetted.dropped.length} stored edit${
@@ -1465,16 +1264,13 @@ export function createThemeEditorRuntime(
           }
         }
 
-        // Re-apply on every mount: the page reloaded with the application's own
-        // values, and this is what makes an edit outlive the tab.
+        // On every mount: this is what makes an edit outlive the tab.
         applyAll();
         for (const [name, value] of Object.entries(overrides)) {
           notifyConsumer(name, value);
         }
 
-        // A shared recipe in the URL is adopted *after* the stored edits, so a
-        // link wins over what was already here — which is what somebody sending
-        // you one means. It goes through the same sanitiser as everything else.
+        // After the stored edits, so a shared link wins.
         const param = themeParamValue(themeParam);
         if (param !== null && param !== "" && !resetRequested(themeParam)) {
           const { recipe, error } = parseRecipe(param);
@@ -1486,9 +1282,8 @@ export function createThemeEditorRuntime(
         }
       }
 
-      // A *static* catalogue on a non-`:root` surface still needs the timer:
-      // the poll is the only thing that notices an SPA replacing the element
-      // the edits are written to. `:root` alone is never replaced.
+      // A static catalogue on a non-`:root` surface still needs the timer: only the poll notices an
+      // SPA replacing the element.
       const needsPoll =
         typeof tokens === "function" || surfaces.some((entry) => entry.selector !== ":root");
       const stopPolling = needsPoll
@@ -1499,24 +1294,18 @@ export function createThemeEditorRuntime(
           })
         : () => {};
 
-      // Visibility is reported, not acted on: edits stay applied while the
-      // bar is hidden, and this only re-publishes so the panel is current
-      // when the bar comes back.
+      // Re-publishes only, so the panel is current when the bar comes back.
       const stopWatching = api.subscribeVisibility(() => publish());
       publish();
 
-      // The store belongs to the runtime, not to one start/stop cycle: React
-      // StrictMode runs mount → cleanup → mount, and destroying it on the
-      // first cleanup would freeze the panel.
+      // The store must outlive one start/stop cycle: StrictMode's first cleanup would otherwise
+      // freeze the panel.
       const dispose = () => {
-        // Before `releaseAll`, so a `publish` racing the teardown cannot
-        // reconcile the edits straight back onto the page.
+        // Before `releaseAll`, or a racing `publish` could write the edits back.
         active = false;
         stopPolling();
         stopWatching();
-        // Unmounting the toolbar must leave the page exactly as it found it.
-        // Unconditional, and by restoring what we displaced rather than by
-        // deleting what we think we wrote.
+        // Restores what was displaced, rather than deleting what we think we wrote.
         releaseAll();
       };
       api.signal.addEventListener("abort", dispose, { once: true });

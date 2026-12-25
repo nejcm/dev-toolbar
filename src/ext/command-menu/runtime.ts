@@ -1,12 +1,3 @@
-/**
- * Everything `/ext/command-menu` owns that is not React.
- *
- * Consumes core's aggregation via `ExtensionRuntimeApi.getCommands()`, not
- * `useToolbarCommands()` — an extension can't import a *value* from core (§7).
- * So the palette re-enumerates on every open and runs commands by `id`
- * through core, since a listed command may vanish, throw, or reject by the
- * time it's run.
- */
 import { createThrottledStore, describeError } from "../../runtime";
 import { parseList, readPreferenceIfReadable, writePreference } from "@nejcm/dev-toolbar/kit";
 import type { Preference } from "@nejcm/dev-toolbar/kit";
@@ -18,14 +9,13 @@ import type { CommandMatch } from "./types";
 /** Storage key holding the recently-run ids, most recent first. */
 export const RECENT_KEY = "recent";
 
-/** Recents as stored: this extension's own JSON, byte-for-byte. A list pruned to nothing removes the key. */
+/** Byte for byte as stored before; an emptied list removes the key. */
 const RECENT_PREFERENCE: Preference<string> = {
   key: RECENT_KEY,
   encoding: "string",
   fallback: "[]",
   isValue: (value): value is string => typeof value === "string",
 };
-/** How many recents are remembered. */
 export const RECENT_LIMIT = 6;
 
 export const DEFAULT_SHORTCUT = "Mod+K";
@@ -35,7 +25,7 @@ export interface CommandMenuSnapshot {
   query: string;
   /** Index into `results`. `-1` when there is nothing to run. */
   activeIndex: number;
-  /** What `getCommands()` returned when the palette last enumerated. */
+  /** Every command the palette could run, at the last enumeration. */
   commands: readonly AnyToolbarCommand[];
   /** `commands` filtered and ordered for display. */
   results: readonly CommandMatch[];
@@ -43,7 +33,7 @@ export interface CommandMenuSnapshot {
   running: string | null;
   /** Every id whose `run()` has not settled yet, oldest first. */
   pending: readonly string[];
-  /** A failed run, or a command that disappeared. Cleared by the next attempt. */
+  /** A failed run, or a command that disappeared. */
   error: string | null;
   /** False until `start(api)` has run — before that there is no aggregation to read. */
   ready: boolean;
@@ -53,10 +43,7 @@ export interface CommandMenuSnapshot {
 export interface CommandMenuRuntimeOptions {
   /** `"Mod+K"` by default; `null` binds no key. */
   shortcut?: string | null;
-  /**
-   * Override platform detection for `Mod`. Default: Meta on Apple platforms,
-   * Ctrl everywhere else — the same rule core's own shortcut follows.
-   */
+  /** Override platform detection for `Mod`. Default: Meta on Apple platforms, Ctrl elsewhere. */
   apple?: boolean;
   /** Remember recently-run commands. Default `true`. */
   rememberRecent?: boolean;
@@ -76,19 +63,10 @@ export interface CommandMenuRuntime {
   setActiveIndex(index: number): void;
   /** Re-enumerates without changing anything else. */
   refresh(): void;
-  /** Runs the active row, or a specific id. Resolves when it has settled. */
+  /** Runs the active row, or a specific id. Resolves once it has settled. */
   run(id?: string): Promise<void>;
-  /**
-   * Whether the palette is open and what is typed in it. Pure and cheap — it
-   * reads the last published snapshot and re-enumerates nothing
-   * (`plans/agent-readable-toolbar.md` § Phase 1).
-   */
   diagnostics(): unknown;
 }
-
-/* -------------------------------------------------------------------------- */
-/* Hotkey                                                                      */
-/* -------------------------------------------------------------------------- */
 
 export interface ParsedHotkey {
   key: string;
@@ -100,7 +78,6 @@ export interface ParsedHotkey {
   mod: boolean;
 }
 
-// Mirrors src/core/shortcut.ts
 const CODES: Record<string, string> = {
   " ": "Space",
   ".": "Period",
@@ -116,13 +93,11 @@ const CODES: Record<string, string> = {
   "`": "Backquote",
 };
 
-// Mirrors src/core/shortcut.ts
 const KEY_ALIASES: Record<string, string> = {
   space: " ",
   spacebar: " ",
 };
 
-// Mirrors src/core/shortcut.ts
 function codeFor(key: string): string | null {
   if (key.length === 1) {
     if (key >= "a" && key <= "z") return `Key${key.toUpperCase()}`;
@@ -133,9 +108,8 @@ function codeFor(key: string): string | null {
 }
 
 /**
- * A local parser, not core's `parseShortcut` — that's a *value*, and this
- * extension imports only types from core (§7). Mirrors `src/core/shortcut.ts`;
- * `__tests__/parity.test.ts` keeps them in step.
+ * A copy of core's parser: extensions import only types from core. parity.test.ts keeps them in
+ * step.
  */
 export function parseHotkey(input: string): ParsedHotkey | null {
   const parsed: ParsedHotkey = {
@@ -244,10 +218,6 @@ export function ariaKeyshortcuts(
   return parts.join("+");
 }
 
-/* -------------------------------------------------------------------------- */
-/* Runtime                                                                     */
-/* -------------------------------------------------------------------------- */
-
 const EMPTY: readonly AnyToolbarCommand[] = [];
 
 function readRecent(raw: string | null): string[] {
@@ -274,7 +244,7 @@ export function createCommandMenuRuntime(
       ready: false,
       recent: [],
     },
-    // intervalMs: 0 — coalescing keystrokes would drop the frame the typist is steering by.
+    // Coalescing keystrokes would drop the frame the typist is steering by.
     { intervalMs: 0 },
   );
 
@@ -288,22 +258,14 @@ export function createCommandMenuRuntime(
     return { running: pending[pending.length - 1] ?? null, pending };
   };
 
-  /**
-   * The one place `input`-carrying commands are dropped (contract v2): this
-   * palette has no form to collect input, so it skips such a command rather
-   * than list a row it can't run — left to `/ext/agent` instead. Filtered
-   * here, not in `filterCommands`, so `snapshot.commands` stays "what the
-   * palette could run."
-   */
+  /** This palette has no form to collect input, so it skips commands that need it. */
   const enumerate = (): readonly AnyToolbarCommand[] => {
     if (!api) return EMPTY;
     try {
       return api.getCommands().filter((command) => command.input === undefined);
     } catch (error) {
-      // Should be unreachable (core already guards a throwing `commands()`),
-      // but a reader that lets an aggregation failure escape takes the
-      // toolbar down with it.
-      // eslint-disable-next-line no-console
+      // Core already guards a throwing `commands()`; if one still escaped, it would take the
+      // toolbar down.
       console.error(
         "[dev-toolbar/ext/command-menu] the command aggregation threw. " +
           "Showing an empty palette.",
@@ -313,7 +275,6 @@ export function createCommandMenuRuntime(
     }
   };
 
-  /** Recompute `results` and clamp the cursor. Never lets it point at nothing. */
   const derive = (snapshot: CommandMenuSnapshot, keepActiveId?: string): CommandMenuSnapshot => {
     const results = filterCommands(snapshot.commands, snapshot.query, snapshot.recent);
     let activeIndex = results.length === 0 ? -1 : 0;
@@ -336,8 +297,7 @@ export function createCommandMenuRuntime(
     generation += 1;
     store.update((snapshot) => {
       const commands = enumerate();
-      // Prune recents that no longer exist from storage too, or a renamed
-      // command sits in the six-slot list forever, crowding out real ones.
+      // From storage too, or a renamed command takes one of the six slots forever.
       const live = new Set(commands.map((command) => command.id));
       const recent = snapshot.recent.filter((id) => live.has(id));
       if (recent.length !== snapshot.recent.length) persistRecent(recent);
@@ -368,8 +328,7 @@ export function createCommandMenuRuntime(
   const run = async (id?: string): Promise<void> => {
     const snapshot = store.peek();
     const target = id ?? activeId(snapshot);
-    // One at a time per command: Enter repeats and pointerdown can land on a
-    // still-busy row, which would otherwise run a slow async command twice concurrently.
+    // Repeated Enter can land on a busy row and run a slow command twice.
     if (target === undefined || inFlight.has(target)) return;
 
     inFlight.add(target);
@@ -381,8 +340,7 @@ export function createCommandMenuRuntime(
       ok = api === null ? false : await api.runCommand(target);
       if (!ok) message = "That command is no longer available.";
     } catch (error) {
-      // Outbound via `diagnostics()`, so masked before it is stored; the class
-      // name stands in for an empty message, as `String(error)` used to.
+      // Masked before it is stored, because `diagnostics()` sends it out.
       const described = describeError(error);
       message = described.message !== "" ? described.message : (described.name ?? "");
     }
@@ -390,7 +348,7 @@ export function createCommandMenuRuntime(
     const superseded = attempt !== generation;
 
     if (!ok) {
-      // Stay open so the failure is visible, rather than silently doing nothing.
+      // Stay open, so the failure is visible.
       store.update((current) =>
         superseded ? { ...current, ...busy() } : { ...current, ...busy(), error: message },
       );
@@ -431,21 +389,19 @@ export function createCommandMenuRuntime(
       store.set({ ...store.peek(), ready: true, recent });
 
       const onKeyDown = (event: KeyboardEvent) => {
-        // Listener is on `window`, so `document` handlers ran first:
-        // `defaultPrevented` is how a host claims the chord. `isComposing` keeps
-        // IME out; `repeat` keeps a held chord from flickering the palette.
+        // On `window`, so `document` handlers ran first: `defaultPrevented` is how a host claims
+        // the chord.
         if (event.defaultPrevented || event.isComposing || event.repeat) return;
         if (!hotkey) return;
-        // The overlay only renders while the bar is visible; opening while
-        // hidden would set state nothing paints, then paint it uninvited once
-        // the bar returns.
+        // The overlay renders only while the bar is visible, so it would appear uninvited once the
+        // bar returns.
         if (!runtimeApi.isVisible()) return;
         if (!matchesHotkey(event, hotkey, apple)) return;
         event.preventDefault();
         toggle();
       };
 
-      // Hiding the bar dismisses an open palette rather than suspending it behind a bar that isn't there.
+      // Dismissed, not suspended.
       const stopWatchingVisibility = runtimeApi.subscribeVisibility((visible) => {
         if (!visible) close();
       });
@@ -511,7 +467,6 @@ export function createCommandMenuRuntime(
         ready: latest.ready,
         activeIndex: latest.activeIndex,
         activeId: latest.results[latest.activeIndex]?.command.id ?? null,
-        // Input-carrying commands are excluded from the palette.
         commandCount: latest.commands.length,
         resultCount: latest.results.length,
         running: latest.running,

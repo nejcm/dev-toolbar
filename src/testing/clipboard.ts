@@ -23,14 +23,13 @@ const apply = (navigator: Navigator, state: ClipboardState): void => {
   else Object.defineProperty(navigator, "clipboard", state.previous);
 };
 
-/** A clipboard stub's completed writes and idempotent cleanup. */
 export interface ClipboardStub {
-  /** Live, readonly view of completed writes; retained references observe later writes. */
+  /** Live view of completed writes. */
   readonly writes: readonly string[];
   restore(): void;
 }
 
-/** An optional clipboard implementation used to stage success or failure. */
+/** Stages a success or a failure. */
 export type ClipboardWrite = (text: string) => void | Promise<void>;
 
 /** Install a recording clipboard, or pass `null` to stage an unavailable clipboard. */

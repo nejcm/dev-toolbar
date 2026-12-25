@@ -1,10 +1,7 @@
 import { expect, test } from "./fixtures";
 
-// The dev-server half of the agent bridge: plugins/devToolbarAgent.ts. Its
-// malformed-input handling is covered by `node --test`; this proves the whole
-// loop — a page checks in, an agent that never loads the app reads and drives
-// it over HTTP. The project runs serially after everything else because the
-// plugin holds one snapshot slot per server (see playwright.config.ts).
+// The plugin holds one snapshot slot per server, so this project runs serially after everything
+// else (playwright.config.ts).
 
 test.describe.configure({ mode: "serial" });
 
@@ -12,8 +9,7 @@ test("GET /state answers with the live snapshot once a page has checked in", asy
   toolbar,
   request,
 }) => {
-  // Pages from the main project may still be inside the plugin's 3 s
-  // staleness window when this starts; wait for this page to be the only one.
+  // Pages from the main project may still be inside the plugin's 3 s staleness window.
   await expect
     .poll(
       async () => {
@@ -25,8 +21,7 @@ test("GET /state answers with the live snapshot once a page has checked in", asy
       { timeout: 10_000 },
     )
     .toBe("sole-reporter");
-  // The very first check-in can predate the shell's commit and say
-  // `mounted: false`; the next poll (500 ms) corrects it. Wait for that one.
+  // The first check-in can predate the shell's commit and say `mounted: false`.
   await expect
     .poll(async () => (await (await request.get("/__dev-toolbar/state")).json()).shell?.mounted)
     .toBe(true);
@@ -37,8 +32,8 @@ test("GET /state answers with the live snapshot once a page has checked in", asy
 });
 
 test("GET /commands lists the registry with input schemas", async ({ toolbar, request }) => {
-  // `toolbar` opens the page whose check-in fills the registry; without it
-  // this test only passes on the previous test's leftovers.
+  // `toolbar` opens the page whose check-in fills the registry; without it this passes only on the
+  // previous test's leftovers.
   expect(toolbar).toBeDefined();
   await expect
     .poll(async () => (await request.get("/__dev-toolbar/commands")).status(), { timeout: 10_000 })

@@ -9,7 +9,7 @@ import type {
 import type { DevToolbarProps } from "./DevToolbar";
 import type { ExtensionSettings, ToolbarState, ToolbarStore } from "./store";
 
-/** Viewer Settings policy (ADR-006): precedence, section gating, clear-on-default, preset acceptance. */
+/** Viewer Settings policy (ADR-006). */
 
 export type ToolbarSettingsSections = Required<
   Exclude<DevToolbarProps["settings"], false | undefined>
@@ -17,7 +17,6 @@ export type ToolbarSettingsSections = Required<
 
 export interface ViewerSettingsOptions {
   sections: ToolbarSettingsSections;
-  /** Controlled `position` prop. */
   position: ToolbarPosition | undefined;
   defaultPosition: ToolbarPosition;
   density: ToolbarDensity;
@@ -95,9 +94,8 @@ export interface ViewerSettingActions {
 }
 
 /**
- * Picking the Option's own value clears the stored Setting, so a later change to
- * the Consumer's default reaches this Viewer. `setControlledPosition` routes
- * through `onPositionChange` when `position` is controlled.
+ * Picking the Option's own value clears the stored Setting, so a later change to the Consumer's
+ * default reaches this Viewer.
  */
 export function createViewerSettingActions(
   store: ToolbarStore,

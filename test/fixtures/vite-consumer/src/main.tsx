@@ -6,9 +6,8 @@ import { embed } from "@nejcm/dev-toolbar/kit";
 import { environment } from "@nejcm/dev-toolbar/ext/environment";
 import { flags } from "@nejcm/dev-toolbar/ext/flags";
 
-// Core, two `ext/*` and two `embed()`s, one per subpath of the packed package.
-// `vendor-live` has a `value` (the kit's chip, a hook on the bar); `vendor` has
-// none (core's trigger). What this page is for: ../README.md.
+// One extension per subpath of the packed package. `vendor-live` has a `value` (the kit's chip);
+// `vendor` has none (core's trigger). See ../README.md.
 
 function VendorPanel({ height }: { height: number }): ReactNode {
   const [count, setCount] = useState(0);

@@ -1,20 +1,11 @@
 /**
- * `/ext/environment`'s `presentation` option, against the real shell.
+ * Environment has two button wrappers, the bar trigger and the `⋮` row, so everything runs twice.
+ * The row opens no panel, so it never gains `aria-expanded`.
  *
- * Environment has two button wrappers — the bar trigger (`aria-expanded`) and
- * the `⋮` row (`data-dtb-part="env-overflow"`, no `aria-expanded`, since that
- * row isn't the disclosure the bar trigger is) — so everything here runs
- * twice, checking both are driven by the same option and that the `⋮` row
- * never gains `aria-expanded`.
+ * Unlike its siblings, the text span already carried `data-dtb-kind="label"`, and `"default"` keeps
+ * the short word in the `⋮` row.
  *
- * Two deviations from the rest of Group A, both forced by byte-identity: the
- * text span already carried `data-dtb-part="env-label"` and
- * `data-dtb-kind="label"` (tinted by the kit sheet), and `"default"` paints
- * the short word `"env"` in the `⋮` row too, where the others swing to their
- * full label (an explicit preset still forces the full label there).
- *
- * Default output is pinned as literal strings, captured off the tree before
- * this option existed — regenerate only by capture, never by hand.
+ * Regenerate the literals only by capture, never by hand.
  *
  * [dev-toolbar/plans/bar-presentation-icons-v1 §4]
  */
@@ -43,7 +34,7 @@ const barTrigger = (options: EnvironmentOptions = {}): HTMLElement => {
   return trigger as HTMLElement;
 };
 
-/** The `⋮` row, with the bar collapsed to nothing. A *different element*. */
+/** A different element from the bar trigger. */
 const overflowTrigger = (options: EnvironmentOptions = {}): HTMLElement => {
   const { toolbar } = mount(options);
   toolbar.resize(60);
@@ -71,7 +62,6 @@ const value = (chip: Element): string | null =>
 const icons = (element: Element): number =>
   element.querySelectorAll('[data-dtb-part="env-icon"]').length;
 
-/** A consumer's own inline `<svg>` — the proof that nothing was bundled. */
 const ICON = (
   <svg viewBox="0 0 16 16" data-icon="globe">
     <circle cx="8" cy="8" r="7" />
@@ -96,7 +86,7 @@ describe("the default presentation", () => {
     '<span data-dtb-kind="value" data-dtb-severity="unknown" data-dtb-part="env-value"' +
     ' data-dtb-env="unknown">unknown</span></span></button>';
 
-  // A different element (no `aria-expanded`) but the same tree, short word included.
+  // No `aria-expanded`, but the same tree, short word included.
   const DEFAULT_OVERFLOW_TRIGGER = DEFAULT_TRIGGER.replace(
     ' data-dtb-part="trigger" aria-expanded="false"',
     ' data-dtb-part="env-overflow"',
@@ -133,7 +123,6 @@ describe("the default presentation", () => {
   });
 
   it('is what an explicit "default" and a bare icon both resolve to', () => {
-    // An icon with no preset that paints it does nothing.
     expect(barTrigger({ presentation: { preset: "default", icon: ICON } }).outerHTML).toBe(
       DEFAULT_TRIGGER,
     );
@@ -143,19 +132,15 @@ describe("the default presentation", () => {
 
 interface PresetRow {
   preset: CompactPreset;
-  /** In the bar, with an icon supplied. */
   bar: { icon: boolean; text: string | null; value: string | null };
-  /** In the `⋮` menu, with an icon supplied. */
   menu: { icon: boolean; text: string | null; value: string | null };
-  /** In the bar, with no icon supplied. */
   bareBar: { text: string | null; value: string | null };
 }
 
-// Every member of the preset union, in both places. The completeness check
-// below fails if a member goes missing.
+// The completeness check below fails if a preset goes missing.
 const PRESETS: readonly PresetRow[] = [
   {
-    // The only row where the menu keeps the short word — this extension shipped "env" in both.
+    // The only row where the menu keeps the short word.
     preset: "default",
     bar: { icon: false, text: "env", value: "unknown" },
     menu: { icon: false, text: "env", value: "unknown" },
@@ -164,7 +149,7 @@ const PRESETS: readonly PresetRow[] = [
   {
     preset: "icon",
     bar: { icon: true, text: null, value: null },
-    // Guarantee 2 forces the full label in the menu, which this chip has never painted anywhere.
+    // Guarantee 2 forces the full label in the menu.
     menu: { icon: true, text: "Environment", value: null },
     // Guarantee 1: an icon-only preset with no icon paints text, never nothing.
     bareBar: { text: "env", value: null },
@@ -183,7 +168,6 @@ const PRESETS: readonly PresetRow[] = [
   },
   {
     preset: "label",
-    // "label" names no icon, so a supplied one is not painted.
     bar: { icon: false, text: "env", value: null },
     menu: { icon: false, text: "Environment", value: null },
     bareBar: { text: "env", value: null },
@@ -224,7 +208,6 @@ describe("presets", () => {
   });
 
   it.each(PRESETS)("$preset in the bar, with no icon supplied", ({ bareBar, preset }) => {
-    // The bare-preset shorthand, which is the 90% call: `presentation: "icon"`.
     const chip = barChip({ presentation: preset });
     expect(icons(chip)).toBe(0);
     expect(text(chip)).toBe(bareBar.text);
@@ -242,7 +225,7 @@ describe("presets", () => {
       expect(
         chip.querySelector('[data-dtb-part="env-dot"]')?.getAttribute("data-dtb-severity"),
       ).toBe("bad");
-      // Invariant 2: `impersonating` is state, painted under every preset.
+      // `impersonating` is state, so every preset paints it.
       expect(chip.querySelector('[data-dtb-part="env-alert"]')?.textContent).toBe("impersonating");
       expect(trigger.getAttribute("aria-label")).toBe("Environment, production, impersonating");
       expect(trigger.getAttribute("title")).toBe(
@@ -250,7 +233,7 @@ describe("presets", () => {
       );
     }
 
-    // The fork itself: the bar discloses a panel, the `⋮` row does not.
+    // The bar discloses a panel; the `⋮` row does not.
     expect(bar.getAttribute("aria-expanded")).toBe("false");
     expect(menu.hasAttribute("aria-expanded")).toBe(false);
   });
@@ -306,7 +289,7 @@ describe("the render callback", () => {
     expect(barChipEl.querySelector('[data-dtb-part="env-custom"]')?.textContent).toBe(
       "production!",
     );
-    // Replaces the parts, not the chip — the dot, state, `impersonating` marker and name aren't theirs to lose.
+    // Replaces the parts, not the chip.
     expect(barChipEl.querySelector('[data-dtb-part="env-dot"]')).not.toBeNull();
     expect(barChipEl.querySelector('[data-dtb-part="env-alert"]')).not.toBeNull();
     expect(barChipEl.getAttribute("data-dtb-severity")).toBe("bad");
@@ -317,7 +300,7 @@ describe("the render callback", () => {
     expect(contexts[0]?.isPanelOpen).toBe(false);
     expect(contexts[0]?.icon).toBe(ICON);
 
-    // Honoured in the ⋮ row too — ADR-004's deliberate deviation from "always paint text".
+    // Honoured in the ⋮ row too: ADR-004's deliberate deviation from "always paint text".
     const menu = overflowTrigger({ ...IMPERSONATING, presentation });
     expect(menu.querySelector('[data-dtb-part="env-custom"]')?.textContent).toBe("production!");
     expect(menu.querySelector('[data-dtb-part="env-alert"]')).not.toBeNull();

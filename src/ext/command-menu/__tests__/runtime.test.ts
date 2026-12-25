@@ -1,7 +1,3 @@
-/**
- * The palette's non-React half: the hotkey parser it has to own (core's is a
- * value, and this extension imports only types), and the fail-closed edges.
- */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fakeExtensionApi } from "@nejcm/dev-toolbar/testing";
 import { fireEvent } from "@testing-library/react";
@@ -230,10 +226,8 @@ describe("createCommandMenuRuntime", () => {
     };
     document.addEventListener("keydown", onKeyDown);
     try {
-      // Dispatched on the body so it bubbles document -> window, the order a
-      // real app handler sees. fireEvent sets `cancelable: true`; a raw
-      // `KeyboardEvent` defaults to non-cancelable, so `preventDefault()` would
-      // be a no-op.
+      // On the body, so it bubbles to window as in an app. A raw `KeyboardEvent` isn't cancelable,
+      // but fireEvent's is.
       fireEvent.keyDown(document.body, { key: "k", ctrlKey: true });
       expect(runtime.store.peek().open).toBe(false);
     } finally {

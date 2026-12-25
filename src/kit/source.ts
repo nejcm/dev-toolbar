@@ -1,9 +1,6 @@
 /**
- * Live input: a value plus a change notification, so an extension built at
- * module scope can follow state that notifies instead of polling a getter.
- * `{ getState, subscribe }` is accepted as-is so a Zustand or Redux store — a
- * Zustand bound hook included — needs no adapter and is never called as a
- * getter. Framework-free; per-instance state only. Rationale in docs/kit.md.
+ * Live input, so an extension built at module scope can follow state that notifies. A Zustand or
+ * Redux store works as-is.
  */
 
 /** A value that can be read now and reports when it changes. */
@@ -13,10 +10,7 @@ export interface Readable<T> {
   subscribe(listener: () => void): () => void;
 }
 
-/**
- * The shape a Zustand or Redux store already has. Accepted wherever a
- * `Readable` is, so a store is passed directly rather than wrapped.
- */
+/** The shape a Zustand or Redux store already has. */
 export interface ReadableStore<T> {
   getState(): T;
   subscribe(listener: () => void): () => void;
@@ -28,10 +22,8 @@ export interface Source<T> extends Readable<T> {
 }
 
 /**
- * What a consumer may hand an extension for a value that may change: the value
- * itself, a getter (re-read on a timer), or something subscribable (re-read on
- * notify). Only safe where `T` itself cannot carry a `subscribe` method next to
- * `read` or `getState`; a fixed-key options object or an array cannot.
+ * The value itself, a getter (re-read on a timer), or something subscribable (re-read on notify).
+ * Unsafe where `T` itself can carry `subscribe` next to `read` or `getState`.
  */
 export type Input<T> = T | (() => T) | Readable<T> | ReadableStore<T>;
 
@@ -47,7 +39,6 @@ export function isReadable<T>(input: Input<T>): input is Readable<T> | ReadableS
   );
 }
 
-/** The current value: `value`, `getter()`, `readable.read()` or `store.getState()`. */
 export function readInput<T>(input: Input<T>): T {
   if (isReadable(input)) {
     return "read" in input && typeof input.read === "function"
@@ -57,10 +48,7 @@ export function readInput<T>(input: Input<T>): T {
   return typeof input === "function" ? (input as () => T)() : input;
 }
 
-/**
- * A writable `Readable`. `set()` notifies only when the value changed by
- * `Object.is`, so assigning the same object from every render is free.
- */
+/** A writable `Readable`. `set()` notifies only when the value changed by `Object.is`. */
 export function createSource<T>(initial: T): Source<T> {
   let current = initial;
   const listeners = new Set<() => void>();
@@ -82,10 +70,9 @@ export function createSource<T>(initial: T): Source<T> {
 }
 
 /**
- * One `Readable` over several. `compute` reads the inputs itself and runs on
- * every `read()` — the runtimes redact and diff what it returns, so it is not
- * memoised here; a change to any input notifies. A throwing `subscribe` unwinds the
- * inputs already subscribed; teardown stops every input, then rethrows the first error.
+ * One `Readable` over several. `compute` runs on every `read()` and is not memoised. A throwing
+ * `subscribe` unwinds the inputs already subscribed; teardown stops every input, then rethrows the
+ * first error.
  */
 export function derive<T>(
   inputs: readonly (Readable<unknown> | ReadableStore<unknown>)[],

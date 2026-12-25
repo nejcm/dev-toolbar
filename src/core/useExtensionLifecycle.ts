@@ -44,11 +44,8 @@ export function useExtensionLifecycle(options: {
     getDiagnostics,
   } = options;
 
-  // A panel open when its extension becomes hidden must close, not just stop
-  // painting: `activePanelId` is persisted, so leaving it set would reopen the
-  // panel next reload. Only a *present and hidden* extension closes — an
-  // absent id is left alone, so a persisted panel survives until its
-  // extension registers.
+  // `activePanelId` is persisted, so a panel whose extension becomes hidden must close or it
+  // reopens on reload. An absent id is left alone until its extension registers.
   useEffect(() => {
     if (!enabled) return;
     if (activePanelId === null) return;
@@ -56,24 +53,17 @@ export function useExtensionLifecycle(options: {
     if (match?.hidden === true) store.closePanel(activePanelId);
   }, [activePanelId, enabled, extensions, store]);
 
-  // start(api): once per extension id while it is present *and not hidden*.
-  // Core reports visibility and never pauses an extension on its behalf.
   const runningRef = useRef(new Map<string, RunningExtension>());
   const identityWarnedRef = useRef(new Set<string>());
   useEffect(() => {
     const running = runningRef.current;
 
-    // Disabling at runtime is a real teardown: abort every signal and run
-    // every dispose, rather than leaving timers alive until unmount.
     if (!enabled) {
       for (const [id, entry] of Array.from(running)) stopExtension(id, entry);
       running.clear();
       return;
     }
 
-    // `hidden` means this extension does not exist for this actor. Running
-    // its collectors anyway would be exactly the leak `hidden` exists to
-    // prevent, so a hidden extension is stopped, not merely unpainted.
     const present = new Set(
       extensions.filter((extension) => extension.hidden !== true).map((extension) => extension.id),
     );
@@ -91,13 +81,10 @@ export function useExtensionLifecycle(options: {
       }
       const existing = running.get(extension.id);
       if (existing) {
-        // The running lifecycle belongs to the object that was started. If the
-        // consumer rebuilt the extension inside render, its state is silently
-        // lost. `{...ext, hidden}` keeps the same `start` reference, so this
-        // does not fire for that legitimate pattern.
+        // A rebuilt extension silently loses its state. `{...ext, hidden}` keeps the same `start`,
+        // so it does not warn.
         if (existing.start !== extension.start && !identityWarnedRef.current.has(extension.id)) {
           identityWarnedRef.current.add(extension.id);
-          // eslint-disable-next-line no-console
           console.warn(
             `[dev-toolbar] extension "${extension.id}" was rebuilt after it started. ` +
               "Its start() lifecycle still belongs to the first object, so whatever " +
@@ -112,17 +99,13 @@ export function useExtensionLifecycle(options: {
         signal: controller.signal,
         isVisible: () => visibleRef.current,
         subscribeVisibility: (callback) => {
-          // The signal is documented as aborted on teardown, and this is the
-          // subscription abort must release, so an extension keeping only the
-          // signal is a legal reading of the contract. Already aborted at call
-          // time: subscribe to nothing rather than leak an unreleasable listener.
+          // Abort must release this subscription, so a signal that is already aborted gets none.
           if (controller.signal.aborted) return () => {};
 
           const subscriber = (next: boolean) => {
             try {
               callback(next);
             } catch (error) {
-              // eslint-disable-next-line no-console
               console.error(
                 `[dev-toolbar] extension "${extension.id}" threw from its ` +
                   "subscribeVisibility() callback.",
@@ -132,9 +115,7 @@ export function useExtensionLifecycle(options: {
           };
           const unsubscribeVisibility = subscribeVisibility(subscriber);
 
-          // Idempotent and removes the abort listener too, so nothing leaks
-          // regardless of whether the extension unsubscribes or the signal
-          // aborts first.
+          // Also removes the abort listener, so nothing leaks whichever comes first.
           let released = false;
           const unsubscribe = () => {
             if (released) return;
@@ -149,8 +130,6 @@ export function useExtensionLifecycle(options: {
         getCommands: () => getCommands(),
         runCommand: (id: string, input?: unknown) => runCommand(id, input),
         invokeCommand: <Out>(id: string, input?: unknown) => invokeCommand<Out>(id, input),
-        // Reads through the ref, like `getCommands`, so a snapshot taken now
-        // reflects the extension list now.
         getDiagnostics: () => getDiagnostics(),
       };
       const entry: RunningExtension = { controller, start: extension.start };
@@ -159,7 +138,6 @@ export function useExtensionLifecycle(options: {
         const dispose = extension.start(api);
         if (typeof dispose === "function") entry.dispose = dispose;
       } catch (error) {
-        // eslint-disable-next-line no-console
         console.error(`[dev-toolbar] extension "${extension.id}" threw from start().`, error);
         // Stays in `running` so it is not restarted, but releases what it acquired.
         stopExtension(extension.id, entry);
@@ -196,7 +174,6 @@ function stopExtension(id: string, entry: RunningExtension): void {
   try {
     entry.dispose?.();
   } catch (error) {
-    // eslint-disable-next-line no-console
     console.error(`[dev-toolbar] extension "${id}" threw from its start() cleanup.`, error);
   }
 }

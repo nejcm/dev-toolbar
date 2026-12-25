@@ -1,9 +1,3 @@
-/**
- * The scan, the masking and the highlight, driven rather than described: every
- * claim about what reaches the report is proven by running the code that
- * builds it — including against the real `axe-core` peer, which jsdom is
- * enough of a browser for.
- */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import axe from "axe-core";
 import { fakeExtensionApi } from "@nejcm/dev-toolbar/testing";
@@ -14,7 +8,7 @@ import { emptyReport, selectionKey, worstImpact } from "../types";
 import type { RedactOptions } from "@nejcm/dev-toolbar/runtime";
 import type { A11yReport, AxeLike, Impact } from "../types";
 
-/** The real peer must satisfy the structural type we declare instead of importing its. */
+/** The real peer must satisfy the structural type declared instead of importing its own. */
 const realAxe: AxeLike = axe;
 
 interface NodeSpec {
@@ -110,7 +104,7 @@ describe("the optional peer", () => {
     const stop = runtime.start(fake.api);
     await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(1));
     expect(runtime.report().axeVersion).toBe("4.10.0");
-    // Loaded is not scanned: the expensive half still waits.
+    // Loaded is not scanned.
     expect(runtime.report().status).toBe("pending");
     expect(runtime.report().scans).toBe(0);
     stop();
@@ -199,8 +193,7 @@ describe("loadOn", () => {
     finish({ violations: [], passes: [], incomplete: [] });
     await scanning;
 
-    // Nothing in the report says axe is here, yet it is — the panel must not
-    // invite a load that already happened.
+    // axe is already loaded, so the panel must not invite a load.
     expect(runtime.report()).toMatchObject({ status: "pending", axeVersion: null, scans: 0 });
     expect(runtime.store.getSnapshot().axeLoaded).toBe(true);
     stop();
@@ -294,7 +287,7 @@ describe("grouping and counts", () => {
     async (result) => {
       const { load } = stubAxe(result);
       const report = await createA11yRuntime({ load }).scan();
-      // A confident `0` from a module that is not axe is worse than an error.
+      // A confident `0` from a module that isn't axe is worse than an error.
       expect(report.status).toBe("failed");
       expect(report.error).toContain("not an axe result");
       expect(report.total).toBe(0);
@@ -375,8 +368,8 @@ describe("grouping and counts", () => {
   });
 
   it("guards the second caller before the peer is even loaded", async () => {
-    // The guard must be in place before the `await` that loads axe, or two
-    // calls in one tick would both reach `run()` and hit axe's own error.
+    // The guard must be set before the `await` that loads axe, or two calls in one tick both reach
+    // `run()`.
     const run = vi.fn(async () => ({ violations: [] }));
     const runtime = createA11yRuntime({ load: () => Promise.resolve({ run }) });
 
@@ -491,8 +484,8 @@ describe("what reaches the report", () => {
   });
 
   it("masks a sensitive query parameter in a *relative* href or src", async () => {
-    // The common SPA shape — a substring pass keyed on `scheme://` never sees
-    // a relative URL, so `href`/`src` go through the redactor as whole values.
+    // A relative URL has no `scheme://` for a substring pass to see, so `href`/`src` are redacted
+    // as whole values.
     const { load } = stubAxe({
       violations: [
         violation("link-name", "serious", [
@@ -531,8 +524,8 @@ describe("what reaches the report", () => {
   });
 
   it("masks a `data-*` value that contains a quoted `>`", async () => {
-    // Ending a tag at the first `>` ends it inside the quotes and carries the
-    // tail through unmasked — real axe exports exactly this markup.
+    // Ending a tag at the first `>` would end it inside the quotes and leak the tail. Real axe
+    // exports this markup.
     document.body.innerHTML = `<main><img src="/logo.png" data-secret="prefix>MY_SECRET"></main>`;
     const report = await createA11yRuntime({
       load: () => Promise.resolve(realAxe),
@@ -567,7 +560,7 @@ describe("what reaches the report", () => {
     expect(nodes[0]?.html).toContain("[truncated]");
     expect(nodes[0]?.summary?.length).toBeLessThan(10_000);
     expect(nodes[1]?.html).toContain("[truncated]");
-    // Truncating could split a token, so an oversized value goes wholesale.
+    // Truncating could split a token, so an oversized value is masked whole.
     expect(nodes[2]?.html).toBe('<img alt="[redacted]">');
   });
 });
@@ -590,8 +583,7 @@ describe("axe's arguments", () => {
   });
 
   it("asks for violations in full even when `resultTypes` leaves them out", async () => {
-    // axe truncates an omitted type's nodes to one, which would quietly make
-    // `nodeCount` a lie.
+    // axe truncates an omitted type's nodes to one, which would make `nodeCount` wrong.
     document.body.innerHTML = `<main><img src="/a.png"><img src="/b.png"></main>`;
     const report = await createA11yRuntime({
       load: () => Promise.resolve(realAxe),
@@ -694,7 +686,7 @@ describe("the highlight", () => {
     runtime.select(selectionKey("label", 0));
     runtime.store.flush();
     expect(runtime.store.getSnapshot().highlight).toEqual([]);
-    // Still selected: the report says which element, the geometry says it's gone.
+    // Still selected: the geometry is what says it's gone.
     expect(runtime.report().selected).toBe(selectionKey("label", 0));
   });
 
@@ -802,7 +794,7 @@ describe("clearing", () => {
     expect(report.scans).toBe(1);
     runtime.store.flush();
     expect(runtime.store.getSnapshot().highlight).toEqual([]);
-    // Cannot be re-highlighted from a cleared scan's old keys.
+    // Old keys from a cleared scan can't be highlighted again.
     expect(runtime.select(selectionKey("label", 0)).selected).toBeNull();
   });
 
@@ -823,7 +815,6 @@ describe("with the real axe-core peer", () => {
     `;
 
     const runtime = createA11yRuntime({
-      // Two rules keeps the run quick and the assertion about this page.
       axeOptions: { runOnly: ["image-alt", "label"] },
     });
     const report = await runtime.scan();
@@ -832,7 +823,7 @@ describe("with the real axe-core peer", () => {
     expect(report.status).toBe("ok");
     expect(report.axeVersion).toBe(realAxe.version);
     expect(rules.sort()).toEqual(["image-alt", "label"]);
-    // One each — the toolbar's img and input are excluded, or these'd be two.
+    // One each: the toolbar's own img and input are excluded.
     expect(report.nodeTotal).toBe(2);
     for (const group of report.groups) {
       for (const entry of group.violations) {
@@ -999,7 +990,7 @@ describe("the scan's lifecycle", () => {
     const report = await fresh;
     restop();
 
-    // A fresh scan, not the previous mount's promise or result.
+    // A fresh scan, not the previous mount's promise.
     expect(run).toHaveBeenCalledTimes(2);
     expect(report.total).toBe(0);
     expect(runtime.report().total).toBe(0);
@@ -1169,9 +1160,8 @@ describe("credential-redaction export regressions", () => {
     expect(json).toContain("[unreadable]");
   });
 
-  // A whitespace-bearing `href`/`src` value hides the rest of itself from the
-  // whole-value URL parse — after a `#` the query has ended, and neither
-  // userinfo nor path is inspected — so the embedded-URL scan runs as well.
+  // Whitespace in `href`/`src` hides the rest from the whole-value URL parse, so the embedded-URL
+  // scan runs as well.
   it.each([
     '<a href="https://a.test/?x=1 https://b.test/?token=LEAK_SECRET_123">x</a>',
     '<a href="/a b?x=https://b.test/?token=LEAK_SECRET_123">x</a>',
@@ -1233,9 +1223,8 @@ describe("credential-redaction export regressions", () => {
   });
 
   it("reads redactOptions filled in after the runtime was built", async () => {
-    // Regression: caching the URL options at construction let a caller who
-    // fills `redactOptions` in later see `href`/`src` leak — masked
-    // differently from the attribute beside them.
+    // Regression: the URL options were cached at construction, so `redactOptions` filled in later
+    // never reached `href`/`src`.
     const redactOptions: RedactOptions = {};
     const html =
       '<a href="/x?privateCode=SECRET"><img src="/i?privateCode=SECRET" privateCode="v"></a>';

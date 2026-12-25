@@ -1,42 +1,18 @@
 /**
- * `@nejcm/dev-toolbar/ext/diagnostics`
- *
- * §3J's diagnostic snapshot for bug reports, plus §3E's long-task and
- * responsiveness data. Written strictly as a consumer of the public extension
- * contract: nothing here imports a *value* from `src/core/*`, only types.
+ * `@nejcm/dev-toolbar/ext/diagnostics`: a diagnostic snapshot for bug reports, plus long-task and
+ * responsiveness data.
  *
  * ```tsx
- * import { diagnostics } from "@nejcm/dev-toolbar/ext/diagnostics";
- *
- * // Build it ONCE, outside render.
+ * // Build it once, outside render.
  * const extensions = [
  *   metrics(),
- *   flags({ ... }),
- *   diagnostics({
- *     app: () => ({ release: __RELEASE__, userId: session.userId }),
- *   }),
+ *   diagnostics({ app: () => ({ release: __RELEASE__, userId: session.userId }) }),
  * ];
  * ```
  *
- * It aggregates rather than re-collecting: flags, metrics and session context
- * are already owned by extensions that know more about them, so the snapshot
- * reads the roster via `api.getDiagnostics()` and collects for itself only
- * what no other extension owns — page facts and §3E's `PerformanceObserver`
- * data.
- *
- * What it promises: nothing leaves the machine until copy/download is
- * pressed, and the panel shows exactly that text beforehand; redaction
- * happens once on the way in, so panel/clipboard/download/commands all read
- * the same already-redacted object; a contributing extension that throws or
- * fails to serialise gets a visible status rather than a silent drop; counts
- * that can't be observed are `null`, never a `0` that reads as "none
- * happened"; and window errors, rejections and patched
- * `console.error`/`console.warn` feed a bounded, grouped tail (see
- * `./console.ts`).
- *
- * Not a security boundary — `redact()` is key/value-shape matching, so a
- * credential under an innocent key can survive. The panel shows you the text
- * because **you** are the last check before it reaches a ticket.
+ * Nothing leaves the machine until copy or download is pressed, and the panel shows exactly that
+ * text first. Redaction matches key and value shapes, so a credential under an innocent key can
+ * survive: read the text before you send it.
  */
 import { createDiagnosticsRuntime } from "./runtime";
 import { DiagnosticsChip, DiagnosticsPanel } from "./ui";
@@ -65,22 +41,18 @@ export interface DiagnosticsOptions extends Omit<DiagnosticsRuntimeOptions, "id"
   align?: ToolbarAlign;
   order?: number;
   /**
-   * Overflow collapse order. Default `10` — low. A snapshot is something you go
-   * looking for once, when something is already wrong, and it stays reachable
-   * from the `⋮` menu and from the command palette when the chip collapses.
+   * Overflow collapse order. Default `10`, low: a snapshot is something you go looking for once.
    */
   priority?: number;
   hidden?: boolean;
   /**
-   * Keep the panel mounted after it closes. Default `false`: the captured
-   * snapshot lives in the runtime's store, not in the panel, so closing and
-   * reopening shows the same snapshot without re-capturing either way.
+   * Keep the panel mounted after it closes. Default `false`; the captured snapshot survives either
+   * way.
    */
   keepMounted?: boolean;
   /**
-   * Inject this extension's stylesheets. Default `true`. Core's own
-   * `injectStyles` prop is not visible to extensions, so if you turned that off
-   * turn this off too and ship the self-contained `DIAGNOSTICS_CSS` yourself.
+   * Inject this extension's stylesheet. Default `true`. If core's `injectStyles` is off, turn this
+   * off too and ship `DIAGNOSTICS_CSS` yourself.
    */
   injectStyles?: boolean;
   /**
@@ -89,27 +61,18 @@ export interface DiagnosticsOptions extends Omit<DiagnosticsRuntimeOptions, "id"
    */
   styleNonce?: string;
   /**
-   * How the bar control presents itself: a preset, your own icon, a render
-   * callback and an accessible-name override. Bare-preset shorthand:
-   * `presentation: "icon-value"`. Presets operate on the short bar word
-   * (`"diagnostics"`); `label` stays the overflow and accessible-name identity.
+   * How the bar control presents itself: a preset, your own icon, a render callback and an
+   * accessible-name override.
    *
-   * The error/warning badge sits outside both the preset and `render`, after
-   * the contents, under every preset including `"icon"` — it is live state,
-   * not presentation. `name` overrides the `aria-label`; a whitespace-only
-   * return is ignored.
-   *
-   * Icon and callbacks are held in this closure and passed as props — a React
-   * element does not survive the JSON this snapshot is reported as.
-   *
-   * `docs/adr/ADR-004-per-extension-bar-presentation.md`.
+   * Presets paint the short word `"diagnostics"`; `label` stays the overflow and accessible name.
+   * The error and warning badge always renders.
    */
   presentation?: CompactPresentationInput<DiagnosticsBarView>;
 }
 
 /**
- * Builds the extension. Call it once — the returned object owns the store and,
- * once started, the `PerformanceObserver`s.
+ * Builds the extension. Call it once: the returned object owns the store and the
+ * `PerformanceObserver`s.
  */
 export function diagnostics(options: DiagnosticsOptions = {}): DevToolbarExtension {
   const {
@@ -122,22 +85,17 @@ export function diagnostics(options: DiagnosticsOptions = {}): DevToolbarExtensi
     keepMounted = false,
     injectStyles = true,
     styleNonce: optionNonce,
-    // Destructured out so it isn't spread into createDiagnosticsRuntime below.
     presentation: presentationOption,
     ...runtimeOptions
   } = options;
 
-  // Resolved once, in the closure the icon and callbacks live in.
   const presentation = resolvePresentation(presentationOption);
 
-  // Built here, not in start(api): slot functions run on the toolbar's first
-  // render, before any effect fires, and a persisted open panel needs it then.
+  // Not in start(api): slot functions run before any effect fires.
   const runtime = createDiagnosticsRuntime({ ...runtimeOptions, id });
 
-  // Contributed only while the tail is capturing — same rule as /ext/metrics'
-  // `network.*` commands: an always-listed command that can only answer
-  // "turned off" is worse than an absent one; `diagnostics()` still reports
-  // the status either way.
+  // Only while the tail is capturing: a command that can only answer "turned off" is worse than an
+  // absent one.
   const consoleCommands: AnyToolbarCommand[] =
     runtime.tail(0).status === "disabled"
       ? []
@@ -227,25 +185,18 @@ export function diagnostics(options: DiagnosticsOptions = {}): DevToolbarExtensi
     ),
 
     /**
-     * A **summary** of the last capture — never the snapshot itself
-     * (`plans/agent-readable-toolbar.md` § Phase 1): the snapshot is built
-     * *from* `api.getDiagnostics()`, so returning it here would make every
-     * roster read quadratic. The gather step skips its own id, so this
-     * summary never appears in the bug report itself.
+     * A summary, never the snapshot: the snapshot is built from `api.getDiagnostics()`, so
+     * returning it here would nest every capture in the next.
      */
     diagnostics: () => runtime.summary(),
 
     /**
-     * `capture` freezes state now for reading later; it does not copy. The
-     * copy/download commands re-capture fresh rather than reuse a stale
-     * snapshot. A command can't open its own panel — core owns
-     * single-active-panel state.
+     * `capture` freezes state for reading later. The copy and download commands re-capture rather
+     * than reuse a stale snapshot.
      */
     commands: [
       /**
-       * The one command that returns something (contract v2) — it resolves
-       * the captured, already-redacted snapshot, so a caller not looking at
-       * the panel can still read back what a capture produced.
+       * Resolves the captured, already-redacted snapshot, for a caller not looking at the panel.
        */
       {
         id: `${id}.capture`,
@@ -282,7 +233,7 @@ export function diagnostics(options: DiagnosticsOptions = {}): DevToolbarExtensi
         label: "Download diagnostic snapshot (JSON)",
         group: "Diagnostics",
         keywords: ["debug", "report", "bug", "file", "save", "json"],
-        // Throws rather than failing silently, per §13.4.
+        // Must throw on failure: the palette has no other feedback channel.
         run: () => {
           runtime.capture();
           if (!runtime.download("json")) {

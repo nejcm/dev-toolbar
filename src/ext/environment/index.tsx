@@ -1,42 +1,17 @@
 /**
- * `@nejcm/dev-toolbar/ext/environment`
+ * `@nejcm/dev-toolbar/ext/environment`: environment, build and signed-in user context. You supply
+ * it all; only route, viewport and connection are read from the browser, and those rows are
+ * labelled `detected`.
  *
- * Environment, build and authenticated-actor context, per `plans/dev-bar.md`
- * §3B. Consumes only the public extension contract — no value import from
- * `src/core/*`, types only, which erase at build time.
- *
- * Everything shown is **supplied by you**: no `process.env`, no globals — the
- * only self-detected facts are route/viewport/connection, labelled `detected`
- * so they're never mistaken for deployment-asserted values. Supply nothing and
- * it says `unknown`.
+ * Every value is redacted on the way in, and a changed row is tagged `masked`. For a restricted
+ * view pass `fields`, or leave the extension out of the array.
  *
  * ```tsx
- * import { environment } from "@nejcm/dev-toolbar/ext/environment";
- *
- * // Build it ONCE, outside render.
+ * // Build it once, outside render.
  * const extensions = [
- *   environment({
- *     context: {
- *       environment: "staging",
- *       release: __RELEASE__,
- *       commit: __COMMIT__,
- *       userId: user.id,
- *       impersonating: session.impersonating,
- *     },
- *   }),
+ *   environment({ context: { environment: "staging", release: __RELEASE__, commit: __COMMIT__ } }),
  * ];
  * ```
- *
- * Per §6, so a leak is never the default:
- * - every value goes through `redact()` from `/runtime` on the way in, plus
- *   email masking; the panel and clipboard read the same redacted snapshot;
- * - masking is **visible** — a masked row is tagged `masked` and counted next
- *   to the copy buttons — since unseen redaction looks identical to "never supplied".
- *
- * For a restricted view, pass `fields` (an allowlist — everything else is
- * dropped, not hidden, `extra:<key>` entries included, and the chip's kind and
- * impersonation marker with them), or compute `hidden` yourself and leave the
- * extension out of the array entirely.
  */
 import { writeClipboardTextOrThrow } from "../../runtime";
 import { createEnvironmentRuntime } from "./runtime";
@@ -64,15 +39,11 @@ export interface EnvironmentOptions extends Pick<
   order?: number;
   priority?: number;
   hidden?: boolean;
-  /**
-   * What you know. An object, or a function re-read every `pollMs` for values
-   * that change (a sync status, a switched workspace).
-   */
+  /** What you know. An object, a function re-read every `pollMs`, or a store. */
   context?: EnvironmentContextInput;
   /**
-   * Inject this extension's stylesheets. Default `true`. Not tied to core's own
-   * `injectStyles` prop — turn both off and ship the self-contained
-   * `ENVIRONMENT_CSS` yourself.
+   * Inject this extension's stylesheet. Default `true`. If core's `injectStyles` is off, turn this
+   * off too and ship `ENVIRONMENT_CSS` yourself.
    */
   injectStyles?: boolean;
   /**
@@ -81,33 +52,16 @@ export interface EnvironmentOptions extends Pick<
    */
   styleNonce?: string;
   /**
-   * How the bar control presents itself: a preset, your own icon, a render
-   * callback and an accessible-name override. Bare-preset shorthand:
-   * `presentation: "icon-value"`. Callbacks see the redacted
-   * `EnvironmentSnapshot`. Presets operate on the short bar word (`"env"`);
-   * `label` stays the accessible-name identity. Use the exported
-   * `kindLabel(snapshot)` to paint the same value word a preset would.
+   * How the bar control presents itself: a preset, your own icon, a render callback and an
+   * accessible-name override. Callbacks see the redacted `EnvironmentSnapshot`.
    *
-   * This extension renders two button wrappers — the bar trigger and the `⋮`
-   * row (no `aria-expanded`) — both driven by this option identically; the
-   * fork is about the element, not the presentation.
-   *
-   * `render` supplies only the chip's children; state attributes, `title` and
-   * the `impersonating` marker stay the extension's. `name` overrides the
-   * `aria-label` on both wrappers; a whitespace-only return is ignored.
-   *
-   * Icon and callbacks are held in this closure and passed as props — a React
-   * element is not the plain data this store compares and serialises.
-   *
-   * `docs/adr/ADR-004-per-extension-bar-presentation.md`.
+   * Presets paint the short word `"env"`; `label` stays the accessible name. Use
+   * `kindLabel(snapshot)` to paint the same value a preset would.
    */
   presentation?: CompactPresentationInput<EnvironmentSnapshot>;
 }
 
-/**
- * Builds the extension. Call it once — the returned object owns the store and,
- * once started, the listeners.
- */
+/** Builds the extension. Call it once: the returned object owns the store and its listeners. */
 export function environment(options: EnvironmentOptions = {}): DevToolbarExtension {
   const {
     id = "environment",
@@ -127,10 +81,9 @@ export function environment(options: EnvironmentOptions = {}): DevToolbarExtensi
     presentation: presentationOption,
   } = options;
 
-  // Resolved once, in the closure the icon and callbacks live in.
   const presentation = resolvePresentation(presentationOption);
 
-  // Built here, not in start(api): slot functions run before any effect fires.
+  // Not in start(api): slot functions run before any effect fires.
   const runtime = createEnvironmentRuntime({
     context,
     pollMs,
@@ -167,7 +120,6 @@ export function environment(options: EnvironmentOptions = {}): DevToolbarExtensi
       />
     ),
 
-    /** The redacted snapshot, for `/ext/diagnostics`. Same builder as `environment.copyJson`. */
     diagnostics: () => runtime.diagnostics(),
 
     panel: ({ styleNonce }) => (
@@ -184,7 +136,7 @@ export function environment(options: EnvironmentOptions = {}): DevToolbarExtensi
         label: "Copy environment summary",
         group: "Environment",
         keywords: ["release", "commit", "clipboard", "context"],
-        // Same redacted snapshot the panel renders, so this command can't bypass masking.
+        // The redacted snapshot the panel renders, so this can't bypass masking.
         run: async () => {
           await writeClipboardTextOrThrow(runtime.snapshotText());
         },

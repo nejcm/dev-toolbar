@@ -13,12 +13,8 @@ function GrowingChip() {
 }
 
 /**
- * `?geometry` splits the roster across both regions; `?geometry&roster=all-start`
- * puts all three in the start one. The split roster's lone end item is capped
- * against a region that holds nothing else, so a wider gap narrows it and the
- * item observer fires. All three in one region are capped against the whole
- * region together, so each keeps its own width while their sum overruns —
- * the case only a region observer catches.
+ * `?geometry` splits the roster across both regions, and `&roster=all-start` puts all three in one.
+ * The second is the case only a region observer catches: no host narrows, but their sum overruns.
  */
 const roster = (allStart: boolean): DevToolbarExtension[] => [
   { id: "growing", label: "Growing", priority: 3, compact: () => <GrowingChip /> },
@@ -34,7 +30,7 @@ const roster = (allStart: boolean): DevToolbarExtension[] => [
 export function GeometryDemo() {
   const allStart = new URLSearchParams(location.search).get("roster") === "all-start";
   return (
-    // No Settings button: the thresholds below are exact item and gap sums.
+    // No Settings button: the thresholds below are exact sums.
     <DevToolbar
       instanceId="playground"
       extensions={roster(allStart)}

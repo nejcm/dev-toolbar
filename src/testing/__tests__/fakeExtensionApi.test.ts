@@ -1,10 +1,6 @@
 /**
- * `fakeExtensionApi()` is a published export: a suite that overrides nothing
- * must still get an `api` core would recognise, and its handles
- * (`setVisible`, `abort`, `controller`) must drive what `start()` subscribes
- * to. The first test is load-bearing — the returned object must stay
- * *complete*, or a widened `ExtensionRuntimeApi` becomes a type error at
- * every call site instead of one edit here.
+ * The returned object must stay complete, or a widened `ExtensionRuntimeApi` becomes a type error
+ * at every call site.
  */
 import { describe, expect, it, vi } from "vitest";
 import { fakeExtensionApi } from "../fakeExtensionApi";
@@ -53,7 +49,6 @@ describe("fakeExtensionApi", () => {
     expect(api.isVisible()).toBe(false);
     expect(seen).toHaveBeenCalledWith(false);
 
-    // Released listeners stop hearing about it; `isVisible` still moves.
     release();
     setVisible(true);
     expect(seen).toHaveBeenCalledTimes(1);
@@ -72,11 +67,10 @@ describe("fakeExtensionApi", () => {
     abort();
     expect(api.signal.aborted).toBe(true);
 
-    // A teardown that left the fake still publishing would let a test pass
-    // against an extension that never unsubscribed.
+    // Or a test would pass against an extension that never unsubscribed.
     setVisible(false);
     expect(seen).not.toHaveBeenCalled();
-    // The toolbar outlives an unregistered extension, so visibility keeps moving.
+    // The toolbar outlives an unregistered extension.
     expect(api.isVisible()).toBe(false);
   });
 
@@ -131,10 +125,8 @@ describe("fakeExtensionApi", () => {
       signal: controller.signal,
       getCommands: () => [command],
       runCommand: async () => true,
-      // The cast is the generic's fault, not the helper's: `invokeCommand<Out>`
-      // promises the caller's `Out`, and a fake that always resolves a number
-      // cannot honour that for an arbitrary `Out`. Real implementations reach
-      // the same place — core casts once, deliberately (`src/core/commands.ts`).
+      // `invokeCommand<Out>` promises the caller's `Out`, which a fake that resolves a number can't
+      // honour.
       invokeCommand: (async () => ({
         ok: true,
         result: 7,

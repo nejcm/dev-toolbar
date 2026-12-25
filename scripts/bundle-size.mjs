@@ -1,11 +1,6 @@
 /**
- * Per-entrypoint size report for `dist/`.
- *
- * A naive byte count is misleading here because tsup code-splits the ESM
- * build (e.g. `dist/index.js` is a thin re-export in front of a large shared
- * chunk), so each entry is measured as the transitive closure of its own
- * relative imports instead. Entries come from `package.json` `exports`, not a
- * hardcoded list.
+ * Per-entrypoint size report for `dist/`. The ESM build is code-split, so each entry is measured as
+ * the closure of its relative imports.
  */
 import { gzipSync } from "node:zlib";
 import { readFileSync, statSync } from "node:fs";
@@ -15,16 +10,11 @@ import { fileURLToPath } from "node:url";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 
-// Matches relative specifiers in every form bundlers emit: `from "./x"`,
-// `import "./x"`, `require("./x")`, `import("./x")`. The leading
-// `(?<![\w$.])` avoids matching identifier suffixes like `reimport(...)` or
-// `obj.import(...)`, which would over-report by attributing a chunk to an
-// entry that never imports it.
+// Every relative specifier form bundlers emit. The leading `(?<![\w$.])` avoids identifiers such as
+// `obj.import(...)`.
 const RELATIVE_SPECIFIER = /(?<![\w$.])(?:from|import|require\(|import\()\s*["'](\.[^"']*)["']/g;
 
-// Files reachable from `entryFile` via relative specifiers (absolute paths,
-// entry included). Missing targets are skipped rather than thrown -- a broken
-// `dist/` is the build's problem to report, not this script's.
+// Missing targets are skipped: a broken `dist/` is the build's problem to report.
 const closure = (entryFile) => {
   const seen = new Set();
   const queue = [entryFile];
@@ -39,7 +29,7 @@ const closure = (entryFile) => {
     }
     seen.add(file);
     for (const [, specifier] of source.matchAll(RELATIVE_SPECIFIER)) {
-      // Extensionless specifiers (e.g. ".") are esbuild re-export markers, not real files.
+      // Extensionless specifiers are esbuild re-export markers, not files.
       if (!/\.(?:js|cjs|mjs|css)$/.test(specifier)) continue;
       queue.push(resolve(dirname(file), specifier));
     }
@@ -47,20 +37,18 @@ const closure = (entryFile) => {
   return [...seen];
 };
 
-// Raw and gzipped byte totals for a set of files, or null if none exist.
 const measure = (files) => {
   const buffers = [];
   for (const file of files) {
     try {
       buffers.push(readFileSync(file));
     } catch {
-      /* condition may not apply, e.g. a css-only entry has no .cjs */
+      /* e.g. a css-only entry has no .cjs */
     }
   }
   if (buffers.length === 0) return null;
   const raw = Buffer.concat(buffers);
-  // Gzip the concatenation, not a sum of per-file gzips, to match how a bundler
-  // actually compresses one output (per-file sums over-report the dictionary cost).
+  // The concatenation, not a sum of per-file gzips, which would over-report.
   return { raw: raw.length, gzip: gzipSync(raw, { level: 9 }).length };
 };
 
@@ -72,9 +60,7 @@ const size = (file) => {
   }
 };
 
-// `exports` values are either a bare path or a conditions object (each
-// condition itself a path or a nested `{ types, default }` object); both
-// forms are handled here. `./package.json` is excluded as it's not shipped.
+// A value is a bare path or a conditions object, possibly nested. `./package.json` is not shipped.
 const entries = Object.entries(pkg.exports)
   .filter(([subpath]) => subpath !== "./package.json")
   .map(([subpath, value]) => {
@@ -105,8 +91,7 @@ const iec = (bytes) => {
 };
 
 const rows = entries.map((entry) => {
-  // An empty closure means the entry file is missing (unbuilt/half-built dist/);
-  // reported as dashes rather than a crash, so a failed build still gets a summary.
+  // A missing entry file is reported as dashes, so a failed build still gets a summary.
   const esmFiles = entry.esm ? closure(entry.esm) : [];
   return {
     name: entry.name,

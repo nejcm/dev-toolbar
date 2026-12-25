@@ -5,13 +5,8 @@ import { devToolbarAgent } from "./plugins/devToolbarAgent.ts";
 import { statusRoutes } from "./plugins/statusRoutes.ts";
 
 export default defineConfig({
-  // `devToolbarAgent` is the playground's own plugin, not part of the package:
-  // it holds the snapshot the agent bridge reports and serves it at
-  // `/__dev-toolbar/*`, so an agent that never loads the app can curl the
-  // toolbar's state. Dev-server-only and localhost-only; the threat model is in
-  // the plugin's own header and in the README recipe. `statusRoutes` answers
-  // `/__status/<code>` with that status, so the metrics fixture's failing
-  // requests are real 4xx rather than Vite's SPA fallback serving a 200.
+  // `devToolbarAgent` lets an agent that never loads the app read the toolbar over HTTP.
+  // `statusRoutes` makes failing requests real 4xx.
   plugins: [react(), devToolbarAgent(), statusRoutes()],
   css: {
     postcss: {
@@ -19,9 +14,7 @@ export default defineConfig({
     },
   },
   resolve: {
-    // `@nejcm/dev-toolbar` is a `link:../..` link, so without deduping the linked
-    // package would resolve React from the repo root's node_modules and the app
-    // would run two copies (invalid-hook-call).
+    // The package is a `link:../..`, so without this the app would run two copies of React.
     dedupe: ["react", "react-dom"],
   },
   optimizeDeps: {

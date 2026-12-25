@@ -89,10 +89,8 @@ describe("network collector — fetch present", () => {
 
   it("redacts a URL the rejection names in its message — foreign text, kept text", async () => {
     /**
-     * The error string is whatever the host's HTTP stack wrote, and a rejection
-     * routinely names the request it failed on. It was retained verbatim, so
-     * `diagnostics()` and the panel carried a live token in the error column
-     * while the `url` column beside it was already redacted.
+     * Regression: a rejection often names the request it failed on, and was retained verbatim
+     * beside a redacted `url` column.
      */
     globalThis.fetch = vi.fn(async () => {
       throw new Error("Failed to fetch https://api.test/v1?access_token=super-secret retrying");
@@ -112,8 +110,8 @@ describe("network collector — fetch present", () => {
   });
 
   it("leaves an error message with no URL in it byte-for-byte", async () => {
-    // Only the URL-shaped substrings are rewritten; running the whole sentence
-    // through `redactUrl()` would percent-encode its spaces.
+    // Only the URL-shaped substrings are rewritten: `redactUrl()` over the whole sentence would
+    // encode its spaces.
     globalThis.fetch = vi.fn(async () => {
       throw new Error("Load failed");
     }) as unknown as typeof fetch;
@@ -125,9 +123,8 @@ describe("network collector — fetch present", () => {
     controller.abort();
   });
 
-  // The first `URL_IN_TEXT` was quadratic on a long alphanumeric run (app-supplied,
-  // e.g. a base64 blob in an error message): 5.4s for 200k letters against the
-  // 2s timeout below, which is the regression guard.
+  // Regression: `URL_IN_TEXT` was quadratic on a long alphanumeric run. The 2s timeout is the
+  // guard.
   it("scans a long alphanumeric error message in one pass", async () => {
     const blob = "a".repeat(200_000);
     globalThis.fetch = vi.fn(async () => {
@@ -145,9 +142,7 @@ describe("network collector — fetch present", () => {
   }, 2000);
 
   it("redacts past a bracketed array parameter — `]` must not end the match", async () => {
-    // `)` and `]` used to be in the mid-URL stop class too, so a URL containing
-    // either before its credential (ordinary Rails/PHP/JSON:API query syntax)
-    // was truncated there and the credential leaked into `diagnostics()`.
+    // Regression: `)` and `]` stopped the match mid-URL, so a credential after either one leaked.
     globalThis.fetch = vi.fn(async () => {
       throw new Error("Failed to fetch https://api.test/v1?ids[]=1&access_token=super-secret");
     }) as unknown as typeof fetch;
@@ -162,8 +157,8 @@ describe("network collector — fetch present", () => {
   });
 
   it("still stops at a closing delimiter that wraps the whole URL", async () => {
-    // The other half of the same split: `)` and `]` stay excluded from the
-    // final character, so a parenthesised URL does not swallow its own bracket.
+    // They stay excluded from the final character, so a parenthesised URL doesn't swallow its own
+    // bracket.
     globalThis.fetch = vi.fn(async () => {
       throw new Error("gave up (https://api.test/p/(x)?token=super-secret) after 3 tries");
     }) as unknown as typeof fetch;
@@ -178,8 +173,7 @@ describe("network collector — fetch present", () => {
   });
 
   it("leaves sentence punctuation after a URL outside the mask", async () => {
-    // `…?token=x. Then` used to match through the full stop, burying it inside
-    // `[redacted]` and reading as though the URL itself ended in a dot.
+    // Regression: `…?token=x. Then` matched through the full stop.
     globalThis.fetch = vi.fn(async () => {
       throw new Error("Failed to fetch https://a.test/?access_token=x. Then gave up.");
     }) as unknown as typeof fetch;
@@ -194,11 +188,8 @@ describe("network collector — fetch present", () => {
   });
 
   it("masks the second of two URLs glued together by a quote — why this is not redactProse()", async () => {
-    // `redactProse()`'s sweep runs to the next whitespace, so `"…?ok=1","https://y/?token=abc"`
-    // is one URL to it — the first, whose `ok` value happens to contain the
-    // second — and `abc` survives. This column's own scanner stops at the
-    // quote, so both URLs are rewritten. Pinned so the private scanner is not
-    // swapped for the shared one again without this failing.
+    // `redactProse()` runs to the next whitespace, so it would read these two URLs as one and leak
+    // `abc`. Pinned so the private scanner isn't swapped for the shared one.
     globalThis.fetch = vi.fn(async () => {
       throw new Error('failed "https://x/?ok=1","https://y/?token=abc"');
     }) as unknown as typeof fetch;
@@ -213,10 +204,7 @@ describe("network collector — fetch present", () => {
   });
 
   it("rewrites URLs and nothing else: a bare credential message stays as written", async () => {
-    // The stated limit of a URL-only rewrite, pinned so the test above is not
-    // read as a guarantee that error text is scrubbed: a message that *is* a
-    // credential, or carries one mid-sentence with no URL around it, is kept.
-    // The panel shows the text; the reader is the last check.
+    // Known limit, pinned: only URLs are rewritten, so a credential with no URL around it is kept.
     const thrown = ["Bearer super-secret-token", "auth failed: Bearer super-secret-token rejected"];
     let index = 0;
     globalThis.fetch = vi.fn(async () => {
@@ -237,10 +225,8 @@ describe("network collector — fetch present", () => {
   });
 
   it("keeps a hostname of three dotted labels readable — why this is not redactText()", async () => {
-    // `redactText()`'s JWT rule masks any three dotted runs of eight or more
-    // word characters, and `frontend.production.internal` is one. That is
-    // acceptable inside a stack trace; in the column whose whole purpose is to
-    // say which host the request failed against, it is not.
+    // `redactText()`'s JWT rule would mask any three long dotted runs, and here the host is the
+    // point.
     globalThis.fetch = vi.fn(async () => {
       throw new Error("Failed to fetch https://frontend.production.internal/api?token=abc");
     }) as unknown as typeof fetch;
@@ -255,14 +241,8 @@ describe("network collector — fetch present", () => {
   });
 
   it("finishes and counts the entry even when a URL in the message cannot be rewritten", async () => {
-    // A mask `encodeURIComponent()` rejects (a lone surrogate) makes
-    // `redactUrl()` throw on the fallback path for a URL the parser rejects.
-    // Unguarded, that throw escaped `finish()` after `completedAt` was set and
-    // before the totals moved: the interceptor swallowed it, and the entry was
-    // left `ok` with no `error` and no failure counted. Each match is now
-    // guarded — the URL that could not be inspected is replaced in place,
-    // never handed back with its credential, and the words around it stay —
-    // and the entry is finished.
+    // A lone surrogate as the mask makes `redactUrl()` throw. Regression: that left the entry `ok`,
+    // with no failure counted. The URL that can't be inspected is replaced in place.
     globalThis.fetch = vi.fn(async () => {
       throw new Error("failed http://[?token=secret");
     }) as unknown as typeof fetch;
@@ -279,12 +259,8 @@ describe("network collector — fetch present", () => {
   });
 
   it("replaces only the URL it could not rewrite, and still masks the next one", async () => {
-    // The guard is per match, not per sentence: a wide guard turned this whole
-    // message into `[unreadable]`, discarding the host of the second URL — the
-    // one thing the column is for — when only the first URL was the problem.
-    // The second URL parses, so `redactUrl()` masks it normally; the lone
-    // surrogate mask is serialised by the URL parser as U+FFFD, hence
-    // `%EF%BF%BD`. Nothing inside either URL survives unmasked.
+    // The guard is per match: a wide one turned the whole message into `[unreadable]` and lost the
+    // second host. The URL parser writes the surrogate as U+FFFD.
     globalThis.fetch = vi.fn(async () => {
       throw new Error("bad http://[?token=secret and https://y/?token=abc");
     }) as unknown as typeof fetch;
@@ -361,8 +337,7 @@ describe("network collector — fetch present", () => {
   });
 
   it("shares one wrapper with a direct /runtime caller", async () => {
-    // A relative import (or duplicated patch state) would give each caller its
-    // own wrapper and fail the two `toBe(wrapper)` lines below.
+    // A duplicated patch state would give each caller its own wrapper.
     const base = vi.fn(async () => response(200)) as unknown as typeof fetch;
     globalThis.fetch = base;
 
@@ -383,7 +358,7 @@ describe("network collector — fetch present", () => {
 
     await globalThis.fetch("/api/both?api_key=secret");
     expect(seen).toEqual(["/api/both?api_key=secret"]);
-    // The sink sees the raw URL; only what is *retained* is redacted.
+    // The sink sees the raw URL; only what is retained is redacted.
     expect(collector.entries(0)[0]?.url).toBe(`/api/both?api_key=${REDACTED}`);
 
     controller.abort();
@@ -402,13 +377,10 @@ describe("network collector — fetch present", () => {
     first.start(context(a, { t: 0 }));
     const patched = globalThis.fetch;
     second.start(context(b, { t: 0 }));
-    // Installed once…
     expect(globalThis.fetch).toBe(patched);
 
     await globalThis.fetch("/api/shared");
-    // …and feeding both. The earlier "skip when already patched" guard made the
-    // second collector silently blind; a Vite HMR reload in the playground
-    // proved it in a real browser.
+    // Regression: a "skip when already patched" guard made the second collector blind.
     expect(first.entries?.(0).length).toBe(1);
     expect(second.entries?.(0).length).toBe(1);
 
@@ -424,7 +396,6 @@ describe("network collector — fetch present", () => {
     globalThis.fetch = vi.fn(async () => response(200)) as unknown as typeof fetch;
     const collector = createNetworkCollector({
       patchXhr: false,
-      // Consumer-supplied, and therefore capable of anything.
       filter: () => {
         throw new Error("bad filter");
       },
@@ -446,8 +417,7 @@ describe("network collector — fetch present", () => {
     const collector = createNetworkCollector({ patchXhr: false });
     const controller = new AbortController();
     collector.start(context(controller, { t: 0 }));
-    // A malformed percent-escape used to make redactUrl() throw synchronously
-    // inside the wrapper.
+    // A malformed percent-escape used to throw synchronously inside the wrapper.
     await expect(globalThis.fetch("http://bad host/?%zz=1&api_key=abc")).resolves.toMatchObject({
       status: 200,
     });
@@ -469,8 +439,7 @@ describe("network collector — fetch present", () => {
     bus.emit("network-start", { requestId: "b1", method: "GET", url: "/api/bus" });
     bus.emit("network-end", { requestId: "b1", ok: true, status: 200, duration: 10 });
     expect(collector.entries(0)).toEqual([]);
-    // Pausing is a mode, and a mode that hides itself is a trap: the chip says
-    // so, and so does the dump an agent reads.
+    // Pausing must be visible in the chip and in the dump an agent reads.
     expect(collector.read(0).display).toBe("paused");
     expect(Object.fromEntries(collector.read(0).detail)["Recording"]).toBe("paused");
     expect(collector.diagnostics(0)).toMatchObject({ paused: true });
@@ -688,8 +657,8 @@ describe("network collector — instrumented client instead of a patch", () => {
 
   it("keeps an evicted request pending until its matching end arrives", () => {
     /**
-     * Deleting the pending map looked like a bound, but it lost completions as
-     * soon as the display ring evicted an in-flight start.
+     * Regression: deleting the pending map lost completions once the display ring evicted an
+     * in-flight start.
      */
     const bus = createEventBus<ToolbarEventMap>();
     const clock = { t: 0 };
@@ -716,8 +685,8 @@ describe("network collector — instrumented client instead of a patch", () => {
 
   it("clears pending bus starts on reset", () => {
     /**
-     * The pending map lived inside start(), so reset could clear visible history
-     * while a later end still incremented the reset session's completion total.
+     * Regression: the pending map lived inside start(), so a late end counted towards the session
+     * after a reset.
      */
     const bus = createEventBus<ToolbarEventMap>();
     const clock = { t: 0 };
@@ -745,11 +714,7 @@ describe("network collector — instrumented client instead of a patch", () => {
   });
 
   it("clears evicted pending bus starts when observation stops", () => {
-    /**
-     * An evicted in-flight request remained reachable only through `pending`.
-     * Without abort cleanup, its late end completed in the next observation
-     * cycle even though the first cycle had stopped.
-     */
+    /** Regression: an evicted in-flight request completed in the next observation cycle. */
     const bus = createEventBus<ToolbarEventMap>();
     const clock = { t: 0 };
     const collector = createNetworkCollector({
@@ -778,9 +743,8 @@ describe("network collector — instrumented client instead of a patch", () => {
 
   it("drops old unmatched starts without inventing completions", () => {
     /**
-     * Unmatched bus starts stayed strongly reachable forever. The age sweep must
-     * release them, and a late end for an evicted start must remain an unmatched
-     * end rather than creating a synthetic request.
+     * The age sweep must release unmatched starts, and a late end for one must not create a
+     * synthetic request.
      */
     const bus = createEventBus<ToolbarEventMap>();
     const clock = { t: 0 };
@@ -848,7 +812,7 @@ describe("network collector — instrumented client instead of a patch", () => {
     expect(collector.read(0).value).toBe(64);
 
     first.abort();
-    // Only the retained start can still be finished through the index after a restart.
+    // Only the retained start can still be finished after a restart.
     expect(collector.read(0).value).toBe(1);
   });
 
@@ -867,10 +831,7 @@ describe("network collector — instrumented client instead of a patch", () => {
   });
 
   it("keeps the newest duplicate id indexed when the older entry is evicted", () => {
-    /**
-     * Evicting an older duplicate deleted the newer entry's by-id index. Once
-     * its aged pending record was swept, the matching end could not finish it.
-     */
+    /** Regression: evicting an older duplicate deleted the newer entry's by-id index. */
     const bus = createEventBus<ToolbarEventMap>();
     const clock = { t: 0 };
     const collector = createNetworkCollector({
@@ -897,8 +858,7 @@ describe("network collector — instrumented client instead of a patch", () => {
 
   it("uses a supplied bus instead of patching by default", async () => {
     /**
-     * The option doc said the bus replaced patching, but both patchers remained
-     * enabled and one request could be counted twice under unrelated ids.
+     * Regression: with a bus, both patchers stayed enabled and one request could be counted twice.
      */
     const original = vi.fn(async () => response(200)) as unknown as typeof fetch;
     globalThis.fetch = original;
@@ -925,14 +885,9 @@ describe("network collector — instrumented client instead of a patch", () => {
     controller.abort();
   });
 
-  // `./testing`'s `MockBus` restates `BusLike` rather than importing it
-  // (`src/core/__tests__/boundary.test.ts` forbids `./testing` from naming `./runtime`), so it can drift
-  // out of assignability. Asserted here rather than in `src/testing/__tests__`,
-  // which the core boundary test forbids from naming `runtime` at all. The
-  // type assertion alone isn't enough — a mock could ignore `options.signal`
-  // and still satisfy `BusLike` while leaking every subscription past
-  // teardown — so `listenerCount()` after `abort()` below checks that half
-  // of the contract for real.
+  // `MockBus` restates `BusLike`, because `./testing` may not import `./runtime`, and only a file
+  // outside core and testing can check both. The type alone isn't enough, so `listenerCount()`
+  // after `abort()` checks the behaviour.
   it("takes the shipped createMockBus() double, which satisfies BusLike", () => {
     expectTypeOf(createMockBus()).toExtend<BusLike<ToolbarEventMap>>();
 
@@ -951,8 +906,7 @@ describe("network collector — instrumented client instead of a patch", () => {
     const [entry] = collector.entries?.(clock.t) ?? [];
     expect(entry).toMatchObject({ method: "GET", status: 200, state: "ok" });
     expect(entry?.url).not.toContain("leak");
-    // The double honours `options.signal` too, or a collector's teardown would
-    // silently leak in every test that used it.
+    // A double that ignored `options.signal` would hide a collector's leak.
     controller.abort();
     expect(bus.listenerCount()).toBe(0);
   });

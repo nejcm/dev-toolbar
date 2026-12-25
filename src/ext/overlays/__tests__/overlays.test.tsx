@@ -1,12 +1,3 @@
-/**
- * `/ext/overlays` against the real shell, through the same `/testing` surface a
- * stranger writing an extension would use.
- *
- * The assertions that matter most here are not about what it draws. They are
- * about what it leaves behind, what it refuses to cover, and what happens when
- * a measurement goes wrong — this is the first extension that paints over
- * somebody else's application.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent } from "@testing-library/react";
 import { KIT_CSS } from "@nejcm/dev-toolbar/kit";
@@ -20,7 +11,7 @@ import type { ToolbarStorage } from "../../../core/contract";
 
 const STORAGE_KEY = `dtb:v1:test:ext:overlays:${ENABLED_KEY}`;
 
-/** The application under the toolbar. Deliberately has focusable content. */
+/** Deliberately has focusable content. */
 const app = (
   <main data-testid="app">
     <h1>Page</h1>
@@ -52,7 +43,6 @@ const settle = async () => {
   });
 };
 
-/** jsdom drives `requestAnimationFrame` off a real timer. */
 const frame = async () => {
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 32));
@@ -75,7 +65,7 @@ const badges = () => [
   ...document.querySelectorAll<HTMLElement>('[data-dtb-part="ovl-focus-badge"]'),
 ];
 
-/** Gives an element a real rect, which jsdom otherwise reports as 0 × 0. */
+/** jsdom otherwise reports every rect as 0 × 0. */
 const withRect = (
   element: Element,
   rect: { x: number; y: number; width: number; height: number },
@@ -101,8 +91,7 @@ const pointAt = (element: Element | null) => {
 };
 
 beforeEach(() => {
-  // Absent in jsdom entirely; the runtime tolerates that, so a test that wants
-  // the inspector has to supply it.
+  // jsdom doesn't implement it, so a test that wants the inspector has to supply it.
   (document as Partial<Document>).elementFromPoint = undefined;
 });
 
@@ -111,8 +100,6 @@ afterEach(() => {
   delete (document as Partial<Document>).elementFromPoint;
   vi.restoreAllMocks();
 });
-
-/* -------------------------------------------------------------------------- */
 
 describe("the extension object", () => {
   it("is a compact + panel + overlay extension that contributes toggles", () => {
@@ -204,8 +191,7 @@ describe("toggling, off and on, from every surface", () => {
     toggleRow("grid");
     expect(storage.getItem(STORAGE_KEY)).not.toBeNull();
     toggleRow("grid");
-    // All off *is* the default here, and the entry stays anyway: the map
-    // records what the developer chose, not merely what it equals.
+    // All off is the default, but the entry stays: the map records what the developer chose.
     expect(JSON.parse(storage.getItem(STORAGE_KEY) as string)).toEqual({
       boxes: false,
       grid: false,
@@ -252,7 +238,7 @@ describe("toggling, off and on, from every surface", () => {
     mount({ defaults: { boxes: true } }, storage);
     expect(boxesSheets()).toHaveLength(0);
 
-    // Turning boxes back on equals the default again, yet the entry stays.
+    // Back on equals the default again, yet the entry stays.
     cleanupToolbar();
     const third = mount({ defaults: { boxes: true } }, storage);
     act(() => third.toolbar.openPanel("overlays"));
@@ -269,16 +255,14 @@ describe("toggling, off and on, from every surface", () => {
     const storage = createMemoryStorage();
     storage.setItem(STORAGE_KEY, "{not json");
     mount({ defaults: { grid: true } }, storage);
-    // Fail-closed, and it beats `defaults` too — an unreadable stored map must not be guessed at.
+    // Fail closed, ahead of `defaults` too: an unreadable stored map must not be guessed at.
     expect(surface()).toBeNull();
   });
 });
 
-/* -------------------------------------------------------------------------- */
-
 describe("what it refuses to touch", () => {
   it("leaves the host DOM byte-for-byte as it found it", async () => {
-    // Outside Testing Library's container, so it survives the unmount — the container itself gets emptied by `cleanup`.
+    // Outside Testing Library's container, which `cleanup` empties.
     const host = document.createElement("section");
     host.innerHTML = `<h2 class="title">Host</h2><a href="#x">link</a>`;
     document.body.appendChild(host);
@@ -291,25 +275,23 @@ describe("what it refuses to touch", () => {
     for (const id of ["boxes", "grid", "inspect", "focus"]) toggleRow(id);
     await frame();
 
-    // Every overlay is on; the application's own markup is untouched.
     expect(getByTestId("app").outerHTML).toBe(appBefore);
     expect(host.outerHTML).toBe(hostBefore);
 
     cleanupToolbar();
 
     expect(host.outerHTML).toBe(hostBefore);
-    // Nothing of this package is left anywhere in the document.
     expect(document.querySelector("[data-dev-toolbar]")).toBeNull();
     expect(document.querySelector("[data-dtb-part]")).toBeNull();
     expect(surface()).toBeNull();
     expect(boxesSheets()).toHaveLength(0);
     expect(document.head.innerHTML).not.toContain(BOXES_STYLE_ENTRY);
-    // The extension's own stylesheet stays, like core's: it matches only
-    // `[data-dev-toolbar]` descendants, so with the toolbar gone it matches nothing.
+    // The extension's own stylesheet stays, like core's, but matches only `[data-dev-toolbar]`
+    // descendants.
     expect(
       document.head.querySelector('style[data-dev-toolbar-styles="ext-overlays"]'),
     ).not.toBeNull();
-    // Outside Testing Library's container, so `cleanup` won't remove it — and a stray tabbable node would affect later tests.
+    // `cleanup` won't remove it, and a stray tabbable node would affect later tests.
     host.remove();
   });
 
@@ -318,8 +300,6 @@ describe("what it refuses to touch", () => {
     await frame();
     const layer = surface() as HTMLElement;
 
-    // The structural half of the guarantee: there is nothing in here to
-    // interact with in the first place.
     expect(layer.getAttribute("aria-hidden")).toBe("true");
     expect(layer.querySelectorAll("button, a, input, select, textarea, [tabindex]")).toHaveLength(
       0,
@@ -329,21 +309,12 @@ describe("what it refuses to touch", () => {
   });
 
   /**
-   * A prior version of this test was a regex over the stylesheet's own text,
-   * which stayed green while the guarantee it described was defeated: the
-   * declarations sat inside `@layer dev-toolbar`, designed by §4.1 to *lose*
-   * to unlayered author rules, so `div { pointer-events: auto }` turned a
-   * viewport-sized overlay into a click trap.
-   *
-   * jsdom's cascade is last-declaration-wins and ignores specificity and
-   * `!important`, so a `getComputedStyle` assertion here would test jsdom, not
-   * us. Instead this reads the parsed declarations back out of the CSSOM and
-   * asserts the priority the cascade will act on — the cascade itself is
-   * verified in a browser and recorded in §14.7.
+   * Layered rules lose to unlayered app CSS, so `div { pointer-events: auto }` once turned the
+   * overlay into a click trap. jsdom's cascade ignores `!important`, so this asserts the parsed
+   * priority; the cascade itself needs a browser.
    */
   it("marks its safety declarations !important, so app CSS cannot undo them", () => {
-    // jsdom rejects a sheet containing `@layer` outright, so the self-contained
-    // kit prefix and extension wrapper come off before the parser sees it.
+    // jsdom rejects a sheet containing `@layer`, so the wrappers come off first.
     const sheet = document.createElement("style");
     const extensionCss = OVERLAYS_CSS.replace(KIT_CSS, "").trimStart();
     sheet.textContent = extensionCss.replace(/^@layer dev-toolbar \{/, "").replace(/\}\s*$/, "");
@@ -363,14 +334,15 @@ describe("what it refuses to touch", () => {
         "important",
       );
     }
-    // Descendants are covered by their own rule, not inheritance, so a hostile rule matching them must be beaten separately.
+    // Descendants have their own rule, not inheritance, so a hostile rule matching them must be
+    // beaten separately.
     expect(
       ruleFor('[data-dev-toolbar] [data-dtb-part="ovl-surface"] *').getPropertyPriority(
         "pointer-events",
       ),
     ).toBe("important");
 
-    // And the guard stays narrow: everything else is ordinary layered CSS a consumer can override.
+    // Everything else stays ordinary layered CSS a consumer can override.
     const important = rules.filter((rule) => {
       const declarations = rule.style as unknown as Record<number, string>;
       for (let index = 0; index < rule.style.length; index += 1) {
@@ -398,7 +370,6 @@ describe("what it refuses to touch", () => {
       "button",
     );
 
-    // The pointer moves over the bar; elementFromPoint returns the toolbar.
     pointAt(toolbar.bar());
     fireEvent.pointerMove(window, { clientX: 5, clientY: 760 });
     await frame();
@@ -411,7 +382,7 @@ describe("what it refuses to touch", () => {
     const unnamed = document.querySelector('[data-testid="unnamed"]') as Element;
     withRect(named, { x: 10, y: 40, width: 80, height: 24 });
     withRect(unnamed, { x: 100, y: 40, width: 24, height: 24 });
-    // A real, tabbable button with a real rect — excluded only by the scan.
+    // A real tabbable button with a real rect, excluded only by the scan.
     const trigger = toolbar.item("overlays")?.querySelector("button") as HTMLElement;
     withRect(trigger, { x: 0, y: 700, width: 60, height: 20 });
 
@@ -421,8 +392,6 @@ describe("what it refuses to touch", () => {
     expect(badges()[1]?.textContent).toContain("button — unnamed");
   });
 });
-
-/* -------------------------------------------------------------------------- */
 
 describe("visibility and teardown", () => {
   it("stops drawing and takes its stylesheet off while the bar is hidden", async () => {
@@ -437,7 +406,6 @@ describe("visibility and teardown", () => {
     act(() => toolbar.setVisible(true));
     await frame();
     expect(boxesSheets()).toHaveLength(1);
-    // Toggles survived being hidden, rather than being reset.
     expect(
       toolbar
         .context()
@@ -515,11 +483,10 @@ describe("visibility and teardown", () => {
   });
 });
 
-/* -------------------------------------------------------------------------- */
-
 describe("what it costs, asserted rather than claimed", () => {
   it("resolves accessible names once per scan, not once per element per frame", async () => {
-    // aria-labelledby reaches outside the element, so counting getElementById counts name resolutions.
+    // aria-labelledby reaches outside the element, so counting getElementById counts name
+    // resolutions.
     const named = document.createElement("div");
     named.innerHTML = `<span id="lbl">Save</span>`;
     document.body.appendChild(named);
@@ -531,11 +498,11 @@ describe("what it costs, asserted rather than claimed", () => {
     withRect(target, { x: 10, y: 40, width: 80, height: 24 });
     await frame();
     expect(badges()).toHaveLength(1);
-    // Drain the mutation debounce from setting the attribute above, so the count below measures scroll frames only.
+    // Drains the debounce from the attribute set above, so the count below measures scroll frames
+    // only.
     await settle();
 
     const lookups = vi.spyOn(document, "getElementById");
-    // Ten scroll frames, no mutations — nothing here should resolve a name.
     for (let index = 0; index < 10; index += 1) {
       fireEvent.scroll(window);
       await frame();
@@ -543,7 +510,6 @@ describe("what it costs, asserted rather than claimed", () => {
     expect(badges()).toHaveLength(1);
     expect(lookups).not.toHaveBeenCalled();
 
-    // A mutation, though, must re-resolve.
     await act(async () => {
       target.setAttribute("aria-label", "Renamed");
     });
@@ -562,9 +528,8 @@ describe("what it costs, asserted rather than claimed", () => {
     await settle();
     expect(badges()[0]?.dataset["dtbNamed"]).toBe("true");
 
-    // React writes nodeValue on the existing Text node for `<button>{label}</button>` —
-    // a characterData record, no childList/attribute, so an observer not
-    // watching for it would leave the cached name lying.
+    // React updates `{label}` with a characterData record, which an observer not watching for it
+    // would miss.
     const text = target.firstChild as Text;
     expect(text.nodeType).toBe(3);
     await act(async () => {
@@ -575,7 +540,7 @@ describe("what it costs, asserted rather than claimed", () => {
     expect(badges()[0]?.dataset["dtbNamed"]).toBe("false");
     expect(badges()[0]?.textContent).toContain("unnamed");
 
-    // And back again — a live cache, not a one-way latch.
+    // A live cache, not a one-way latch.
     await act(async () => {
       text.nodeValue = "Save again";
     });
@@ -597,7 +562,7 @@ describe("what it costs, asserted rather than claimed", () => {
         ([selector]) => typeof selector === "string" && selector.includes("audio[controls]"),
       ).length;
 
-    // A mutation whose every record is inside the toolbar — what drawing/removing badges looks like since the surface is portaled into `body`.
+    // Every record is inside the toolbar, as when badges are drawn or removed.
     const chip = document.querySelector('[data-dtb-part="ovl-chip"]') as Element;
     await act(async () => {
       chip.appendChild(document.createElement("span"));
@@ -635,7 +600,7 @@ describe("two toolbars on one page", () => {
     expect(sheet()?.getAttribute(BOXES_REFS_ATTRIBUTE)).toBe("2");
 
     second.unmount();
-    // The first instance's chip/panel still say boxes is on; unconditional removal used to disagree with that.
+    // Regression: removal was unconditional, though the first instance still says boxes is on.
     expect(sheet(), "the surviving instance still has boxes on").not.toBeNull();
     expect(sheet()?.getAttribute(BOXES_REFS_ATTRIBUTE)).toBe("1");
 
@@ -648,7 +613,7 @@ describe("two toolbars on one page", () => {
     stray.setAttribute("data-dev-toolbar-styles", BOXES_STYLE_ENTRY);
     document.head.appendChild(stray);
     setHostOutlines(true);
-    // An older or foreign sheet counts as one holder, so the release balances rather than deleting somebody else's.
+    // An older or foreign sheet counts as one holder, so the release doesn't delete it.
     expect(sheet()?.getAttribute(BOXES_REFS_ATTRIBUTE)).toBe("2");
     setHostOutlines(false);
     expect(sheet()).not.toBeNull();
@@ -668,7 +633,7 @@ describe("the focus scan describes the real tab sequence", () => {
     withRect(unnamed, { x: 100, y: 40, width: 24, height: 24 });
     await frame();
 
-    // aria-disabled is a promise to assistive tech, not a focus-behaviour change; `disabled` genuinely removes the stop.
+    // `aria-disabled` doesn't change focus behaviour; `disabled` removes the tab stop.
     expect(badges().map((badge) => badge.textContent)).toEqual(["1Save the document"]);
   });
 
@@ -690,7 +655,7 @@ describe("the focus scan describes the real tab sequence", () => {
     withRect(named, { x: 10, y: 40, width: 80, height: 24 });
     await frame();
 
-    // A disabled fieldset disables everything it contains except controls in its first legend.
+    // A disabled fieldset disables everything in it except controls in its first legend.
     expect(badges().map((badge) => badge.textContent)).toEqual([
       "1Enable section",
       "2Save the document",
@@ -765,7 +730,7 @@ describe("the focus scan describes the real tab sequence", () => {
     withRect(unnamed, { x: 100, y: 40, width: 24, height: 24 });
     await frame();
 
-    // Both hidden inputs used to fill the limit and then be dropped at measure time.
+    // Regression: both hidden inputs filled the limit and were then dropped at measure time.
     expect(badges()).toHaveLength(2);
     hidden.remove();
   });
@@ -787,8 +752,6 @@ describe("the focus scan describes the real tab sequence", () => {
     hidden.remove();
   });
 });
-
-/* -------------------------------------------------------------------------- */
 
 describe("failing closed", () => {
   it("switches every overlay off when a measurement throws, and says so", async () => {
@@ -836,7 +799,8 @@ describe("failing closed", () => {
     await frame();
 
     expect(surface()).toBeNull();
-    // Off in memory, unchanged on disk — a transient throw must not cost the developer their toggles.
+    // Off in memory, unchanged on disk: a transient throw must not cost the developer their
+    // toggles.
     expect(storage.getItem(STORAGE_KEY)).toBe(chosen);
   });
 
@@ -890,7 +854,7 @@ describe("styleNonce", () => {
     act(() => toolbar.openPanel("overlays"));
     toggleRow("boxes");
     expect(sheet()?.nonce).toBe("abc");
-    // Same through a command, which is the path with no panel in the DOM.
+    // Through a command, the path with no panel in the DOM.
     toggleRow("boxes");
     expect(boxesSheets()).toHaveLength(0);
     await act(async () => {
@@ -915,13 +879,10 @@ describe("styleNonce", () => {
   });
 });
 
-/* -------------------------------------------------------------------------- */
-
 describe("a failed measurement's error text is outbound", () => {
   /**
-   * `diagnostics().error` leaves the page through the agent bridge, so the
-   * thrown message is masked *before* `fail()` writes its sentence — a URL
-   * carrying a credential must not survive into the snapshot, or the alert.
+   * `diagnostics().error` leaves the page through the agent bridge, so the message is masked before
+   * `fail()` writes its sentence.
    */
   const failWith = async (thrown: unknown) => {
     const { toolbar, extension } = mount({ defaults: { inspect: true } });

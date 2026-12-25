@@ -1,4 +1,4 @@
-/** Phase 3 page-side coverage; the receiving middleware is tested in the playground. */
+/** Page side only; the receiving middleware is tested in the playground. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup } from "@testing-library/react";
 import { renderWithToolbar } from "@nejcm/dev-toolbar/testing";
@@ -38,9 +38,8 @@ const snapshotWith = (visible: boolean): AgentSnapshot => ({
 
 interface FakeHandle {
   handle: AgentHandle;
-  /** Flip to change what the next `read()` returns. */
   setVisible(next: boolean): void;
-  /** Make `read()` throw, the way a torn-down handle does. */
+  /** The way a torn-down handle does. */
   tearDown(): void;
   ran: { id: string; input?: unknown }[];
 }
@@ -82,7 +81,6 @@ function fakeHandle(options: { allowRun?: boolean; outcome?: AgentRunResult } = 
   };
 }
 
-/** A `fetch` that records every call and answers with whatever is queued. */
 function recordingFetch(replies: AgentReportResponse[] = []) {
   const bodies: AgentReportBody[] = [];
   const queue = [...replies];
@@ -97,7 +95,7 @@ function recordingFetch(replies: AgentReportResponse[] = []) {
   return { impl: impl as unknown as typeof globalThis.fetch, bodies, calls: impl };
 }
 
-/** A clock the test moves by hand, so coalescing is decided rather than raced. */
+/** Moved by hand, so coalescing is decided rather than raced. */
 function clock(): { now: () => number; advance(ms: number): void } {
   let value = 10_000;
   return {
@@ -108,10 +106,10 @@ function clock(): { now: () => number; advance(ms: number): void } {
   };
 }
 
-/** Swallows the store's trailing timer: publication in these tests is leading-edge only. */
+/** Swallows the store's trailing timer: publication here is leading-edge only. */
 const noSchedule = () => () => {};
 
-/** Lets an in-flight check-in finish. `startAgentReporter` drops an overlapping pump. */
+/** Lets an in-flight check-in finish, because `startAgentReporter` drops an overlapping pump. */
 const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("the check-in", () => {
@@ -135,8 +133,7 @@ describe("the check-in", () => {
       allowRun: true,
       results: [],
     });
-    // Identifies the page, not the toolbar: a receiver holding one slot needs
-    // it to say "two tabs are writing into this" instead of blending them.
+    // Lets a receiver with one slot tell that two tabs are writing into it.
     expect(typeof net.bodies[0]?.reporterId).toBe("string");
     expect(net.bodies[0]?.reporterId).not.toBe("");
     expect(net.bodies[0]?.snapshot?.shell.position).toBe("bottom");
@@ -208,10 +205,10 @@ describe("the check-in", () => {
 
     await reporter.tick();
     time.advance(1000);
-    await reporter.tick(); // identical state
+    await reporter.tick();
     time.advance(1000);
     fake.setVisible(false);
-    await reporter.tick(); // changed
+    await reporter.tick();
 
     expect(net.bodies.map((body) => body.snapshot !== undefined)).toEqual([true, false, true]);
     expect(reporter.posts).toBe(3);
@@ -291,8 +288,7 @@ describe("a queued command", () => {
     expect(net.bodies[1]?.results).toEqual([
       { token: "t1", outcome: { ok: true, result: { captured: 1 } } },
     ]);
-    // The caller is about to read the state the command just changed, so the
-    // result and a fresh snapshot travel together.
+    // The caller is about to read the state the command just changed.
     expect(net.bodies[1]?.snapshot).toBeDefined();
   });
 
@@ -423,8 +419,7 @@ describe("a queued command", () => {
 
     expect(bodies[1]?.results).toHaveLength(1);
     expect(bodies[2]?.results).toEqual(bodies[1]?.results);
-    // One line for the first failure, then silence: a 500 ms poll would
-    // otherwise fill the console with the same message.
+    // A 500 ms poll would otherwise fill the console with the same message.
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0]?.[0])).toContain("could not reach the reporter endpoint");
   });
@@ -765,9 +760,8 @@ describe("the reporter's lifetime", () => {
       },
     });
 
-    // The first check-in is deferred by a macrotask, not by a poll interval:
-    // an agent that just started the dev server still gets an answer at once,
-    // and it is one taken after the toolbar finished mounting.
+    // Deferred by a macrotask, not a poll interval, so it is taken after the toolbar finished
+    // mounting.
     await vi.waitFor(() => {
       expect(net.bodies).toHaveLength(1);
     });
@@ -782,7 +776,7 @@ describe("the reporter's lifetime", () => {
   it("still reports the outcome when the toolbar unmounts between running and reporting", async () => {
     const fake = fakeHandle();
     const net = recordingFetch([{ pending: [{ token: "t1", id: "a.b" }] }]);
-    // Installation teardown stops the reporter on the same abort that kills the handle.
+    // Teardown stops the reporter on the same abort that kills the handle.
     const reporter: ReturnType<typeof createAgentReporter> = createAgentReporter(
       {
         ...fake.handle,
@@ -797,8 +791,8 @@ describe("the reporter's lifetime", () => {
 
     await reporter.tick();
 
-    // No fresh snapshot to send — there is no toolbar left to read — but the
-    // caller blocked on the HTTP request still gets an answer.
+    // There is no toolbar left to read, but the caller blocked on the HTTP request still gets an
+    // answer.
     expect(net.bodies[1]?.snapshot).toBeUndefined();
     expect(net.bodies[1]?.results).toEqual([{ token: "t1", outcome: { ok: true } }]);
   });

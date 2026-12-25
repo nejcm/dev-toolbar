@@ -35,8 +35,6 @@ describe("KIT_CSS", () => {
     expect(KIT_CSS).toMatch(
       /\[data-dtb-kind="action"\][^{]*\{[^}]*background: transparent;[^}]*\}/s,
     );
-    // The :not() guard keeps the *panel* control reset off a bar trigger; see
-    // kitBarTrigger.test.ts, which resolves that cascade.
     expect(KIT_CSS).toContain(
       '[data-dtb-kind="action"]:not([data-dtb-part="trigger"]):hover:not(:disabled)',
     );
@@ -45,11 +43,7 @@ describe("KIT_CSS", () => {
     );
   });
 
-  /**
-   * Both kinds that are plausible on a bar trigger and disagree with its
-   * geometry carry the guard. Selector text only; `kitBarTrigger.test.ts`
-   * resolves what it does, and the e2e measures it in a browser.
-   */
+  /** Selector text only: `kitBarTrigger.test.ts` resolves the cascade. */
   it.each(["action", "tag"])("keeps the %s kind off a bar trigger", (kind) => {
     expect(KIT_CSS).toContain(`[data-dtb-kind="${kind}"]:not([data-dtb-part="trigger"])`);
   });
@@ -65,12 +59,7 @@ describe("KIT_CSS", () => {
     expect(KIT_CSS).toContain(`var(${token})`);
   });
 
-  /**
-   * A `ReactNode` icon may be a bare character, not just an element.
-   * `line-height: 0` on the wrapper collapsed a character's box to zero height
-   * and, inherited into the block child, centred it on the box's top edge —
-   * so both line boxes track the clamped size instead.
-   */
+  /** A bare character is a legal icon, and `line-height: 0` collapsed its box to zero height. */
   it("gives the glyph wrapper and its clamped child a line box the size of the clamp", () => {
     const wrapper = KIT_CSS.match(/\[data-dtb-kind="glyph"\]\s*\{([^}]*)\}/)?.[1] ?? "";
     const child = KIT_CSS.match(/\[data-dtb-kind="glyph"\]\s*>\s*\*\s*\{([^}]*)\}/)?.[1] ?? "";

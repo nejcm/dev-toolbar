@@ -36,7 +36,6 @@ const panelExtension = (
   ...overrides,
 });
 
-/** Fires the default toggle chord for whichever platform the test host reports. */
 const fireToggleShortcut = (
   target: Window | Element = window,
   overrides: Record<string, unknown> = {},
@@ -327,8 +326,7 @@ describe("panel resize", () => {
     const key = `${STORAGE_PREFIX}:resize:panelHeight`;
     const setItem = vi.spyOn(window.localStorage, "setItem");
 
-    // jsdom has no PointerEvent, so dispatch MouseEvents under the pointer
-    // type names — they carry the clientY the resizer reads.
+    // jsdom has no PointerEvent, so dispatch MouseEvents under the pointer type names.
     const pointer = (type: string, clientY: number) =>
       new MouseEvent(type, { clientY, bubbles: true });
 
@@ -339,7 +337,6 @@ describe("panel resize", () => {
 
     const writesDuringDrag = setItem.mock.calls.filter((call) => call[0] === key).length;
     expect(writesDuringDrag).toBe(0);
-    // The panel still tracks the drag live.
     const panel = document.querySelector('[data-dtb-part="panel"]') as HTMLElement;
     expect(panel.style.getPropertyValue("--dtb-panel-height")).toBe("360px");
 
@@ -380,7 +377,6 @@ describe("panel resize", () => {
       .map((call) => call[0]);
     expect(removedTypes.sort()).toEqual([...dragTypes].sort());
 
-    // Firing move/up after unmount must not throw or touch React state.
     expect(() => {
       fireEvent(window, pointer("pointermove", 400));
       fireEvent(window, pointer("pointerup", 400));
@@ -519,7 +515,6 @@ describe("error containment", () => {
       id: "boom",
       label: "Boom",
       compact: () => {
-        // oxlint-disable-next-line no-throw-literal
         throw "just a string";
       },
     };
@@ -658,7 +653,6 @@ describe("error containment", () => {
       document.querySelector('[data-dtb-part="error-chip"][data-dtb-ext-id="flaky"]');
     expect(chip()).not.toBeNull();
     expect(onExtensionError).toHaveBeenCalledTimes(1);
-    // The label is still what the chip reads out; the retry is the chip itself.
     expect(chip()!.textContent).toBe("Flaky: error");
 
     shouldThrow = false;
@@ -724,8 +718,8 @@ describe("contract version", () => {
       </DevToolbar>,
     );
 
-    // A fresh array literal on every render is the misuse ADR-001 calls likely,
-    // and is exactly what an un-deduped warning would flood the console for.
+    // A fresh array literal per render is what would flood the console if the warning weren't
+    // deduped.
     for (let index = 0; index < 2; index += 1) {
       view.rerender(
         <DevToolbar
@@ -1410,8 +1404,7 @@ describe("toggle shortcut", () => {
     const handled = (event: KeyboardEvent) => event.preventDefault();
     document.addEventListener("keydown", handled);
     try {
-      // Dispatched on the body so it bubbles document -> window, the order a
-      // real app handler sees.
+      // On the body, so it bubbles document → window like a real event.
       fireToggleShortcut(document.body);
     } finally {
       document.removeEventListener("keydown", handled);
@@ -1560,7 +1553,6 @@ describe("lifecycle", () => {
     expect(api!.signal.aborted).toBe(true);
     expect(document.querySelector("[data-dev-toolbar]")).toBeNull();
 
-    // Re-enabling starts a fresh run with a fresh signal.
     view.rerender(
       <DevToolbar instanceId="t" enabled extensions={extensions}>
         <div />
@@ -1731,9 +1723,8 @@ describe("DevToolbarInset", () => {
 
 describe("the height variable", () => {
   /**
-   * jsdom measures everything as 0x0, so the height a root reports is stubbed
-   * per instance — `data-dtb-instance` is on the portalled root, which is the
-   * element the effect observes.
+   * jsdom measures everything as 0x0. `data-dtb-instance` is on the portalled root the effect
+   * observes.
    */
   const stubHeights = (heights: Record<string, number>) =>
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
@@ -1806,9 +1797,8 @@ describe("the height variable", () => {
   });
 
   /**
-   * The unsuffixed name belongs only to a lone mounted-and-enabled instance
-   * (`docs/api.md`); these pin it across every mount/unmount order, since React
-   * promises nothing about effect order across components.
+   * The unsuffixed name belongs only to a lone enabled instance. React promises nothing about
+   * effect order across components, so every order is pinned.
    */
   describe("the unsuffixed variable with two instances", () => {
     const mount = (instanceId: string, props: { enabled?: boolean } = {}) =>
@@ -1870,9 +1860,6 @@ describe("the height variable", () => {
       alpha.unmount();
       expect(read("--dev-toolbar-height")).toBe("36px");
 
-      // Hiding and re-showing re-runs beta's measuring effect, and the root
-      // now measures taller; the unsuffixed name must track that rather than
-      // freeze at the value it carried when alpha left.
       const toggle = () =>
         act(() => {
           fireEvent.keyDown(window, {
@@ -1899,7 +1886,6 @@ describe("the height variable", () => {
       expect(read("--dev-toolbar-height")).toBe("24px");
       expect(read("--dev-toolbar-height-beta")).toBe("");
 
-      // Enabling it later is a second mount for this purpose.
       beta.rerender(
         <DevToolbar instanceId="beta" extensions={[]} enabled>
           <div />
@@ -1910,8 +1896,7 @@ describe("the height variable", () => {
     });
 
     it("withdraws it from the default instance too, once a named one mounts", () => {
-      // Unsuffixed inset CSS on a default-plus-named page reads `0px` until it
-      // switches to the suffixed name (docs/api.md).
+      // Unsuffixed inset CSS on a default-plus-named page reads `0px` (docs/api.md).
       const rect = stubHeights({ default: 24, admin: 36 });
       render(
         <DevToolbar extensions={[]}>
@@ -1929,11 +1914,8 @@ describe("the height variable", () => {
     });
 
     it("publishes on re-enable, when registration and measurement share one commit", () => {
-      // On first mount `shouldRender` is still false, so measurement re-runs in
-      // a later commit and would find the token whatever order the effects ran
-      // in. Re-enabling an already-mounted toolbar re-runs both effects in the
-      // same commit, so this is the case that fails if `useHeightVariables`
-      // declares its measuring effect before its registering one.
+      // Re-enabling re-runs both effects in one commit, so this fails if `useHeightVariables`
+      // declares its measuring effect before its registering one. A first mount can't show it.
       const rect = stubHeights({ alpha: 24 });
       const alpha = mount("alpha", { enabled: false });
       expect(read("--dev-toolbar-height")).toBe("");
@@ -1964,8 +1946,8 @@ describe("the height variable", () => {
     });
 
     it("counts toolbars, not ids: two instances sharing an id are still two", () => {
-      // Sharing an id is the consumer's mistake (architecture.md §3); what must
-      // not happen is the registry forgetting the second when the first leaves.
+      // Sharing an id is the consumer's mistake, but the registry must not forget the second when
+      // the first leaves.
       const rect = stubHeights({ twin: 24 });
       const first = mount("twin");
       mount("twin");
@@ -2001,8 +1983,7 @@ describe("the height variable", () => {
     it("is forgotten by the test seam, which the harness runs after every test", () => {
       const rect = stubHeights({ alpha: 24, beta: 36 });
       mount("alpha");
-      // Simulates a registration an interrupted unmount leaked: the next
-      // toolbar must count as alone.
+      // Simulates a registration an interrupted unmount leaked.
       resetMountedInstances();
       mount("beta");
       expect(read("--dev-toolbar-height")).toBe("36px");
@@ -2025,11 +2006,8 @@ describe("the height variable", () => {
 
 describe("duplicate extension ids", () => {
   /**
-   * `docs/architecture.md` §3 documents which *source* wins ("props first,
-   * then dynamic registrations"), but not which entry wins within one
-   * `extensions` array. These pin the undocumented behavior: the first
-   * occurrence wins and the later one is dropped whole — no render, `start()`,
-   * commands, or warning.
+   * Undocumented behaviour, pinned: within one `extensions` array the first occurrence wins and the
+   * later one is dropped whole, without a warning.
    */
   const dup = (
     label: string,
@@ -2082,14 +2060,12 @@ describe("duplicate extension ids", () => {
     expect(firstStart).toHaveBeenCalledTimes(1);
     expect(secondStart).not.toHaveBeenCalled();
     expect(screen.getByTestId("commands").textContent).toBe("dup.first");
-    // The duplicate is dropped before the identity check ever sees it, so the
-    // "rebuilt after it started" warning must not fire for a second object
-    // that simply lost the merge.
+    // It lost the merge, so it was never rebuilt.
     expect(warn).not.toHaveBeenCalled();
   });
 
   it("lets a prop entry win over a dynamic registration of the same id", () => {
-    // This half *is* documented: §3 says props come first in the merge.
+    // This half is documented in architecture.md §3.
     const Register = () => {
       const { register } = useDevToolbar();
       useEffect(() => register(dup("registered")), [register]);
@@ -2135,14 +2111,11 @@ describe("the container prop", () => {
     expect(root).not.toBeNull();
     expect(root!.parentElement).toBe(target);
     expect([...document.body.children].includes(root!)).toBe(false);
-    // Everything the bar hosts moves with it, not just the root.
     expect(target.querySelector('[data-dtb-part="bar"]')).not.toBeNull();
   });
 
   it("falls back to document.body for container={null}", () => {
-    // `container` is typed `HTMLElement | null` and the default is documented
-    // as `document.body`; `null` is coalesced, so it means "the default"
-    // rather than "nowhere".
+    // `null` means "the default", not "nowhere".
     render(
       <DevToolbar instanceId="t" container={null} extensions={[panelExtension("a")]}>
         <div />
@@ -2213,9 +2186,7 @@ describe("the container prop", () => {
 
 describe("an extension list with nothing visible in it", () => {
   it("renders the bar chrome empty rather than dropping it", () => {
-    // Follows from §2's `hidden` table plus the bar being chrome, but isn't
-    // written down: an empty bar still publishes the height variable a
-    // consumer insets by.
+    // Undocumented: an empty bar still publishes the height variable.
     render(
       <DevToolbar
         instanceId="t"
@@ -2249,11 +2220,8 @@ describe("an extension list with nothing visible in it", () => {
 });
 
 /**
- * Original bug: `ExtensionBoundary.getDerivedStateFromError` called
- * `String(error)` unguarded. `String()` invokes the thrown value's own
- * `toString`, so a hostile or merely broken one threw from inside React's error
- * path — and a throw there is not caught again: it unmounted the whole tree the
- * boundary exists to protect.
+ * Regression: an unguarded `String(error)` threw from inside React's error path, which unmounts the
+ * whole tree.
  */
 describe("a thrown value that cannot be described", () => {
   it("contains an Error with a throwing message getter", () => {
@@ -2347,7 +2315,6 @@ describe("a thrown value that cannot be described", () => {
     const chip = document.querySelector('[data-dtb-part="error-chip"][data-dtb-ext-id="boom"]');
     expect(chip).not.toBeNull();
     expect(chip!.getAttribute("title")).toBe("threw a value that could not be described");
-    // The rest of the bar is untouched, which is the whole promise.
     expect(screen.getByRole("button", { name: "ok" })).toBeTruthy();
     expect(document.querySelector('[data-dtb-part="bar"]')).not.toBeNull();
     error.mockRestore();
@@ -2359,7 +2326,6 @@ describe("a thrown value that cannot be described", () => {
       id: "boom",
       label: "Boom",
       compact: () => {
-        // oxlint-disable-next-line no-throw-literal
         throw "just a string";
       },
     };
@@ -2377,12 +2343,7 @@ describe("a thrown value that cannot be described", () => {
   });
 });
 
-/**
- * Original bug: both the context value's `useMemo` and `OverlayHost`'s `memo`
- * keyed on the `classNames` *object identity*, so `classNames={{ bar: "x" }}`
- * written inline in JSX — the ordinary way to write it — produced a new object
- * every render and defeated both.
- */
+/** Regression: memos keyed on the object's identity, so an inline `classNames` defeated them. */
 describe("an inline classNames object", () => {
   const overlayRenders: string[] = [];
   const contexts: unknown[] = [];
@@ -2424,7 +2385,6 @@ describe("an inline classNames object", () => {
     const firstContext = contexts.at(-1);
     const before = overlayRenders.length;
 
-    // A re-render of the host with a fresh, string-identical classNames object.
     fireEvent.click(screen.getByRole("button", { name: "tick 0" }));
     expect(screen.getByRole("button", { name: "tick 1" })).toBeTruthy();
 
@@ -2447,11 +2407,7 @@ describe("an inline classNames object", () => {
   });
 });
 
-/**
- * Original bug: core's injector took no nonce, so under a
- * `style-src 'self' 'nonce-…'` policy the sheet was dropped silently and the
- * bar rendered unstyled.
- */
+/** Regression: without a nonce, a strict `style-src` policy dropped the sheet silently. */
 describe("the styleNonce prop", () => {
   const coreStyle = () =>
     document.head.querySelector<HTMLStyleElement>('style[data-dev-toolbar-styles="core"]');
@@ -2563,9 +2519,8 @@ describe("the styleNonce prop", () => {
 
 describe("a controlled visibility change whose render never commits", () => {
   it("keeps the toggle reading the committed prop, not the abandoned render", () => {
-    // A transition that suspends is rendered and then thrown away: nothing
-    // commits, so `visible` is still `true` for anything that ran. A shortcut
-    // press in that window has to toggle from the committed value.
+    // A suspended transition commits nothing, so a shortcut press has to toggle from the committed
+    // value.
     const forever = new Promise<never>(() => {});
     const Suspending = ({ pending }: { pending: boolean }) => {
       if (pending) throw forever;
@@ -2606,7 +2561,7 @@ describe("a controlled visibility change whose render never commits", () => {
     act(() => {
       fireEvent.click(screen.getByRole("button", { name: "hide" }));
     });
-    // The transition is still in flight: the bar is the one that was committed.
+    // The transition is still in flight.
     expect(document.querySelector("[data-dev-toolbar]")).not.toBeNull();
 
     fireToggleShortcut();

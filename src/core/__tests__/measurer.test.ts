@@ -1,10 +1,6 @@
 /**
- * `domMeasurer` against a DOM that actually reports sizes, via
- * `src/test-utils/dom-layout.ts`, which patches the reads under test
- * (`clientWidth`, `offsetWidth`, `getComputedStyle`, `getBoundingClientRect`).
- * The published fake (`installToolbarLayout()`) can't serve here — it patches
- * no DOM read, so `domMeasurer` would just see jsdom's zeros — but it's still
- * used below for the one thing it does provide: a `ResizeObserver`.
+ * `domMeasurer` against patched DOM reads (`src/test-utils/dom-layout.ts`). The published
+ * `installToolbarLayout()` patches none, so it serves here only as a `ResizeObserver`.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { installToolbarLayout, cleanupToolbar } from "@nejcm/dev-toolbar/testing";
@@ -15,7 +11,6 @@ import { domMeasurer, ITEM_SELECTOR } from "../measurer";
 
 let patched: DomLayoutHandle | undefined;
 
-/** Installs the patching fixture for one test; the `afterEach` unpatches. */
 const patchLayout = (options: DomLayoutOptions): DomLayoutHandle => {
   patched = patchDomLayout(options);
   return patched;

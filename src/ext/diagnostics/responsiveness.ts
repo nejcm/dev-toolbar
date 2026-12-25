@@ -1,18 +1,6 @@
 /**
- * §3E — long-task and responsiveness observation. [dev-toolbar/ext/diagnostics]
- *
- * Monitors `longtask`, `event`, and `layout-shift` via `PerformanceObserver`
- * so "the page felt stuck" can be traced to whichever is the culprit.
- *
- * None of the three entry types is universally supported, and even feature
- * detection is unreliable (`supportedEntryTypes` isn't everywhere; `observe()`
- * throws on some engines, no-ops on others). So every count is `number | null`
- * — never report zero when the browser simply can't count them, since a false
- * "0" closes a bug report's line of investigation that "unknown" keeps open.
- *
- * Per §14.2: the observer callback is wrapped, and `observe()` is attempted
- * per entry type in its own `try` so one unsupported type doesn't cost the
- * others.
+ * Long-task and responsiveness observation. No engine supports all three entry types reliably, so
+ * every count is `number | null`: a false zero would close a line of investigation.
  */
 import { createRingBuffer, describeError, redact, redactUrl } from "../../runtime";
 import type { RedactOptions, RingBuffer } from "../../runtime";
@@ -26,7 +14,7 @@ import type {
   SupportState,
 } from "./types";
 
-/** The threshold that defines a long task, per the Long Tasks specification. */
+/** The Long Tasks specification's threshold. */
 export const LONG_TASK_THRESHOLD_MS = 50;
 
 export interface ResponsivenessOptions {
@@ -38,11 +26,7 @@ export interface ResponsivenessOptions {
   recentSize?: number;
   /** An `event` entry longer than this counts as slow, ms. Default `200`. */
   slowInteractionMs?: number;
-  /**
-   * Clock. Default `performance.now()`, falling back to `Date.now()`.
-   * Injectable so tests can drive it without fake timers, and so the
-   * reader's failure guard around `report()` is an actually-tested path.
-   */
+  /** Clock. Default `performance.now()`, falling back to `Date.now()`. */
   now?: () => number;
   /** Applied to every foreign string the monitor keeps: attribution and observer failures. */
   redactOptions?: RedactOptions;
@@ -75,19 +59,13 @@ interface TimedSample {
   entries?: number;
 }
 
-/**
- * Guarded so a hostile `performance.now` only costs the responsiveness
- * section, not the whole snapshot (an uncaught throw here would degrade the
- * entire capture to `failedSnapshot`).
- */
+/** A throw here would cost the whole snapshot, not just this section. */
 const defaultNow = (): number => {
   try {
     if (typeof performance !== "undefined" && typeof performance.now === "function") {
       return performance.now();
     }
-  } catch {
-    /* fall through to the wall clock */
-  }
+  } catch {}
   try {
     return Date.now();
   } catch {
@@ -95,7 +73,6 @@ const defaultNow = (): number => {
   }
 };
 
-/** The three entry types, and the field on the report each one feeds. */
 const LONG_TASK = "longtask";
 const EVENT = "event";
 const LAYOUT_SHIFT = "layout-shift";
@@ -113,7 +90,6 @@ interface EntryLike {
 const numberOr = (value: unknown, fallback: number): number =>
   typeof value === "number" && Number.isFinite(value) ? value : fallback;
 
-/** Masks one foreign field before it is joined to anything else (see `describeAttribution`). */
 const part = (value: string, options: RedactOptions | undefined): string => {
   try {
     return redact(value, options);
@@ -123,11 +99,8 @@ const part = (value: string, options: RedactOptions | undefined): string => {
 };
 
 /**
- * `TaskAttributionTiming` reduced to one line, or `null`. Fields come from the
- * host page's own markup, so they're foreign data: `containerSrc` gets
- * `redactUrl` explicitly, and the rest are masked individually before the
- * join (§11.3) — `redact()`'s anchored matching would find nothing in the
- * assembled sentence.
+ * `TaskAttributionTiming` as one line, or `null`. Each field is masked before the join: `redact()`
+ * would find nothing in the assembled sentence.
  */
 function describeAttribution(raw: unknown, options: RedactOptions | undefined): string | null {
   if (!Array.isArray(raw) || raw.length === 0) return null;
@@ -172,7 +145,7 @@ export function createResponsivenessMonitor(
   const longTasks = createRingBuffer<TimedSample>(historySize);
   const interactions = createRingBuffer<TimedSample>(historySize);
   const shifts = createRingBuffer<TimedSample>(historySize);
-  /** Maps non-zero ids to live samples so later entries fold into one slot. Removed on eviction. */
+  /** So later entries fold into one slot. Removed on eviction. */
   const byInteractionId = new Map<number, TimedSample>();
   /** Latest `at` each ring has evicted: inside the window, that ring's figures are partial. */
   const evictedAt = new Map<RingBuffer<TimedSample>, number>();
@@ -190,9 +163,8 @@ export function createResponsivenessMonitor(
         "were dropped once the history filled (historySize)."
       : "";
   /**
-   * Sticky false once an entry lacks a usable `interactionId`; an empty window cannot establish
-   * that the engine lacks the field. `reset()` preserves it because page capability does not
-   * change.
+   * Sticky false once an entry lacks a usable `interactionId`. `reset()` preserves it, because page
+   * capability does not change.
    */
   let groupingAvailable = true;
 
@@ -217,7 +189,7 @@ export function createResponsivenessMonitor(
       return;
     }
     if (entryType === EVENT) {
-      // Preserve `undefined`: `0` means "not part of an interaction", unlike an omitted id.
+      // `0` means "not part of an interaction", unlike an omitted id.
       const id =
         typeof entry.interactionId === "number" && Number.isFinite(entry.interactionId)
           ? entry.interactionId
@@ -257,8 +229,7 @@ export function createResponsivenessMonitor(
       return;
     }
     if (entryType === LAYOUT_SHIFT) {
-      // Per spec, a shift within 500ms of input is "expected" — counting it
-      // would make every dialog open look like a layout bug.
+      // Per the spec, a shift within 500ms of input is expected.
       if (entry.hadRecentInput === true) return;
       keep(shifts, { at, value: numberOr(entry.value, 0) });
     }
@@ -281,8 +252,7 @@ export function createResponsivenessMonitor(
       support[entryType] = "unavailable";
       return;
     }
-    // `supportedEntryTypes` is the only non-throwing way to ask, but it's absent
-    // on older engines — there, just try `observe()` and let the throw answer.
+    // Absent on older engines: there, let `observe()` throw.
     const supported = (Ctor as unknown as { supportedEntryTypes?: readonly string[] })
       .supportedEntryTypes;
     if (Array.isArray(supported) && !supported.includes(entryType)) {
@@ -291,7 +261,7 @@ export function createResponsivenessMonitor(
     }
     try {
       const observer = new Ctor((list) => {
-        // §14.2: nothing upstream catches a throw here, and it would recur per entry.
+        // Nothing upstream catches a throw here, and it would recur per entry.
         try {
           ingest(entryType, list.getEntries());
         } catch {
@@ -303,8 +273,7 @@ export function createResponsivenessMonitor(
       support[entryType] = "supported";
     } catch (error) {
       support[entryType] = "failed";
-      // The message reaches a `note`/ticket, so it is masked: `/runtime`'s
-      // describer reads it once, guarded, and masks it as prose.
+      // The message can reach a ticket.
       detail[entryType] = describeError(error, redactOptions).message;
     }
   };
@@ -379,8 +348,7 @@ export function createResponsivenessMonitor(
         note,
       };
     }
-    // Ingest groups non-zero ids by their longest entry, matching INP. Id-0 samples stay in
-    // `eventCount` but not interaction counts; missing ids remain one sample per entry.
+    // Id-0 samples stay in `eventCount` but not in the interaction counts.
     const samples = windowed(interactions, since);
     let count = 0;
     let entryCount = 0;
@@ -463,20 +431,14 @@ export function createResponsivenessMonitor(
       }
       observers = [];
       startedAt = null;
-      // A real restart constructs new buffered observers, so retained entries
-      // can replay into a new cycle. Clearing does not address StrictMode's
-      // double-invoke, and need not: buffered delivery is queued as a task, and
-      // StrictMode disconnects the first observers before that task runs.
+      // New buffered observers replay retained entries.
       longTasks.clear();
       interactions.clear();
       byInteractionId.clear();
       shifts.clear();
       evictedAt.clear();
-      // Restarting re-observes capability; `reset()` preserves it because one page's
-      // `interactionId` support does not change between windows.
       groupingAvailable = true;
-      // Leaving these at "supported" would make a post-teardown `report()`
-      // claim live observation over counts that had stopped moving.
+      // A report after teardown must not claim live observation.
       for (const entryType of [LONG_TASK, EVENT, LAYOUT_SHIFT]) {
         if (support[entryType] === "supported") support[entryType] = "stopped";
       }

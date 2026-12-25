@@ -111,7 +111,7 @@ describe("delay collector — Event Timing present", () => {
     expect(collector.read(clock.t).display).toBe("900 ms");
 
     clock.t = 6000;
-    // Nothing new arrived; the window simply moved past it.
+    // Nothing new arrived; the window moved past it.
     expect(collector.read(clock.t).status).toBe("pending");
     expect(collector.read(clock.t).display).toBe("\u2014");
     controller.abort();
@@ -119,9 +119,8 @@ describe("delay collector — Event Timing present", () => {
 
   it("uses the measured start time for buffered interactions", () => {
     /**
-     * Buffered entries were stamped with callback delivery time. A ten-minute-old
-     * interaction therefore appeared current and its sparkline point moved to the
-     * delivery timestamp.
+     * Regression: entries were stamped with callback delivery time, so a ten-minute-old interaction
+     * appeared current.
      */
     const observer = install({});
     const clock = { t: 600_000 };
@@ -138,8 +137,8 @@ describe("delay collector — Event Timing present", () => {
 
   it("clears buffered interactions when observation stops", () => {
     /**
-     * A real stop and restart creates a new buffered observer. Keeping the old
-     * ring let the browser's replay accumulate on top of dead samples.
+     * A restart creates a new buffered observer. Regression: its replay accumulated on top of the
+     * old ring.
      */
     const observer = install({});
     const clock = { t: 100 };
@@ -172,11 +171,8 @@ describe("delay collector — Event Timing present", () => {
   });
 
   it("masks each part of the target before joining them", () => {
-    // `id`/`className` are foreign DOM attributes, and `redact()` matches value
-    // shapes anchored to the whole string — so a credential-shaped `id` was
-    // findable on its own but not once `tag` was joined in front of it. A
-    // JWT-shaped id is exactly the shape that only an anchored matcher catches
-    // pre-join, which is why it's the fixture here.
+    // A credential-shaped `id` was findable on its own but not once `tag` was joined in front of
+    // it, because `redact()` is anchored.
     const observer = install({});
     const clock = { t: 0 };
     const collector = createDelayCollector();
@@ -263,11 +259,8 @@ describe("delay collector — Event Timing absent", () => {
 describe("delay collector — grouping by interactionId", () => {
   it("folds the entries of one interaction into a single record, INP-style", () => {
     /**
-     * One tap emits the three entries the spec gives an interactionId —
-     * pointerdown, pointerup and click — plus the compat mouse events, which
-     * get id 0. Counting entries made "Interactions seen" read 3 after one
-     * click; the spec's grouping makes it 1, with the interaction's duration
-     * being its *longest* entry.
+     * One tap emits three entries with an interactionId, plus compat mouse events with id 0. The
+     * spec's grouping makes that one interaction, as long as its longest entry.
      */
     const observer = install({});
     const collector = createDelayCollector();
@@ -297,9 +290,8 @@ describe("delay collector — grouping by interactionId", () => {
     const controller = new AbortController();
     collector.start(context(controller, { t: 0 }));
 
-    // The longer entry is delivered *second* but started *first*: the record's
-    // breakdown must follow the longest entry while its `at` moves back to the
-    // interaction's earliest start.
+    // Delivered second but started first: the breakdown follows the longest entry while `at` moves
+    // to the earliest start.
     observer.emit([
       entry({ interactionId: 3, name: "pointerup", startTime: 100, duration: 40 }),
       entry({
@@ -316,8 +308,7 @@ describe("delay collector — grouping by interactionId", () => {
     expect(detail["Worst (rolling window)"]).toBe("400 ms — pointerdown");
     expect(detail["Input delay"]).toBe("10.0 ms");
     expect(detail["Handler processing"]).toBe("350 ms");
-    // The record starts at the interaction's earliest entry, whatever order
-    // the entries arrived in.
+    // The interaction's earliest entry, whatever order they arrived in.
     expect((collector.diagnostics(0) as { worst: { at: number } }).worst.at).toBe(50);
     expect(collector.series.times.at(0)).toBe(100);
     expect(collector.series.times.at(1)).toBe(50);
@@ -358,8 +349,7 @@ describe("delay collector — grouping by interactionId", () => {
   });
 
   it("drops interactionId 0 entries, which the spec says are not interactions", () => {
-    // A slow `mouseover` handler is a real problem, but it is not an
-    // interaction and must not be reported as one.
+    // A slow `mouseover` handler is a real problem, but not an interaction.
     const observer = install({});
     const collector = createDelayCollector();
     const controller = new AbortController();
@@ -390,7 +380,7 @@ describe("delay collector — grouping by interactionId", () => {
     const view = collector.read(0);
     const detail = Object.fromEntries(view.detail);
     expect(view.display).toBe("320 ms");
-    // They cannot be grouped — they all share id 0 — so each is its own record.
+    // They all share id 0, so each is its own record.
     expect(detail["Interactions seen"]).toBe("0");
     expect(detail["Non-interaction entries kept"]).toBe("2");
     controller.abort();
@@ -418,9 +408,8 @@ describe("delay collector — grouping by interactionId", () => {
 
   it("holds the worst interaction even when a burst evicts it from the ring", () => {
     /**
-     * The ring is bounded, so a burst of interactions used to push the worst
-     * one out of it long before its window ended and the chip silently
-     * dropped to the burst's own maximum.
+     * Regression: a burst pushed the worst interaction out of the bounded ring long before its
+     * window ended.
      */
     const observer = install({});
     const collector = createDelayCollector({ historySize: 4, windowMs: 30_000 });
@@ -481,10 +470,8 @@ describe("delay collector — grouping by interactionId", () => {
 
   it("does not let a late, stale entry displace the held worst", () => {
     /**
-     * A buffered or straddling callback can deliver a long entry whose
-     * startTime is already outside the window. Promoting it dropped the held
-     * worst, `worstIn()` then filtered the stale record out by `at`, and the
-     * chip fell to whatever the bounded ring still held.
+     * Regression: a long entry that started before the window displaced the held worst and was then
+     * filtered out itself.
      */
     const observer = install({});
     const collector = createDelayCollector({ historySize: 4, windowMs: 5000 });
@@ -492,7 +479,7 @@ describe("delay collector — grouping by interactionId", () => {
     collector.start(context(controller, { t: 10_000 }));
 
     observer.emit([entry({ interactionId: 1, name: "click", duration: 900, startTime: 10_000 })]);
-    // A burst that evicts the worst interaction from the four-slot ring.
+    // Evicts the worst interaction from the four-slot ring.
     for (let id = 2; id <= 12; id += 1) {
       observer.emit([
         entry({ interactionId: id, name: "keydown", duration: 24, startTime: 10_000 + id }),
@@ -537,8 +524,7 @@ describe("delay collector — grouping by interactionId", () => {
       worst: null,
     });
 
-    // The same interactionId after a reset starts a new record rather than
-    // reviving the cleared one.
+    // The same interactionId after a reset starts a new record.
     observer.emit([entry({ interactionId: 1, duration: 96 })]);
     expect(Object.fromEntries(collector.read(0).detail)["Interactions seen"]).toBe("1");
     controller.abort();

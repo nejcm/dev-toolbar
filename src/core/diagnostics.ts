@@ -1,25 +1,13 @@
 import type { DevToolbarExtension, ExtensionDiagnostics } from "./contract";
 
 /**
- * The diagnostics aggregation — the P3 counterpart of `commands.ts`. Core
- * collects and renders nothing; it produces the roster and `/ext/diagnostics`
- * decides what to do with it. Two differences from `collectCommands`, both
- * consequences of what a snapshot is *for*:
- *
- * **Every present, non-hidden extension appears**, including ones with no
- * `diagnostics()` — a bug-report reader must be able to tell "had nothing to
- * say" apart from "blew up," and dropping either makes an incomplete snapshot
- * look complete.
- *
- * **A throw is data, not a log line.** Unlike `resolveExtensionCommands`
- * (which just warns), a `diagnostics()` throw is itself diagnostic
- * information, so the message travels in the entry, not only to a console.
+ * Unlike commands, every present extension appears and a throw is recorded, not only logged: a bug
+ * report must tell "had nothing to say" from "blew up".
  */
 
 /**
- * Reentrancy guard: an extension calling `api.getDiagnostics()` from inside
- * its own `diagnostics()` would otherwise recurse until the stack ends. The
- * nested call yields the empty roster.
+ * Stops an extension that calls `getDiagnostics()` from inside its own `diagnostics()` recursing
+ * forever.
  */
 let aggregating = false;
 
@@ -31,12 +19,8 @@ export function resetDiagnosticsWarnings(): void {
 }
 
 /**
- * Splits a thrown value into its name and message, **unjoined** — joining is
- * the reader's job, after masking each half (`ExtensionDiagnostics.error` in
- * `contract.ts` has the rule). Core cannot redact (may not import `/runtime`),
- * so it hands over the parts; `/runtime`'s `describeError()` is the shared
- * describer for everything outside core, and this stays only because of that
- * import rule.
+ * Name and message stay unjoined so the reader can mask each half. Not `/runtime`'s
+ * `describeError()`, because core may not import `/runtime`.
  */
 function describe(error: unknown): { name?: string; message: string } {
   try {
@@ -51,11 +35,7 @@ function describe(error: unknown): { name?: string; message: string } {
 }
 
 /**
- * One entry per present, non-hidden extension, in extension order.
- *
- * `hidden` means *this extension does not exist for this actor*, so a
- * snapshot that listed it — even as `absent` — would leak its existence into
- * a document headed off the machine.
+ * A hidden extension is left out entirely: listing it, even as `absent`, would leak that it exists.
  */
 export function collectDiagnostics(
   extensions: readonly DevToolbarExtension[],
@@ -63,7 +43,6 @@ export function collectDiagnostics(
   if (aggregating) {
     if (!warnedReentrant) {
       warnedReentrant = true;
-      // eslint-disable-next-line no-console
       console.error(
         "[dev-toolbar] getDiagnostics() was called from inside a diagnostics() " +
           "enumeration. The nested call returns nothing rather than recursing.",

@@ -142,8 +142,8 @@ describe("useSource", () => {
     const { rerender } = renderHook(
       ({ value }: { value: string | undefined }) => {
         useSource(source, value);
-        // Layout effects run in declaration order, before any passive effect. If
-        // `useSource` fell back to `useEffect` this would still see the previous value.
+        // Runs before any passive effect, so a `useSource` on `useEffect` would still show the
+        // previous value.
         useLayoutEffect(() => {
           seenInLayout.push(source.read());
         });
@@ -181,8 +181,8 @@ describe("useSource", () => {
   });
 
   it("never reads as absent across a StrictMode double mount", () => {
-    // The module-scope-mutable pattern reset its holder in a cleanup; StrictMode's
-    // mount → cleanup → mount then reported "nobody signed in" in between.
+    // Regression: resetting the holder in a cleanup reported "nobody signed in" during StrictMode's
+    // remount.
     const source = createSource<string | undefined>("stale");
     const seen: (string | undefined)[] = [];
     source.subscribe(() => seen.push(source.read()));

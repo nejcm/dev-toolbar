@@ -1,12 +1,4 @@
-/**
- * Non-React implementation for `/ext/agent`.
- *
- * The bridge publishes `ExtensionRuntimeApi` through a global and adds no
- * enumeration of its own, so hidden-extension behavior comes from
- * `getCommands()` and `getDiagnostics()`. Installation happens from
- * client-only `start(api)`, not at module evaluation, so importing this
- * module during SSR is inert.
- */
+/** Installs from `start(api)`, not at module evaluation, so importing this during SSR is inert. */
 import { describeError } from "../../runtime";
 import type { RedactOptions } from "../../runtime";
 import { readDiagnosticsRoster, redactForExport } from "@nejcm/dev-toolbar/kit";
@@ -28,21 +20,15 @@ import type {
 } from "../../core/contract";
 
 export interface AgentRuntimeOptions {
-  /** The `instanceId` of the `<DevToolbar>` this bridge is mounted in. Keys the registry. */
   instanceId: string;
-  /** Global name to install the registry at. */
   globalName: string;
-  /** When false, the handle carries no `runCommand` at all. */
   allowRun: boolean;
-  /** Extra `redact()` keys for consumer-supplied diagnostics. */
   extraKeys?: readonly string[];
-  /** Reported in the snapshot so a reader can branch on it. */
   contractVersion: number;
-  /** Optional off-page transport. Absent means the bridge opens no connection and stays only a global for a script already in the page. */
   report?: AgentReportOptions;
 }
 
-/** `globalThis`, or `null` where there isn't one (no `window` read, on purpose). */
+/** `globalThis`, or `null` where there isn't one. */
 function host(): Record<string, unknown> | null {
   return typeof globalThis === "undefined"
     ? null
@@ -50,7 +36,6 @@ function host(): Record<string, unknown> | null {
 }
 
 const warn = (message: string): void => {
-  // eslint-disable-next-line no-console -- the only channel an extension has.
   console.warn(`${AGENT_MARKER} ${message}`);
 };
 
@@ -64,11 +49,7 @@ function define(target: Record<string, unknown>, key: string, value: unknown): v
   });
 }
 
-/**
- * Mirrors core's `instanceHeightVariable` (`src/core/useHeightVariables.ts`).
- * Kept as a copy — extensions may import only types from core — so update
- * this regex if core's folding rule changes.
- */
+/** A copy of core's `instanceHeightVariable`: extensions import only types from core. */
 function heightVariableName(instanceId: string): string {
   return `--dev-toolbar-height-${instanceId.replace(/[^A-Za-z0-9_-]+/g, "_")}`;
 }
@@ -87,15 +68,8 @@ function toBarItem(element: Element): AgentBarItemView {
 }
 
 /**
- * **The only place this extension reads the DOM**, and it is deliberate:
- * position, density, colour scheme, the height variable and bar membership
- * are facts about the shell, which is core and has no extension to publish
- * them through `diagnostics()`. Everything else the bridge reports comes
- * from `api` — an extension's own markup is never scraped; it publishes
- * state instead.
- *
- * There is no document during SSR or in plain Node tests. An unmounted or
- * hidden toolbar has no root, so both return `mounted: false`.
+ * The only place this extension reads the DOM: these facts belong to core's shell, which has no
+ * `diagnostics()` to publish them.
  */
 export function readShell(instanceId: string): AgentShellView {
   const name = heightVariableName(instanceId);
@@ -112,8 +86,7 @@ export function readShell(instanceId: string): AgentShellView {
   };
   if (typeof document === "undefined" || document.documentElement === null) return empty;
 
-  // Match the instance id in JS rather than a CSS attribute selector, which
-  // would not escape it safely for every host.
+  // Matched in JS, because a CSS attribute selector would need the id escaped.
   const root = [...document.querySelectorAll(PART("root"))].find(
     (candidate) => candidate.getAttribute("data-dtb-instance") === instanceId,
   );
@@ -152,7 +125,6 @@ export function readShell(instanceId: string): AgentShellView {
   };
 }
 
-/** Flattens one command to data, omitting optional fields that are absent. */
 export function toCommandView(command: AnyToolbarCommand): AgentCommandView {
   const view: AgentCommandView = { id: command.id, label: command.label };
   if (command.description !== undefined) view.description = command.description;
@@ -164,9 +136,8 @@ export function toCommandView(command: AnyToolbarCommand): AgentCommandView {
 }
 
 /**
- * The registry object. A plain `instances` map plus a `default` accessor that
- * throws a message naming the ids to choose from — a guess would make the
- * second mounted toolbar an invisible source of wrong answers.
+ * `default` throws a message naming the ids: a guess would give wrong answers once a second toolbar
+ * mounts.
  */
 export function createAgentRegistry(): AgentRegistry {
   const instances: Record<string, AgentHandle> = {};
@@ -182,15 +153,13 @@ export function createAgentRegistry(): AgentRegistry {
               `there is no default. Pick one: instances[${JSON.stringify(ids[0])}].`,
       );
     },
-    // Non-enumerable: an enumerable throwing getter would make `{...registry}`,
-    // `Object.entries` and `JSON.stringify` throw too.
+    // An enumerable throwing getter would make `{...registry}` and `JSON.stringify` throw too.
     enumerable: false,
     configurable: true,
   });
   return registry as AgentRegistry;
 }
 
-/** True for an object this bridge (or another copy of it) installed. */
 function isAgentRegistry(value: unknown): value is AgentRegistry {
   if (value === null || typeof value !== "object") return false;
   const candidate = value as { protocolVersion?: unknown; instances?: unknown };
@@ -201,7 +170,7 @@ function isAgentRegistry(value: unknown): value is AgentRegistry {
   );
 }
 
-/** A command's throw as a value: `describeError()`'s halves, handed over unjoined. */
+/** `describeError()`'s halves, unjoined. */
 const threw = (error: unknown, options: RedactOptions): AgentRunResult => {
   const { name, message } = describeError(error, options);
   return name === undefined
@@ -209,7 +178,6 @@ const threw = (error: unknown, options: RedactOptions): AgentRunResult => {
     : { ok: false, reason: "threw", error: message, errorName: name };
 };
 
-/** Builds the handle for one mounted toolbar from the runtime API. */
 export function createAgentHandle(
   api: ExtensionRuntimeApi,
   options: AgentRuntimeOptions,
@@ -219,9 +187,8 @@ export function createAgentHandle(
     options.extraKeys === undefined ? {} : { extraKeys: options.extraKeys };
 
   /**
-   * A captured handle can outlive its registry entry, so every method checks
-   * `api.signal`. Reads throw because an empty snapshot is indistinguishable
-   * from a live toolbar with no state.
+   * A captured handle can outlive its registry entry. Reads throw, because an empty snapshot looks
+   * like a live, empty toolbar.
    */
   const assertLive = (verb: string): void => {
     if (!api.signal.aborted) return;
@@ -237,17 +204,14 @@ export function createAgentHandle(
   };
 
   /**
-   * Redact again on the way out; extensions must also redact at the source,
-   * this is defense in depth (belongs here since core may not import
-   * `/runtime`). The kit redacts each contribution at its own root, so **7**
-   * levels survive here, as in the bug-report JSON, and **4** in
-   * `runCommand("diagnostics.capture").result` (a second pass three levels
-   * down). All three numbers are pinned by `__tests__/phase2.test.tsx`.
+   * Defence in depth: extensions also redact at the source. Each pass costs depth, and the
+   * surviving levels are pinned by phase2.test.tsx.
    */
   const readDiagnostics = (): readonly ExtensionDiagnostics[] => {
     const roster = readDiagnosticsRoster(api, redactOptions);
     if (!roster.gathered) return [];
-    // The published status has no "unserialisable", so the value is tagged in place, as redact() tags.
+    // The published status has no "unserialisable", so the value is tagged in place, as redact()
+    // does.
     return roster.entries.map((entry) =>
       entry.status === "unserialisable"
         ? { id: entry.id, label: entry.label, status: "ok", data: "[unserialisable]" }
@@ -282,7 +246,7 @@ export function createAgentHandle(
       try {
         const outcome = await api.invokeCommand(id, input);
         if (!outcome.ok) return { ok: false, reason: "unknown-command" };
-        // Same boundary as diagnostics: redact, prove it serialises, omit an `undefined` result.
+        // Same boundary as diagnostics: redact, then prove it serialises.
         const exported = redactForExport(outcome.result, redactOptions);
         if (exported.status === "ok") return { ok: true, result: exported.value };
         if (exported.status === "absent") return { ok: true };
@@ -297,8 +261,7 @@ export function createAgentHandle(
 }
 
 /**
- * Installs a handle and returns an idempotent teardown. Refuses a foreign
- * global or duplicate `instanceId` rather than handing an agent the wrong
+ * Refuses a foreign global or a duplicate `instanceId` rather than handing an agent the wrong
  * toolbar.
  */
 export function installAgentBridge(
@@ -331,7 +294,7 @@ export function installAgentBridge(
   define(registry.instances as unknown as Record<string, unknown>, instanceId, handle);
   if (existing === undefined) define(scope, globalName, registry);
 
-  // Start reporting only after registration, so a refused bridge owns no timer.
+  // After registration, so a refused bridge owns no timer.
   const stopReporter =
     options.report === undefined ? null : startAgentReporter(handle, options.report);
 
@@ -343,7 +306,7 @@ export function installAgentBridge(
     if (registry.instances[instanceId] === handle) {
       delete registry.instances[instanceId];
     }
-    // An empty registry would falsely say that a toolbar is mounted.
+    // An empty registry would say that a toolbar is mounted.
     if (Object.keys(registry.instances).length === 0 && scope[globalName] === registry) {
       delete scope[globalName];
     }
