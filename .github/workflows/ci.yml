@@ -99,6 +99,24 @@ jobs:
       - name: Verify (format, typecheck, lint, unused code, build, package shape)
         run: bun run verify:static
 
+      # `examples/` sits outside every `verify` gate (own tsconfig/deps,
+      # excluded from vitest/oxlint/knip) — fine while the playground was
+      # manual-only, not once it grew plugins/devToolbarAgent.ts, the
+      # dev-server half of /ext/agent's reporter the README tells consumers to
+      # copy. `node --test` needs no build or install, and covers the
+      # malformed-body cases that once crashed the dev server.
+      - name: Test the playground's dev-server plugin
+        run: bun run test
+        working-directory: examples/playground
+
+      - name: Install the playground
+        run: bun install --frozen-lockfile
+        working-directory: examples/playground
+
+      - name: Typecheck the playground
+        run: bun run typecheck
+        working-directory: examples/playground
+
       # `require()` through the CommonJS build, typechecked under node16.
       # Must stay out of release.yml's credentialed job: code Jest loads can
       # mint the OIDC token, so `--ignore-scripts` there would not be enough.
@@ -249,25 +267,13 @@ jobs:
       - name: Set up job
         uses: ./.github/actions/setup-job
 
+      # No declarations: they are most of the build time, and only the playground
+      # typecheck reads them, which runs in `package`.
       - name: Build
-        run: bun run build
-
-      # `examples/` sits outside every `verify` gate (own tsconfig/deps,
-      # excluded from vitest/oxlint/knip) — fine while the playground was
-      # manual-only, not once it grew plugins/devToolbarAgent.ts, the
-      # dev-server half of /ext/agent's reporter the README tells consumers to
-      # copy. `node --test` needs no build or install, and covers the
-      # malformed-body cases that once crashed the dev server.
-      - name: Test the playground's dev-server plugin
-        run: bun run test
-        working-directory: examples/playground
+        run: bun run build --no-dts
 
       - name: Install the playground
         run: bun install --frozen-lockfile
-        working-directory: examples/playground
-
-      - name: Typecheck the playground
-        run: bun run typecheck
         working-directory: examples/playground
 
       # Bounded here because a composite action cannot set its own timeout,
