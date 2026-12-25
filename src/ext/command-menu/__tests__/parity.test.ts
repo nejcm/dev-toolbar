@@ -1,7 +1,6 @@
 /**
- * `src/ext/command-menu/runtime.ts` re-derives hotkey parsing rather than
- * value-importing `src/core/shortcut.ts` — that is only safe while the two
- * copies agree. This is the test that keeps them agreeing.
+ * `src/ext/command-menu/runtime.ts` re-derives hotkey parsing, because it can't value-import
+ * `src/core/shortcut.ts`. This keeps the two copies agreeing.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -28,10 +27,8 @@ const PRINTABLE_KEYS = Array.from({ length: 0x7e - 0x21 + 1 }, (_, index) =>
   String.fromCharCode(0x21 + index),
 );
 
-// Named keys `codeFor` resolves outside the printable-ASCII table — the old
-// hand-picked list covered these explicitly. A new *alias* in core's modifier
-// switch is undetectable by any closed chord list; only a new physical key or
-// CODES entry is caught structurally below.
+// Named keys `codeFor` resolves outside the printable-ASCII table. A new modifier alias in core
+// can't be detected by a closed list.
 const NAMED_KEYS = [
   "Mod+Enter",
   "Mod+Escape",
@@ -56,7 +53,7 @@ const PARSEABLE_CHORDS = CHORDS.filter((chord) => parseShortcut(chord) !== null)
 
 const key = (init: KeyboardEventInit) => new KeyboardEvent("keydown", init);
 
-/** Mirrors core's Mod rule so events are built independently of either parser. */
+/** Mirrors core's Mod rule, so events are built independently of either parser. */
 function resolveModifiers(
   parsed: NonNullable<ReturnType<typeof parseShortcut>>,
   apple: boolean,

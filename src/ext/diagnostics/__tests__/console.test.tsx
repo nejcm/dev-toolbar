@@ -1,10 +1,4 @@
-/**
- * The console and error tail (`plans/ecosystem-extensions.md` § 1B).
- *
- * Most tests execute the real patch rather than inspect a string: assertions
- * check what a recorder received, the global identity afterwards, and what a
- * nested log does.
- */
+/** Most tests execute the real patch rather than inspect a string. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act } from "@testing-library/react";
 import {
@@ -30,7 +24,6 @@ const mount = (options: DiagnosticsOptions = {}, neighbours = []) =>
     layout: { barWidth: 1200, itemWidth: 90 },
   });
 
-/** A started runtime, torn down by the caller. */
 const started = (options: DiagnosticsRuntimeOptions = {}) => {
   const runtime = createDiagnosticsRuntime(options);
   const stop = runtime.start(fakeExtensionApi().api);
@@ -39,8 +32,7 @@ const started = (options: DiagnosticsRuntimeOptions = {}) => {
 
 const entriesOf = (report: { entries: ConsoleTailEntry[] }) => report.entries.map((e) => e.message);
 
-// Restored after every test, so a teardown bug fails loudly instead of
-// poisoning the rest of the file.
+// Restored after every test, so a teardown bug doesn't poison the rest of the file.
 const REAL = { error: console.error, warn: console.warn, log: console.log };
 afterEach(() => {
   cleanupToolbar();
@@ -52,18 +44,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/* -------------------------------------------------------------------------- */
-/* The patch itself — the care list                                            */
-/* -------------------------------------------------------------------------- */
-
 describe("patching console", () => {
   it("restores console.error and console.warn by identity on unmount", () => {
     const original = console.error;
     const originalWarn = console.warn;
 
     const { unmount } = mount();
-    // Patched: identity actually changed, so the restore below is a claim
-    // about something.
     expect(console.error).not.toBe(original);
     expect(console.warn).not.toBe(originalWarn);
 
@@ -129,9 +115,7 @@ describe("patching console", () => {
   });
 
   it("does not record a log emitted from inside another console.error", () => {
-    // A third-party patch that logs while logging: without the depth guard
-    // this records twice, and a patch that logged unconditionally would not
-    // terminate at all.
+    // A third-party patch that logs while logging: without the depth guard this records twice.
     let depth = 0;
     const real = console.error;
     console.error = function reentrant(this: unknown, ...args: unknown[]) {
@@ -151,7 +135,6 @@ describe("patching console", () => {
 
     expect(entriesOf(runtime.tail())).toEqual(["outer"]);
     expect(runtime.tail().errors).toBe(1);
-    // Our wrapper was the outer one and stayed installed for the whole call.
     expect(outer).not.toBe(real);
   });
 
@@ -169,9 +152,8 @@ describe("patching console", () => {
 
     stop();
 
-    // Same rule as the /runtime fetch interceptor: somebody else is the outer
-    // wrapper now, and clobbering them back to `original` would silently
-    // uninstall their instrumentation.
+    // Somebody else is the outer wrapper now; restoring `original` would silently uninstall their
+    // instrumentation.
     expect(console.error).toBe(later);
     console.error("after teardown");
     expect(seen).toEqual([["after teardown"]]);
@@ -185,23 +167,18 @@ describe("patching console", () => {
     const patched = console.error;
     const second = started({ id: "second" });
 
-    // One patch, two recorders — not two stacked wrappers.
+    // One patch, two recorders.
     expect(console.error).toBe(patched);
     console.error("shared");
     expect(entriesOf(first.runtime.tail())).toEqual(["shared"]);
     expect(entriesOf(second.runtime.tail())).toEqual(["shared"]);
 
     first.stop();
-    // Still patched: the second recorder is still attached.
     expect(console.error).toBe(patched);
     second.stop();
     expect(console.error).toBe(original);
   });
 });
-
-/* -------------------------------------------------------------------------- */
-/* Opting out                                                                  */
-/* -------------------------------------------------------------------------- */
 
 describe("opting out", () => {
   it("patches neither method and contributes no commands with `console: false`", () => {
@@ -263,10 +240,6 @@ describe("opting out", () => {
   });
 });
 
-/* -------------------------------------------------------------------------- */
-/* What it captures                                                            */
-/* -------------------------------------------------------------------------- */
-
 describe("what it captures", () => {
   it("groups a repeated message instead of filling the ring with it", () => {
     console.error = () => {};
@@ -288,8 +261,8 @@ describe("what it captures", () => {
     console.error("one");
     console.error("two");
     console.error("three");
-    // The evicted message must leave the grouping map too, or it would come
-    // back as a repeat of an entry that no longer exists.
+    // The evicted message must leave the grouping map too, or it would return as a repeat of a
+    // missing entry.
     console.error("one");
     const report = runtime.tail();
     stop();
@@ -484,7 +457,7 @@ describe("hostile and unusual values", () => {
     console.error = (...args: unknown[]) => void seen.push(args);
     const { runtime, stop } = started();
 
-    // `redact()` passes a BigInt through and `JSON.stringify` throws on it.
+    // `JSON.stringify` throws on a BigInt.
     expect(() => console.error("balance", { amount: 1n })).not.toThrow();
     const report = runtime.tail();
     stop();
@@ -547,8 +520,7 @@ describe("hostile and unusual values", () => {
     expect(() => runtime.start(fakeExtensionApi().api)).not.toThrow();
     const report = runtime.tail();
 
-    // The window listeners still attached, so this is not "unavailable" —
-    // but neither console method is in `watching`, which is the honest claim.
+    // The window listeners still attached, so this is not "unavailable".
     expect(report.watching).toEqual(["window.error", "unhandledrejection"]);
     expect(globalThis.console).toBe(frozen);
     vi.unstubAllGlobals();
@@ -570,10 +542,6 @@ describe("hostile and unusual values", () => {
   });
 });
 
-/* -------------------------------------------------------------------------- */
-/* Redaction — the reason this can go in a ticket                              */
-/* -------------------------------------------------------------------------- */
-
 describe("redaction on the way in", () => {
   const capturedJson = (log: () => void, options: DiagnosticsRuntimeOptions = {}) => {
     console.error = () => {};
@@ -591,7 +559,6 @@ describe("redaction on the way in", () => {
     });
     expect(json).not.toContain("sess-abc-123");
     expect(json).toContain(REDACTED);
-    // The innocent half survives — this is redaction, not deletion.
     expect(json).toContain("ada");
   });
 
@@ -605,7 +572,7 @@ describe("redaction on the way in", () => {
   });
 
   it("masks a signed asset URL inside a stack frame", () => {
-    // The realistic leak: a CDN-signed bundle URL in every frame of a stack.
+    // The realistic leak: a signed bundle URL in every frame of a stack.
     const error = new Error("chunk failed");
     error.stack = [
       "Error: chunk failed",
@@ -623,8 +590,6 @@ describe("redaction on the way in", () => {
     const { snapshot, json } = capturedJson(() => void console.error(error));
 
     expect(json).not.toContain("hdr-secret-3");
-    // The message is reported, masked, in `message` — not smuggled in via the
-    // header line of `stack`.
     expect(snapshot.console.entries[0]?.message).toContain(REDACTED);
   });
 
@@ -639,9 +604,8 @@ describe("redaction on the way in", () => {
   });
 
   it("cannot mask a bare secret written into prose — the documented limit", () => {
-    // Pinned rather than wished away: `redact()` matches key names and whole
-    // value shapes, and "the password is hunter2" is neither. The panel shows
-    // the text before it is copied precisely because of this.
+    // Known limit, pinned: `redact()` matches key names and whole-value shapes, not prose. The
+    // panel shows the text before it is copied because of this.
     const { json } = capturedJson(() => {
       console.error("the password is hunter2");
     });
@@ -649,9 +613,8 @@ describe("redaction on the way in", () => {
   });
 
   it("cannot mask a credential inside a stack frame's function name — a documented limit", () => {
-    // Frame matching looks for URLs and whole-value shapes. `Bearer …` buried
-    // in an identifier is neither, and rewriting identifiers would destroy the
-    // one thing a stack is for.
+    // `Bearer …` inside an identifier is not masked: rewriting identifiers would make the stack
+    // useless.
     const error = new Error("boom");
     error.stack = ["Error: boom", "    at withBearer_frame_secret_2 (a.js:1:1)"].join("\n");
     const { json } = capturedJson(() => void console.error(error));
@@ -666,8 +629,7 @@ describe("redaction on the way in", () => {
       console.error(error);
       console.error(aggregate);
     });
-    // Absent rather than masked: nothing reads them, so nothing leaks and
-    // nothing is reported either.
+    // Absent rather than masked: nothing reads them.
     expect(json).not.toContain("cause-secret-8");
     expect(json).not.toContain("member-secret-9");
     expect(json).toContain("outer");
@@ -701,10 +663,6 @@ describe("redaction on the way in", () => {
   });
 });
 
-/* -------------------------------------------------------------------------- */
-/* The snapshot, the summary and the chip                                      */
-/* -------------------------------------------------------------------------- */
-
 describe("what the snapshot and the chip say", () => {
   it("folds the tail into the snapshot and into the rendered Markdown", () => {
     console.error = () => {};
@@ -731,7 +689,6 @@ describe("what the snapshot and the chip say", () => {
 
     expect(summary).toContain('"errors":1');
     expect(summary).toContain('"status":"capturing"');
-    // A roster read is not the place for redacted foreign text.
     expect(summary).not.toContain("private detail");
   });
 
@@ -740,9 +697,8 @@ describe("what the snapshot and the chip say", () => {
     const { runtime, stop } = started();
 
     console.error("logged during a render");
-    // Synchronously unchanged: React reports its own dev warnings through
-    // console.error *during render*, and writing to an external store there
-    // is what produces "cannot update a component while rendering".
+    // React logs dev warnings through console.error during render, where writing to an external
+    // store is not allowed.
     expect(runtime.store.peek().errors).toBe(0);
 
     await Promise.resolve();
@@ -799,10 +755,6 @@ describe("what the snapshot and the chip say", () => {
   });
 });
 
-/* -------------------------------------------------------------------------- */
-/* Leaks and lifecycle holes found by review — each test fails without its fix  */
-/* -------------------------------------------------------------------------- */
-
 describe("credentials the masking used to let through", () => {
   const captured = (log: () => void) => {
     console.error = () => {};
@@ -813,9 +765,8 @@ describe("credentials the masking used to let through", () => {
     return { report, json: JSON.stringify(report) };
   };
 
-  // Every delimiter that used to end a URL run. The mask landed *before* the
-  // secret and the secret stayed: `?token=[redacted]"LEAK_SECRET_123"`, which
-  // is worse than no mask at all, because the marker says it was handled.
+  // Every delimiter that used to end a URL run: the mask landed before the secret, and the secret
+  // stayed.
   it.each([
     ["double quote", '"'],
     ["single quote", "'"],
@@ -857,8 +808,8 @@ describe("credentials the masking used to let through", () => {
   });
 
   it("does not let an `@`-shaped Error name smuggle a credential through the header", () => {
-    // Regression: a name of `fake@host:1` used to match the old frame-shape
-    // test, so the header was kept verbatim, credential and all.
+    // Regression: a name of `fake@host:1` matched the old frame-shape test, so the header was kept
+    // verbatim.
     const error = new Error("Bearer LEAK_SECRET_123");
     error.name = "fake@host:1";
     const { json, report } = captured(() => void console.error(error));
@@ -879,8 +830,8 @@ describe("credentials the masking used to let through", () => {
   });
 
   it("keeps a stack from an engine whose frame shape it has never seen", () => {
-    // Regression: dropping down to the first "recognised" frame used to throw
-    // away a whole stack from an untaught engine.
+    // Regression: dropping to the first recognised frame threw away whole stacks from unknown
+    // engines.
     const { report } = captured(() => {
       console.error({
         name: "Error",
@@ -894,8 +845,8 @@ describe("credentials the masking used to let through", () => {
   });
 
   it("masks a credential-shaped Error name inside the stack header", () => {
-    // Regression: only the message half used to be substituted, so a
-    // credential-shaped `name` survived verbatim in the stack.
+    // Regression: only the message half was substituted, so a credential-shaped `name` survived in
+    // the stack.
     const error = new Error("ordinary message");
     error.name = "Bearer LEAK_SECRET_123";
     const { json, report } = captured(() => void console.error(error));
@@ -906,9 +857,8 @@ describe("credentials the masking used to let through", () => {
   });
 
   it("masks a credential-shaped Error name nested deeper than the leaf walk goes", () => {
-    // `redactOptions.maxDepth: 24` keeps the object; the leaf walk stops at 8
-    // and used to hand back the rest of the branch untouched, so `name` went
-    // into the JSON verbatim. An unwalked branch is `[truncated]` now.
+    // `redactOptions.maxDepth: 24` keeps the object, but the leaf walk stops at 8: an unwalked
+    // branch must be `[truncated]`.
     const error = new Error("boom");
     error.name = "Bearer LEAK_SECRET_123";
     let nested: unknown = error;
@@ -925,8 +875,7 @@ describe("credentials the masking used to let through", () => {
   });
 
   it("masks a credential-shaped Error name reached through a logged object", () => {
-    // `redact()` keeps `name` verbatim — reasonably, since a name is normally
-    // `TypeError`. The string this module *builds* out of it is masked here.
+    // `redact()` keeps `name` verbatim; the string this module builds out of it is masked here.
     const error = new Error("boom");
     error.name = "Bearer LEAK_SECRET_123";
     const { json } = captured(() => void console.error({ error }));
@@ -935,9 +884,8 @@ describe("credentials the masking used to let through", () => {
   });
 
   it("reads each property of a hostile error exactly once", () => {
-    // The classic check-then-use hole: answer with a string until the type
-    // check has passed, then with a `Date` whose `toISOString()` is the
-    // credential. One read has no second answer.
+    // Check-then-use: answers with a string until the type check passed, then with a hostile
+    // `Date`. One read has no second answer.
     let reads = 0;
     const hostile = {
       name: "Error",
@@ -985,13 +933,8 @@ describe("credentials the masking used to let through", () => {
   });
 });
 
-/* -------------------------------------------------------------------------- */
-/* The header, proved through both renderers                                   */
-/* -------------------------------------------------------------------------- */
-
-// Executed through both `renderJson` and `renderMarkdown` off a real captured
-// snapshot, never a hand-built string — three masking mechanisms leaked past
-// tests that asserted on an intermediate string's shape instead.
+// Off a real captured snapshot, never a hand-built string: three masking mechanisms leaked past
+// tests that asserted on an intermediate string.
 describe("what reaches a pasted ticket", () => {
   const rendered = (log: () => void) => {
     console.error = () => {};
@@ -1003,7 +946,6 @@ describe("what reaches a pasted ticket", () => {
     return { json: renderJson(snapshot), markdown: renderMarkdown(snapshot) };
   };
 
-  /** The `stack` field of the first tail entry, out of the rendered JSON. */
   const snapshotStack = (json: string): string =>
     (JSON.parse(json) as { console: { entries: { stack: string | null }[] } }).console.entries[0]
       ?.stack ?? "";
@@ -1021,9 +963,8 @@ describe("what reaches a pasted ticket", () => {
   });
 
   it("masks a credential the message splits across a newline", () => {
-    // The line-by-line stack masking could not see this one: it split the
-    // stack on "\n" first, so the header became "Error: Bearer" and the
-    // secret became a line of its own, and neither is a credential by itself.
+    // Splitting the stack on "\n" first would leave the secret on a line of its own, where it isn't
+    // a credential shape.
     bothMask(() => void console.error(new Error("Bearer\nLEAK_SECRET_123")));
   });
 
@@ -1059,7 +1000,6 @@ describe("what reaches a pasted ticket", () => {
     const error = new Error("Bearer LEAK_SECRET_123");
     error.name = "fake@host:1";
     bothMask(() => void console.error(error));
-    // And the header is still there, masked, rather than dropped by shape.
     const { markdown } = rendered(() => {
       const again = new Error("Bearer LEAK_SECRET_123");
       again.name = "fake@host:1";
@@ -1069,9 +1009,7 @@ describe("what reaches a pasted ticket", () => {
   });
 
   it("leaves ordinary prose alone — `redact()` never sees a sentence any more", () => {
-    // The run pass this replaced asked `redact()` about every word and every
-    // adjacent pair, so "the token expired" came back as
-    // "the token [redacted]". Only whole values are judged now.
+    // Regression: judging every word pair turned "the token expired" into "the token [redacted]".
     const { json, markdown } = rendered(() => void console.error("the token expired"));
     expect(json).toContain("the token expired");
     expect(markdown).toContain("the token expired");
@@ -1079,9 +1017,7 @@ describe("what reaches a pasted ticket", () => {
   });
 
   it("masks a credential in the Error `name` through both renderers", () => {
-    // Executed off a real captured snapshot, because the stack is what the
-    // ticket carries: the name half of the header used to reach `renderJson`
-    // and `renderMarkdown` intact under a masked message.
+    // The name half of the header used to reach both renderers intact.
     bothMask(() => {
       const error = new Error("ordinary message");
       error.name = "Bearer LEAK_SECRET_123";
@@ -1090,8 +1026,8 @@ describe("what reaches a pasted ticket", () => {
   });
 
   it("does not leak the second half of an overlapping name and message", () => {
-    // Regression: substitution rewrote the name first, which corrupted the
-    // text the message replacement needed to match, leaking the nonce.
+    // Regression: rewriting the name first corrupted the text the message replacement had to match,
+    // leaking the nonce.
     const error = new Error('Digest realm="Bearer A",nonce="FULL_SECRET_123"');
     error.name = "Bearer A";
     const { json, markdown } = rendered(() => void console.error(error));
@@ -1102,9 +1038,8 @@ describe("what reaches a pasted ticket", () => {
   });
 
   it("does not leak the suffix of a message whose prefix is also the name", () => {
-    // The same overlap the other way round: replacing `Bearer A` first turns
-    // `Bearer A_LONG_SECRET_123` into `Bearer [redacted]_LONG_SECRET_123` —
-    // the secret's tail intact beside a marker claiming it was handled.
+    // The same overlap the other way: replacing `Bearer A` first leaves the secret's tail beside a
+    // mask.
     const error = new Error("Bearer A_LONG_SECRET_123");
     error.name = "Bearer A";
     const { json, markdown } = rendered(() => void console.error(error));
@@ -1115,8 +1050,7 @@ describe("what reaches a pasted ticket", () => {
   });
 
   it("does not double-substitute a custom mask that is itself credential-shaped", () => {
-    // Regression: a custom `mask: "Bearer A"` used to get masked again on the
-    // way through the stack, compounding into `Bearer Bearer A`.
+    // Regression: a custom `mask: "Bearer A"` was masked again on the way through the stack.
     console.error = () => {};
     const { runtime, stop } = started({ redactOptions: { mask: "Bearer A" } });
     console.error(new Error("Bearer LEAK_SECRET_123"));
@@ -1132,7 +1066,6 @@ describe("what reaches a pasted ticket", () => {
 
   it("leaves an ordinary TypeError stack alone", () => {
     const { json, markdown } = rendered(() => {
-      // A real TypeError from a real throw, not a hand-built string.
       try {
         (undefined as unknown as { nope: () => void }).nope();
       } catch (thrown) {
@@ -1157,8 +1090,7 @@ describe("what reaches a pasted ticket", () => {
   });
 
   it("masks the header of a message-only error, whose name the engine supplied", () => {
-    // Regression: V8 writes `Error:` itself for an absent/empty `name`, which
-    // neither `${name}: ${message}` nor `${message}` alone would match.
+    // Regression: V8 writes `Error:` itself for an empty `name`, which neither header form matches.
     const emptied = new Error("Bearer LEAK_SECRET_123");
     emptied.name = "";
     bothMask(() => void console.error(emptied));
@@ -1167,8 +1099,7 @@ describe("what reaches a pasted ticket", () => {
     (undefinedName as unknown as { name: unknown }).name = undefined;
     bothMask(() => void console.error(undefinedName));
 
-    // And the shape with no `name` property at all — a hand-built or
-    // cross-realm error-like object.
+    // No `name` property at all: a hand-built or cross-realm error-like object.
     bothMask(() => {
       console.error({
         message: "Bearer LEAK_SECRET_123",
@@ -1254,9 +1185,8 @@ describe("what reaches a pasted ticket", () => {
   });
 
   it("masks every copy of a header the stack repeats, not only the first", () => {
-    // Regression: removing one leading header sent the second copy to
-    // whole-value masking, which cannot see a credential inside a longer
-    // string, so it reached both renderers verbatim.
+    // Regression: removing one leading header sent the second copy to whole-value masking, which
+    // can't see it.
     const { json, markdown } = rendered(() => {
       const error = new Error("Bearer LEAK_SECRET_123");
       error.stack =
@@ -1285,9 +1215,8 @@ describe("what reaches a pasted ticket", () => {
   });
 
   it("cannot mask a credential embedded in prose — the documented limit", () => {
-    // Documented limit: "failed: token Bearer …" is a sentence containing a
-    // credential, not a credential itself, so `redact()`'s anchored matching
-    // misses it in the message. The stack opts into substring matching.
+    // Documented limit: `redact()` misses a credential inside a sentence in the message. The stack
+    // opts into substring matching.
     const { json, markdown } = rendered(() => {
       console.error(new Error("failed: token Bearer LEAK_SECRET_123"));
     });
@@ -1320,8 +1249,7 @@ describe("installing over a hostile console", () => {
     });
 
     const tail = createConsoleTail({ windowErrors: false, rejections: false });
-    // It used to throw out of `start()` — after `error` was patched and before
-    // any teardown was registered for it.
+    // Regression: it threw out of `start()` with `error` patched and no teardown registered.
     expect(() => tail.start()).not.toThrow();
     expect(console.error).not.toBe(original.error);
     expect(tail.report().watching).toEqual(["console.error"]);
@@ -1361,17 +1289,15 @@ describe("installing over a hostile console", () => {
   });
 
   it("keeps the teardown for a patch it cannot read back", () => {
-    // A setter stores the wrapper while the getter throws once, then recovers.
-    // Regression: discarding the handle here left the wrapper on for good.
+    // The getter throws once after the wrapper is stored, then recovers. Regression: discarding the
+    // handle left the wrapper on for good.
     const original = console.error;
     let stored: unknown = original;
     let thrown = false;
     Object.defineProperty(console, "error", {
       configurable: true,
       get() {
-        // Fails once, on the first read *after* something was stored — the
-        // read-back, however many reads the implementation took to get there —
-        // and works from then on.
+        // Fails on the first read after something was stored, however many reads that took.
         if (!thrown && stored !== original) {
           thrown = true;
           throw new Error("error getter failed");
@@ -1396,14 +1322,12 @@ describe("installing over a hostile console", () => {
 
     expect(report.status).toBe("unavailable");
     expect(report.watching).toEqual([]);
-    // The wrapper is gone, not stranded on the console for the page's life.
     expect(afterStop).toBe(original);
   });
 
   it("does not wrap its own wrapper when a second tail starts behind an unreadable read-back", () => {
-    // Regression: an unverified patch used to be handed out unregistered, so a
-    // second tail wrapped it again and teardown stranded the abandoned inner
-    // wrapper for the page's life. Registered-but-unverified fixes that.
+    // Regression: an unverified patch was handed out unregistered, so a second tail wrapped it
+    // again and teardown stranded the inner wrapper.
     const original = console.error;
     let stored: unknown = original;
     let thrown = false;
@@ -1426,7 +1350,7 @@ describe("installing over a hostile console", () => {
     const second = createConsoleTail({ warn: false, windowErrors: false, rejections: false });
     second.start();
     const secondReport = second.report();
-    // One wrapper, not two: the second tail adopted the first tail's patch.
+    // The second tail adopted the first tail's patch.
     const live = stored;
     (console.error as (...args: unknown[]) => void)("boom");
     const captured = entriesOf(second.report());
@@ -1440,18 +1364,16 @@ describe("installing over a hostile console", () => {
       value: original,
     });
 
-    // The read-back that threw during installation succeeds for the second
-    // tail, so it watches the wrapper that is already there.
+    // The read-back succeeds for the second tail.
     expect(secondReport.watching).toEqual(["console.error"]);
     expect(captured).toEqual(["boom"]);
     expect(live).not.toBe(original);
-    // The whole point: the console is the app's again, not a stranded wrapper.
     expect(afterStop).toBe(original);
   });
 
   it("shares the wrapper it already installed when the page returns to a console", () => {
-    // Regression: registration used to be one entry per method regardless of
-    // console, so a tail on A after one on B wrapped A's method a second time.
+    // Regression: registration was one entry per method regardless of console, so a tail on A after
+    // one on B wrapped A twice.
     const seenByA: string[] = [];
     const A = { error: (...args: unknown[]) => seenByA.push(args.join(" ")), warn() {}, log() {} };
     const B = { error() {}, warn() {}, log() {} };
@@ -1482,10 +1404,8 @@ describe("installing over a hostile console", () => {
     second.stop();
 
     expect(firstReport.status).toBe("capturing");
-    // Both tails on A record it, once each — one wrapper, two listeners.
     expect(entriesOf(firstReport)).toEqual(["hello from A"]);
     expect(entriesOf(thirdReport)).toEqual(["hello from A"]);
-    // And the app's own method still saw it exactly once.
     expect(seenByA).toEqual(["hello from A"]);
     expect(whileThirdOwnsIt).not.toBe(originalA);
     expect(afterBothStopped).toBe(originalA);
@@ -1493,8 +1413,8 @@ describe("installing over a hostile console", () => {
   });
 
   it("patches again once `globalThis.console` is a different object", () => {
-    // Regression: reusing a registration made for the old console object made
-    // every later tail inherit its stale `verified: false`.
+    // Regression: every later tail inherited the stale `verified: false` of a replaced console
+    // object.
     const frozen = Object.freeze({ error: () => {}, warn: () => {}, log: () => {} });
     vi.stubGlobal("console", frozen);
     const onFrozen = createConsoleTail({ windowErrors: false, rejections: false });
@@ -1516,18 +1436,12 @@ describe("installing over a hostile console", () => {
   });
 });
 
-/* -------------------------------------------------------------------------- */
-/* Losing the patch, and saying so                                             */
-/* -------------------------------------------------------------------------- */
-
-// Proves the claim drops, not that anything re-patches: a tail no longer
-// installed reports `unavailable` with an empty `watching`.
+// Proves the claim drops, not that anything re-patches.
 describe("a patch that stopped being live", () => {
   const soloConsole = { warn: false, windowErrors: false, rejections: false } as const;
 
   it("re-verifies on every attach, so a replaced method disables new tails visibly", () => {
-    // Regression: only a previously-unverified registration was re-checked, so
-    // replacing `A.error` between two tails left both reporting `capturing`.
+    // Regression: replacing `A.error` between two tails left both reporting `capturing`.
     const seen: string[] = [];
     const A = { error: (...args: unknown[]) => seen.push(args.join(" ")), warn() {}, log() {} };
     vi.stubGlobal("console", A);
@@ -1536,7 +1450,6 @@ describe("a patch that stopped being live", () => {
     first.start();
     expect(first.report().status).toBe("capturing");
 
-    // Somebody else replaces the method. Same console object, different function.
     const replacement = vi.fn();
     A.error = replacement;
 
@@ -1551,7 +1464,6 @@ describe("a patch that stopped being live", () => {
     vi.unstubAllGlobals();
 
     expect(replacement).toHaveBeenCalledWith("boom");
-    // Neither tail saw it, and neither says it did.
     expect(entriesOf(firstReport)).toEqual([]);
     expect(entriesOf(secondReport)).toEqual([]);
     expect(firstReport.status).toBe("unavailable");
@@ -1566,9 +1478,7 @@ describe("a patch that stopped being live", () => {
   });
 
   it("stops claiming `capturing` once `globalThis.console` is another object", () => {
-    // Executed: a tail started on A, then `globalThis.console = B`. Nothing is
-    // re-patched — that would be patching consoles nobody asked us to — but
-    // the status is re-derived, so the stale claim is gone.
+    // Nothing is re-patched when `globalThis.console` is swapped, but the status is re-derived.
     const A = { error: () => {}, warn() {}, log() {} };
     const originalA = A.error;
     const fromB = vi.fn();
@@ -1590,14 +1500,12 @@ describe("a patch that stopped being live", () => {
     expect(report.status).toBe("unavailable");
     expect(report.watching).toEqual([]);
     expect(report.note).toContain("no longer the live one");
-    // Nothing stranded: A's method is restorable by identity and restored.
     expect(A.error).toBe(originalA);
   });
 
   it("keeps the counts it actually observed when the console is swapped away", () => {
-    // A count is a claim about what was watched, and it survives the watch
-    // ending — the same reason `"stopped"` reports its counts. What may never
-    // read as zero is a tail that never watched anything.
+    // A count survives the watch ending, as `"stopped"` does. Only a tail that never watched may
+    // not read as zero.
     const A = { error: () => {}, warn() {}, log() {} };
     vi.stubGlobal("console", A);
     const tail = createConsoleTail(soloConsole);
@@ -1614,9 +1522,7 @@ describe("a patch that stopped being live", () => {
   });
 
   it("still reports `capturing` while the window listeners are the only live source", () => {
-    // The re-derivation may not turn a working tail into `unavailable`: a
-    // frozen console leaves the two `window` listeners, which are held by
-    // reference and removed by identity, so they stay live until teardown.
+    // A frozen console leaves the two `window` listeners live, so this isn't `unavailable`.
     const frozen = Object.freeze({ error: () => {}, warn: () => {}, log: () => {} });
     vi.stubGlobal("console", frozen);
     const tail = createConsoleTail({});
@@ -1630,9 +1536,8 @@ describe("a patch that stopped being live", () => {
   });
 
   it("wraps its own wrapper behind a transparent Proxy — the documented limit", () => {
-    // A `new Proxy(A, {})` is a distinct object, so it is a distinct WeakMap
-    // key addressing the same underlying property. No key can tell it from
-    // its target, so this is measured and documented rather than fixed.
+    // Known limit: a `new Proxy(A, {})` is a distinct WeakMap key for the same property, and
+    // nothing can tell it from its target.
     const seen: string[] = [];
     const A = { error: (...args: unknown[]) => seen.push(args.join(" ")), warn() {}, log() {} };
     const originalA = A.error;
@@ -1649,24 +1554,22 @@ describe("a patch that stopped being live", () => {
     const firstReport = first.report();
     const secondReport = second.report();
 
-    // Inner-first teardown, which is what strands a wrapper.
+    // Inner-first teardown is what strands a wrapper.
     first.stop();
     second.stop();
     const afterBoth = A.error;
     vi.unstubAllGlobals();
 
-    // Tail 2 wrapped tail 1's wrapper, and the shared depth guard silences the
-    // inner one, so only tail 2 captured.
+    // The shared depth guard silences the inner wrapper, so only tail 2 captured.
     expect(entriesOf(secondReport)).toEqual(["through both wrappers"]);
     expect(entriesOf(firstReport)).toEqual([]);
-    // Tail 1 at least says so: the console it patched is not the live one.
+    // The console tail 1 patched is not the live one.
     expect(firstReport.status).toBe("unavailable");
     expect(secondReport.status).toBe("capturing");
-    // The app's own method still ran, exactly once.
     expect(seen).toEqual(["through both wrappers"]);
-    // And the cost: tail 1's wrapper is stranded on A for the page's life.
+    // The cost: tail 1's wrapper is stranded on A for the page's life.
     expect(afterBoth).not.toBe(originalA);
-    // Stranded, but still forwarding — the app's logging is not lost.
+    // Stranded, but still forwarding.
     (afterBoth as (...args: unknown[]) => void)("after teardown");
     expect(seen).toEqual(["through both wrappers", "after teardown"]);
   });
@@ -1684,7 +1587,6 @@ describe('what "newest" and "stopped" mean', () => {
     // `report(1)` promises the newest grouped entry, and "old" just happened.
     expect(entriesOf(tail.report(1))).toEqual(["old"]);
     console.error("third");
-    // The entry that fell off is the one nothing has repeated.
     expect(entriesOf(tail.report())).toEqual(["third", "old"]);
     tail.stop();
   });
@@ -1696,7 +1598,6 @@ describe('what "newest" and "stopped" mean', () => {
     tail.stop();
     const report = tail.report();
 
-    // "Watched and saw none" is a different claim from "never watched".
     expect(report.status).toBe("unavailable");
     expect(report.errors).toBeNull();
     expect(report.warnings).toBeNull();
@@ -1706,8 +1607,8 @@ describe('what "newest" and "stopped" mean', () => {
 
 describe("publishing the chip's counts", () => {
   it("does not feed itself through the toolbar's own error logging", async () => {
-    // Regression: a throwing subscriber's async re-log used to climb —
-    // measured at four captured errors and three notifications from one log.
+    // Regression: a throwing subscriber's async re-log climbed: four errors and three notifications
+    // from one log.
     console.error = () => {};
     const { runtime, stop } = started();
     let notifications = 0;
@@ -1728,9 +1629,8 @@ describe("publishing the chip's counts", () => {
   });
 
   it("does not feed itself through the throttle's trailing edge either", async () => {
-    // Regression: the guard only sat around `store.set()`, so the throttle's
-    // later trailing-edge publish went round again — measured at five
-    // notifications and seven captured errors from two logs.
+    // Regression: the guard only covered `store.set()`, so the throttle's trailing publish went
+    // round again.
     console.error = () => {};
     const { runtime, stop } = started();
     let notifications = 0;
@@ -1750,7 +1650,6 @@ describe("publishing the chip's counts", () => {
     const captured = runtime.tail().errors;
     stop();
 
-    // Recorded reports publish nothing, so it stops here rather than looping.
     expect(notifications).toBeLessThanOrEqual(2);
     expect(captured).toBeLessThanOrEqual(4);
   });
@@ -1762,7 +1661,6 @@ describe("publishing the chip's counts", () => {
     runtime.store.subscribe(() => void (notifications += 1));
 
     console.error("boom");
-    // Disposed before the queued microtask runs.
     stop();
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
@@ -1792,7 +1690,7 @@ describe("publishing the chip's counts", () => {
     first.stop();
     second.stop();
 
-    // Measured before the guard was shared: 11 notifications and 23 errors each per second, unbounded.
+    // Before the guard was shared, this was unbounded.
     expect(Math.max(...notifications)).toBeLessThanOrEqual(1);
     expect(Math.max(...captured.map(Number))).toBeLessThanOrEqual(3);
   });
@@ -1808,7 +1706,7 @@ describe("publishing the chip's counts", () => {
     await Promise.resolve();
     console.error("two");
     await Promise.resolve();
-    // The second count is booked on the throttle's trailing edge, not yet published.
+    // The second count is booked on the throttle's trailing edge.
     expect(runtime.store.peek().errors).toBe(2);
     expect(runtime.store.getSnapshot().errors).toBe(1);
     stop();
@@ -1842,17 +1740,12 @@ describe("publishing the chip's counts", () => {
   });
 });
 
-/* -------------------------------------------------------------------------- */
-/* Re-entrancy through core's own ExtensionBoundary                            */
-/* -------------------------------------------------------------------------- */
-
 describe("ExtensionBoundary re-entrancy", () => {
   it("records a crashing panel's log once and does not recurse through it", async () => {
     const seen: unknown[][] = [];
     let calls = 0;
-    // The app's own logging pipeline logs while logging — a breadcrumb shim, a
-    // console mirror, a second devtool. That nested call must reach the real
-    // console and must not enter the tail.
+    // The app's own pipeline logs while logging. The nested call must reach the real console but
+    // not the tail.
     console.error = function recorder(...args: unknown[]) {
       seen.push(args);
       calls += 1;
@@ -1869,15 +1762,12 @@ describe("ExtensionBoundary re-entrancy", () => {
       layout: { barWidth: 1200, itemWidth: 90 },
     });
 
-    // Core's boundary calls console.error by design, from inside a React
-    // commit, while our patch is live. If the guard were missing this either
-    // records the same crash repeatedly or never returns.
+    // Core's boundary calls console.error from inside a React commit while our patch is live.
     act(() => toolbar.openPanel("boom"));
     await act(async () => {
       await Promise.resolve();
     });
 
-    // The app's console still received the boundary's log.
     const boundaryLogs = seen.filter((args) =>
       String(args[0]).includes('extension "boom" crashed'),
     );
@@ -1888,13 +1778,10 @@ describe("ExtensionBoundary re-entrancy", () => {
     const crash = report.entries.filter((entry) => entry.message.includes('"boom" crashed'));
     expect(crash).toHaveLength(1);
     expect(crash[0]?.count).toBe(1);
-    // The mirrored log went to the real console and nowhere else.
     expect(seen.some((args) => args[0] === "[app] mirrored")).toBe(true);
     expect(report.entries.some((entry) => entry.message.includes("[app] mirrored"))).toBe(false);
-    // Bounded: a recursing patch would produce hundreds of these, or blow the
-    // stack before it got here.
+    // A recursing patch would produce hundreds.
     expect(report.errors).toBeLessThan(10);
-    // The failure is visible where a bug report will find it.
     expect(
       toolbar.item("diagnostics")?.querySelector('[data-dtb-part="diag-errors"]'),
     ).not.toBeNull();

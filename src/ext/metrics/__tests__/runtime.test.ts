@@ -38,7 +38,7 @@ const memory = () =>
 describe("metrics runtime", () => {
   it("exists before start(api), because slots render before effects do", () => {
     const runtime = createMetricsRuntime({ collectors: [memory()] });
-    // No start() yet — and the store still has a renderable snapshot.
+    // No start() yet.
     const snapshot = runtime.store.getSnapshot();
     expect(snapshot.order).toEqual(["memory"]);
     expect(snapshot.views.memory.status).toBe("pending");
@@ -57,7 +57,7 @@ describe("metrics runtime", () => {
       runtime.store.subscribe(listener);
       runtime.start(harness.api);
       listener.mockClear();
-      // Four seconds of ticks over an unsupported metric: nothing to say.
+      // Four seconds of ticks over an unsupported metric.
       vi.advanceTimersByTime(4000);
       expect(listener).not.toHaveBeenCalled();
       harness.controller.abort();
@@ -86,7 +86,7 @@ describe("metrics runtime", () => {
       );
       await new Promise((resolve) => setTimeout(resolve, 0));
 
-      // 50 lifecycle events (25 starts, 25 ends) behind a 500 ms throttle.
+      // 50 lifecycle events behind a 500 ms throttle.
       expect(listener.mock.calls.length).toBeLessThanOrEqual(2);
       expect(runtime.store.peek().requests.length).toBe(25);
       harness.controller.abort();
@@ -157,9 +157,8 @@ describe("metrics runtime", () => {
       dispose();
       first.controller.abort();
 
-      // React remounts with a fresh api. Everything must work again — an
-      // earlier version destroyed the store on that first cleanup and froze
-      // the chips for the rest of the page's life.
+      // Regression: the store was destroyed on the first cleanup, which froze the chips after a
+      // remount.
       const second = api();
       runtime.start(second.api);
       listener.mockClear();
@@ -191,8 +190,7 @@ describe("metrics runtime", () => {
   });
 
   it("keeps page-URL credentials out of the diagnostics dump", () => {
-    // jsdom is configured at http://localhost:3000/; give it the OAuth
-    // implicit-flow shape, which is a credential sitting in the address bar.
+    // The OAuth implicit-flow shape: a credential in the address bar.
     const original = window.location.href;
     window.history.replaceState({}, "", "/callback?access_token=hunter2&state=xyz");
     try {
@@ -222,8 +220,7 @@ describe("metrics runtime", () => {
 
       const dump = JSON.stringify(runtime.diagnostics());
       expect(dump).not.toContain("hunter2");
-      // Literal, even though it was masked inside a query parameter: a
-      // URL-safe mask goes into a URL unencoded.
+      // A URL-safe mask goes into a query unencoded.
       expect(dump).toContain(REDACTED);
       harness.controller.abort();
     } finally {
@@ -325,8 +322,7 @@ describe("publication guarantees", () => {
     runtime.store.destroy();
   };
 
-  // The bar chip paints label, title, severity, hint and display; the panel
-  // section adds unit, status, the Sparkline label and the detail rows.
+  // The bar chip paints label, title, severity, hint and display; the panel adds the rest.
   it.each([
     ["status", "pending"],
     ["severity", "warn"],
@@ -451,7 +447,7 @@ describe("publication guarantees", () => {
 });
 
 describe("built-in network publication", () => {
-  // RequestTable paints the duration cell, so a tick that only advances it publishes.
+  // RequestTable paints the duration cell.
   it("an active request duration grows and publishes", async () => {
     vi.useFakeTimers();
     let now = 0;
@@ -483,7 +479,7 @@ describe("built-in network publication", () => {
     }
   });
 
-  // The panel's detail rows paint the window counts, which roll on their own.
+  // The detail rows paint the window counts, which roll on their own.
   it("rolling failure detail publishes without a new sample or severity change", async () => {
     vi.useFakeTimers();
     let now = 0;

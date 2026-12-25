@@ -1,24 +1,9 @@
 /**
- * Every stylesheet-bearing extension wires `useExtensionSurface` to its own
- * `ensureXStyles`. The third argument is typed `() => unknown`, so a swapped
- * injector typechecks — this file checks each extension's own sheet plus the
- * foreign-sheet half that catches a wrong `ensureXStyles` argument.
+ * `useExtensionSurface`'s third argument is typed `() => unknown`, so a swapped injector
+ * typechecks. Each case checks the extension's own sheet and that no foreign sheet landed.
  *
- * Mounting the toolbar renders only the `compact` and overlay slots —
- * `PanelHost` never mounts a panel that hasn't been opened — so each case
- * names its `panel` id and the test opens it before asserting.
- *
- * `mountEverySurface` is a floor, not a proof: it catches the host slot
- * failing to render and an extension whose surface threw, but cannot prove
- * the extension's own component ran. Core renders the `item` wrapper for
- * every extension and the `panel` wrapper sits outside `ExtensionBoundary`
- * (`src/core/Bar.tsx`, `src/core/PanelHost.tsx`), so a slot deleted from an
- * extension's factory still leaves both wrappers in the DOM — the error-chip
- * assertion catches the crash half of that; the deleted-slot half has no
- * cheap generic check and isn't covered here.
- *
- * command-menu is the one extension with no panel — it lives in the overlay
- * slot on purpose (`src/ext/command-menu/index.tsx`).
+ * Not covered: a slot deleted from an extension's factory. Core still renders the `item` and
+ * `panel` wrappers, so nothing here notices.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cleanupToolbar, mountToolbar } from "@nejcm/dev-toolbar/testing";
@@ -45,12 +30,8 @@ type ExtensionName = string;
 interface ExtensionCase {
   name: ExtensionName;
   entry: string;
-  /**
-   * Extension id whose panel holds a second `useExtensionSurface` call site,
-   * or `null` for command-menu, which has no panel slot at all.
-   */
+  /** `null` for command-menu, which has no panel slot. */
   panel: ExtensionName | null;
-  /** Extension ids whose overlay slot holds a call site. */
   overlays: readonly ExtensionName[];
   usesKitStyles: boolean;
   mount(injectStyles: boolean): ToolbarHandle;
@@ -80,8 +61,7 @@ const EXTENSION_CASE_DEFINITIONS: Record<string, ExtensionCaseDefinition> = {
     overlays: [],
     usesKitStyles: true,
     mount(injectStyles) {
-      // A stub loader: the real peer's import would be a 550 KB parse in
-      // every one of these mounts, and this suite is about stylesheets.
+      // The real peer would be a 550 KB parse in every one of these mounts.
       return mountExtension(
         a11y({ injectStyles, load: () => Promise.reject(new Error("no axe")) }),
       );
@@ -199,19 +179,16 @@ afterEach(() => {
 });
 
 /**
- * Mounts, then opens the panel so every `useExtensionSurface` call site the
- * extension owns gets a chance to run. Proves the host slot rendered and
- * nothing degraded to an error chip — see the file header for what this does
- * and does not catch.
+ * `PanelHost` never mounts an unopened panel, so this opens it to run every `useExtensionSurface`
+ * call site.
  */
 function mountEverySurface(target: ExtensionCase, injectStyles: boolean): void {
   const toolbar = target.mount(injectStyles);
 
   expect(toolbar.item(target.name), `${target.name} must render a bar item`).not.toBeNull();
 
-  // A surface that throws is caught by `ExtensionBoundary` and replaced with an
-  // error chip, leaving the item/panel wrapper in place — without this check
-  // the swap check would pass on only half the call sites.
+  // `ExtensionBoundary` replaces a surface that throws with an error chip but keeps the wrapper, so
+  // without this only half the call sites would be checked.
   expect(
     toolbar.errorChip(target.name),
     `${target.name} must not degrade to an error chip — a thrown surface never reaches its ensureXStyles`,
@@ -233,11 +210,7 @@ function mountEverySurface(target: ExtensionCase, injectStyles: boolean): void {
   ).toBeNull();
 }
 
-/**
- * Both halves in one assertion: asserting the own-sheet count first would
- * short-circuit a pure swap and fail with "expected 1, got 0" without naming
- * the foreign sheet that actually landed.
- */
+/** One assertion, so a swapped injector's failure names the foreign sheet that landed. */
 function expectOnlyOwnSheet(target: ExtensionCase): void {
   const own = document.head.querySelectorAll(`style[${STYLE_ATTRIBUTE}="${target.entry}"]`).length;
   const kit = document.head.querySelectorAll(

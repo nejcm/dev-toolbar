@@ -10,7 +10,7 @@ describe("describeError", () => {
       name: "TypeError",
       message: "failed for https://x/?token=[redacted]",
     });
-    // The message *is* the URL: masked as a whole value, not as a joined sentence.
+    // The message is the URL, so it is masked as a whole value.
     expect(describeError(new Error(URL))).toEqual({
       name: "Error",
       message: "https://x/?token=[redacted]",
@@ -18,8 +18,7 @@ describe("describeError", () => {
   });
 
   it("is duck-typed: an error-like object from another realm is described", () => {
-    // What `new Error()` from an iframe or a worker looks like from here:
-    // `instanceof Error` is false, the properties are there.
+    // A cross-realm error: `instanceof Error` is false.
     const foreign = Object.assign(Object.create(null) as object, {
       name: "RangeError",
       message: `bad ${URL}`,
@@ -88,8 +87,8 @@ describe("describeError", () => {
   });
 
   it("reads each property once even when the message is not a string", () => {
-    // Should-fix 6: `String(error)` ran `Error.prototype.toString`, which read
-    // `name` and `message` a second time — and the second answer won.
+    // Regression: `String(error)` read `name` and `message` a second time, and the second answer
+    // won.
     let messageReads = 0;
     let nameReads = 0;
     const error = Object.defineProperty(new Error("x"), "message", {
@@ -146,8 +145,7 @@ describe("describeError", () => {
       },
     });
     Object.defineProperty(hostileError, "name", { get: () => 7 });
-    // Neither field is a string and the message read threw: one `[unreadable]`,
-    // and `Error.prototype.toString` is never given the chance to re-read.
+    // `Error.prototype.toString` must not get the chance to re-read.
     expect(describeError(hostileError)).toEqual({ message: "[unreadable]" });
     expect(formatError(hostileError)).toBe("[unreadable]");
   });

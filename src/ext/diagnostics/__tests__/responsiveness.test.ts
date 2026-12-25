@@ -1,10 +1,6 @@
 /**
- * §3E, and the one thing it must never do: report a number where the truth is
- * "this browser cannot tell me".
- *
- * jsdom has no `PerformanceObserver` at all, which makes it the ideal place to
- * pin the `"unavailable"` path — and a fake one lets the other three states be
- * driven deliberately rather than hoped for.
+ * It must never report a number where the truth is "this browser cannot tell me". jsdom has no
+ * `PerformanceObserver`, so a fake one drives the other states.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LONG_TASK_THRESHOLD_MS, createResponsivenessMonitor } from "../responsiveness";
@@ -20,11 +16,8 @@ interface FakeObserverControl {
 }
 
 /**
- * Installs a fake `PerformanceObserver`.
- *
- * @param supported `null` means "no `supportedEntryTypes` property at all",
- *   which is the older-engine shape where the only way to ask is to try.
- * @param throwFor entry types whose `observe()` throws, the Safari shape.
+ * `supported: null` means no `supportedEntryTypes` property at all (older engines). `throwFor`
+ * lists types whose `observe()` throws (Safari).
  */
 function installObserver(supported: string[] | null, throwFor: string[] = []): FakeObserverControl {
   const control: FakeObserverControl = {
@@ -76,14 +69,13 @@ afterEach(() => {
 
 describe("createResponsivenessMonitor — honest degradation", () => {
   it("says unknown, not zero, when there is no PerformanceObserver", () => {
-    // jsdom's default. `vi.stubGlobal(undefined)` makes it explicit.
+    // jsdom's default, made explicit.
     vi.stubGlobal("PerformanceObserver", undefined);
     const monitor = createResponsivenessMonitor();
     monitor.start();
     const report = monitor.report();
 
     expect(report.longTasks.support).toBe("unavailable");
-    // The assertion this whole module exists for.
     expect(report.longTasks.count).toBeNull();
     expect(report.longTasks.totalBlockingMs).toBeNull();
     expect(report.longTasks.worst).toBeNull();
@@ -109,8 +101,7 @@ describe("createResponsivenessMonitor — honest degradation", () => {
   });
 
   it("says failed, with the reason, when observe() throws for one type only", () => {
-    // No `supportedEntryTypes`, so the only way to ask is to try — and one of
-    // the three refuses. The other two must be unaffected.
+    // No `supportedEntryTypes`, so the only way to ask is to try, and one of the three refuses.
     const control = installObserver(null, ["layout-shift"]);
     const monitor = createResponsivenessMonitor();
     monitor.start();
@@ -154,7 +145,6 @@ describe("createResponsivenessMonitor — measurement", () => {
       durationMs: 250,
       attribution: null,
     });
-    // Most recent first.
     expect(tasks.recent.map((sample) => sample.durationMs)).toEqual([250, 60]);
   });
 
@@ -186,7 +176,6 @@ describe("createResponsivenessMonitor — measurement", () => {
     expect(attribution).toContain("iframe");
     expect(attribution).toContain("#widget");
     expect(attribution).toContain("[name=billing]");
-    // The credential in the container URL must not survive into a ticket.
     expect(attribution).not.toContain("super-secret");
     expect(attribution).toContain("access_token=[redacted]");
   });
@@ -210,15 +199,11 @@ describe("createResponsivenessMonitor — measurement", () => {
   });
 
   it("counts one click as one interaction, not one per event entry", () => {
-    // The bug this grouping exists for: a single click emits pointerdown,
-    // pointerup, mousedown, mouseup and click. Counting entries reported that
-    // click as five interactions — and, at a 200 ms threshold, as five slow
-    // ones. Per the Event Timing spec only pointerdown, pointerup and click
-    // carry the interaction's id; mousedown and mouseup are given 0.
+    // Regression: one click emits five entries and was reported as five interactions. Only
+    // pointerdown, pointerup and click carry its id; mousedown and mouseup get 0.
     installObserver(["event"]);
     const monitor = createResponsivenessMonitor({ windowMs: 1_000_000, slowInteractionMs: 200 });
-    // `start()` is what makes `support` "supported" — without it the report is
-    // all nulls by design. The entries then go in through the `ingest` seam.
+    // Without `start()` the report is all nulls by design. Entries go in through the `ingest` seam.
     monitor.start();
     monitor.ingest("event", [
       { startTime: 1, duration: 210, name: "pointerdown", interactionId: 7 },
@@ -231,18 +216,16 @@ describe("createResponsivenessMonitor — measurement", () => {
 
     expect(events.count).toBe(1);
     expect(events.slowCount).toBe(1);
-    // Nothing is lost: the raw entries are still reported.
     expect(events.eventCount).toBe(5);
-    // INP's definition — the interaction's duration is its longest entry.
+    // INP's definition: an interaction's duration is its longest entry.
     expect(events.worstDurationMs).toBe(300);
     expect(events.worstType).toBe("click");
     expect(events.note).toContain("interactionId");
   });
 
   it("excludes entries the spec gives interactionId 0, and says they are in eventCount", () => {
-    // The spec gives interactionId 0 to mousedown/mouseup, hover and move
-    // events, keypress, composition events and non-composing input — none of
-    // them is a user interaction. (keydown and keyup do get an id.)
+    // The spec gives interactionId 0 to hover, move, keypress, composition and mousedown/mouseup:
+    // none is a user interaction.
     const control = installObserver(["event"]);
     const monitor = createResponsivenessMonitor({ windowMs: 1_000_000, slowInteractionMs: 200 });
     monitor.start();
@@ -256,15 +239,13 @@ describe("createResponsivenessMonitor — measurement", () => {
     expect(events.count).toBe(1);
     expect(events.slowCount).toBe(1);
     expect(events.eventCount).toBe(3);
-    // The 300 ms hover must not be reported as the worst *interaction*.
     expect(events.worstDurationMs).toBe(400);
     expect(events.worstType).toBe("click");
     expect(events.note).toContain("interactionId 0");
   });
 
   it("counts a zero-interaction window as zero interactions, not null", () => {
-    // Every entry is a hover: nothing to count, but the browser is observing,
-    // so this is a real 0 and must not be confused with "cannot tell".
+    // Nothing to count, but the browser is observing, so this is a real 0.
     const control = installObserver(["event"]);
     const monitor = createResponsivenessMonitor({ windowMs: 1_000_000 });
     monitor.start();
@@ -296,11 +277,8 @@ describe("createResponsivenessMonitor — measurement", () => {
   });
 
   it("does not claim the engine lacks interactionId just because the window is empty", () => {
-    // The fallback note used to be derived from the samples in the window, and
-    // `[].some(...)` is false — so every snapshot taken before the first click
-    // on a Chromium-shaped engine asserted "this engine reports no
-    // interactionId" over 0 entries. Grouping is a property of the engine, not
-    // of what happened to be observed.
+    // Regression: the fallback note was derived from the window's samples, so every snapshot before
+    // the first click claimed the engine has no interactionId.
     installObserver(["event"]);
     const monitor = createResponsivenessMonitor({ windowMs: 1_000_000 });
     monitor.start();
@@ -314,9 +292,8 @@ describe("createResponsivenessMonitor — measurement", () => {
   });
 
   it("keeps the no-interactionId verdict across reset, and re-asks it after stop", () => {
-    // The same page cannot grow an `interactionId` between two windows, so
-    // `reset()` — which only empties the rings — must not un-learn it. A
-    // `stop()`/`start()` cycle re-observes from scratch, so it may.
+    // `reset()` only empties the rings, so it must not un-learn this. A `stop()`/`start()` cycle
+    // may.
     const control = installObserver(["event"]);
     const monitor = createResponsivenessMonitor({ windowMs: 1_000_000 });
     monitor.start();
@@ -332,9 +309,8 @@ describe("createResponsivenessMonitor — measurement", () => {
   });
 
   it("keeps the worst interaction when a burst of clicks exceeds the ring", () => {
-    // Grouping at report time over a ring of raw entries meant ~24 clicks
-    // (five entries each) evicted the worst interaction while it was still
-    // inside the window. Grouping at ingest makes one click cost one slot.
+    // Regression: grouping at report time let ~24 clicks evict the worst interaction. Grouping at
+    // ingest costs one slot per click.
     installObserver(["event"]);
     const monitor = createResponsivenessMonitor({
       windowMs: 1_000_000,
@@ -343,7 +319,6 @@ describe("createResponsivenessMonitor — measurement", () => {
     });
     monitor.start();
     for (let click = 0; click < 30; click += 1) {
-      // The first click is the slow one, and 29 faster clicks follow it.
       const worstOfClick = click === 0 ? 900 : 120;
       const at = click * 10;
       monitor.ingest("event", [
@@ -359,7 +334,6 @@ describe("createResponsivenessMonitor — measurement", () => {
     expect(events.count).toBe(30);
     expect(events.eventCount).toBe(150);
     expect(events.slowCount).toBe(1);
-    // The early one is still the worst: 120 slots now hold 120 interactions.
     expect(events.worstDurationMs).toBe(900);
     expect(events.worstType).toBe("click");
   });
@@ -407,10 +381,8 @@ describe("createResponsivenessMonitor — measurement", () => {
   });
 
   it("redacts the reason an observe() failure gives, before it reaches a note", () => {
-    // Browser-generated, so the risk is negligible — but it is the same
-    // pattern as the reader's error paths, and the note travels into a ticket.
-    // Masked on its own rather than behind the note's prose, which is the whole
-    // point of that fix.
+    // Browser-generated, but the note travels into a ticket. Masked on its own, not behind the
+    // note's prose.
     const control = installObserver(null, []);
     void control;
     class Hostile {
@@ -470,10 +442,8 @@ describe("createResponsivenessMonitor — measurement", () => {
   });
 
   it("survives an entry list that throws when it is read", () => {
-    // The observer callback is the §14.2 shape: a browser callback where
-    // nothing upstream catches a throw and where it would recur on every
-    // batch. `ingest` screens individual entries, so the reachable failure is
-    // `getEntries()` itself — a proxied list, or a browser bug.
+    // Nothing upstream catches a throw from an observer callback. `ingest` screens entries, so the
+    // reachable failure is `getEntries()`.
     const control = installObserver(["longtask"]);
     const monitor = createResponsivenessMonitor({ windowMs: 1_000_000 });
     monitor.start();
@@ -486,7 +456,6 @@ describe("createResponsivenessMonitor — measurement", () => {
       }),
     ).not.toThrow();
 
-    // And it keeps working afterwards rather than being poisoned by it.
     control.emit("longtask", [longTask(1, 100)]);
     expect(monitor.report().longTasks.count).toBe(1);
   });
@@ -498,8 +467,7 @@ describe("createResponsivenessMonitor — measurement", () => {
     expect(() =>
       control.emit("longtask", [null, undefined, 42, "nope", { duration: "x" }]),
     ).not.toThrow();
-    // The one object-shaped entry is recorded, with a zero duration rather than
-    // a NaN that would poison every sum in the report.
+    // A zero duration, not a NaN that would poison every sum.
     const tasks = monitor.report().longTasks;
     expect(tasks.count).toBe(1);
     expect(tasks.totalDurationMs).toBe(0);
@@ -540,16 +508,14 @@ describe("createResponsivenessMonitor — lifecycle", () => {
 
     monitor.stop();
     const report = monitor.report();
-    // "supported" after teardown would print "Observed via PerformanceObserver"
-    // over a count that stopped moving when the extension did — the same class
-    // of lie as a zero that means "unknown".
+    // "supported" after teardown would describe a count that has stopped moving.
     expect(report.longTasks.support).toBe("stopped");
     expect(report.longTasks.count).toBeNull();
     expect(report.longTasks.note).toContain("has stopped");
     expect(report.interactions.support).toBe("stopped");
     expect(report.layoutShifts.support).toBe("stopped");
 
-    // And a type that was never available does not get promoted to "stopped".
+    // A type that was never available doesn't become "stopped".
     const never = createResponsivenessMonitor();
     never.stop();
     expect(never.report().longTasks.support).toBe("unavailable");
@@ -566,9 +532,8 @@ describe("createResponsivenessMonitor — lifecycle", () => {
 
   it("starts a new observation cycle without retained buffered samples", () => {
     /**
-     * A genuine stop and restart constructs new buffered observers. Retaining
-     * the old rings made replayed entries accumulate over samples from the prior
-     * cycle.
+     * A restart builds new buffered observers. Regression: replayed entries accumulated over the
+     * prior cycle's samples.
      */
     const control = installObserver(["longtask", "event", "layout-shift"]);
     const monitor = createResponsivenessMonitor({ windowMs: 1_000_000, now: () => 100 });

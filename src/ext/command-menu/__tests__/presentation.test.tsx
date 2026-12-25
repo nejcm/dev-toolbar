@@ -1,21 +1,8 @@
 /**
- * `/ext/command-menu`'s `presentation` option, against the real shell.
+ * `icon` replaces the `⌘` and nothing else, in a `cmd-icon` span with the kit's glyph clamp.
+ * `cmd-glyph` has no such kind: it is type-set text.
  *
- * Group C: the trigger paints a hardcoded `⌘` then either the hotkey hint or
- * the label, so the option is two knobs (`icon`, `name`), and `icon` has one
- * job — replace the `⌘`, nothing else. The hint still follows it in the bar,
- * the label still follows it in the `⋮` menu, so the trigger is never
- * wordless.
- *
- * The replacement lands in a `data-dtb-part="cmd-icon"` span carrying kit's
- * `data-dtb-kind="glyph"` clamp (stops a 24px `<svg>` setting the bar's
- * height). `cmd-glyph` deliberately doesn't gain that kind: it's every Apple
- * modifier symbol this extension paints, type-set as *text* at 1.18em, not a
- * foreign element to clamp.
- *
- * The default strings below were captured from the commit before this option
- * existed. Regenerate only against a deliberate, documented change to the bar
- * DOM.
+ * Regenerate the default strings only against a deliberate change to the bar DOM.
  *
  * [dev-toolbar/plans/bar-presentation-icons-v1 §5 group C]
  */
@@ -27,7 +14,6 @@ import type { CommandMenuOptions } from "../index";
 import type { CommandMenuSnapshot } from "../runtime";
 import { accessibleName } from "../../overlays";
 
-/** A consumer's own inline `<svg>` — the proof that nothing was bundled. */
 const ICON = (
   <svg viewBox="0 0 16 16" data-icon="palette">
     <circle cx="8" cy="8" r="7" />
@@ -66,7 +52,6 @@ const barTrigger = (options: CommandMenuOptions = {}): HTMLElement => {
   return trigger as HTMLElement;
 };
 
-/** The `⋮` row, with the bar collapsed to nothing. */
 const overflowTrigger = (options: CommandMenuOptions = {}): HTMLElement => {
   const { toolbar } = mount(options);
   toolbar.resize(60);
@@ -176,9 +161,8 @@ describe("a function icon", () => {
     );
   });
 
-  // Kit's emptiness rule, not a presence test: `icon: (s) => s.open && <X />`
-  // returns `false` when it declines, which must not replace the `⌘` with an
-  // empty glyph.
+  // `icon: (s) => s.open && <X />` returns `false` when it declines, which must not replace the `⌘`
+  // with an empty glyph.
   it.each([
     ["false, from a && guard", false],
     ["true", true],

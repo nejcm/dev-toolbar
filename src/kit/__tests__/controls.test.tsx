@@ -146,15 +146,14 @@ describe("Chip", () => {
     expect(chip.children).toHaveLength(2);
   });
 
-  // hasPaintableIcon's emptiness rule, not a presence test: `icon={enabled &&
-  // <I />}` is `false` half the time, and a presence test would still paint it.
+  // Emptiness, not presence: `icon={enabled && <I />}` is often `false`.
   it.each([false, true, ""])("takes %p as no icon at all, not as an icon", (icon) => {
     const { container } = render(<Chip icon={icon} label="metrics" />);
 
     expect(container.querySelector('[data-dtb-kind="glyph"]')).toBeNull();
   });
 
-  // Emptiness, not falsiness: React paints `0` as the character.
+  // React paints `0` as a character.
   it("paints 0 as an icon", () => {
     const { container } = render(<Chip icon={0} label="metrics" />);
 
@@ -190,7 +189,6 @@ describe("Glyph", () => {
 });
 
 describe("hasPaintableIcon", () => {
-  // The five primitives React paints nothing for. `0` paints the character.
   it.each([[undefined], [null], [false], [true], [""]])("%j is not an icon", (empty) => {
     expect(hasPaintableIcon(empty)).toBe(false);
   });
@@ -199,15 +197,13 @@ describe("hasPaintableIcon", () => {
     expect(hasPaintableIcon(node)).toBe(true);
   });
 
-  // The boundary, pinned so the rule stays the narrow one: a node that paints
-  // nothing (an empty array, a component returning null) still counts as an
-  // icon — deciding otherwise needs rendering it, which this can't do.
+  // The boundary: a node that paints nothing still counts, because deciding otherwise needs
+  // rendering it.
   it.each([[[]], [[null]], [[undefined, false]]])("%j is a node, so it counts", (node) => {
     expect(hasPaintableIcon(node)).toBe(true);
   });
 
-  // /ext/flags has painted its legacy string | undefined icon on truthiness
-  // since it existed; the two rules must agree over that type.
+  // /ext/flags paints its legacy icon on truthiness; the two rules must agree over that type.
   it("agrees with truthiness over the legacy glyph's string | undefined", () => {
     for (const glyph of [undefined, "", "★", " "]) {
       expect(hasPaintableIcon(glyph)).toBe(Boolean(glyph));
@@ -247,8 +243,7 @@ describe("thin content controls", () => {
     expect(bannerRef.current).toBe(getByText("Warning"));
     expect(bannerRef.current?.getAttribute("data-dtb-severity")).toBe("warn");
     expect(bannerRef.current?.querySelector("[data-dtb-severity]")).toBeNull();
-    // A site with its own tone vocabulary keeps it: no severity is written,
-    // so the kit's bordered severity treatment never lands on top of it.
+    // No severity is written, so the kit's bordered treatment never lands on a site's own tone.
     expect(toneRef.current?.tagName).toBe("P");
     expect(toneRef.current?.hasAttribute("data-dtb-severity")).toBe(false);
     expect(toneRef.current?.getAttribute("data-dtb-tone")).toBe("info");
@@ -316,8 +311,8 @@ describe("SearchField", () => {
       </>,
     );
     const input = container.querySelector("input") as HTMLInputElement;
-    // Both survive: aria-labelledby wins in the accessibility tree, and the
-    // required `label` means the control is never nameless.
+    // aria-labelledby wins in the accessibility tree, and the required `label` means the control is
+    // never nameless.
     expect(input.getAttribute("aria-labelledby")).toBe("tokens-heading");
     expect(input.getAttribute("aria-label")).toBe("Search tokens");
   });
@@ -351,7 +346,6 @@ describe("Rows and Row", () => {
     expect(labels.map((node) => node.getAttribute("data-dtb-kind"))).toEqual(["label", "label"]);
     expect(labels.map((node) => node.textContent)).toEqual(["build", "host"]);
     expect(values.map((node) => node.textContent)).toEqual(["abc123", "example.test"]);
-    // The slot props do not cost the site the kit's treatment.
     expect(values.map((node) => node.getAttribute("data-dtb-kind"))).toEqual(["value", "value"]);
     expect(values[1]?.getAttribute("data-dtb-part")).toBe("example-row-value");
     expect(values[1]?.getAttribute("data-dtb-masked")).toBe("true");
@@ -416,7 +410,7 @@ describe("Field", () => {
     expect(label.getAttribute("data-dtb-kind")).toBe("note");
     expect(label.getAttribute("data-dtb-part")).toBe("example-note");
     expect(label.textContent).toBe("export CSS");
-    // No `for`/`id` pair exists to drift out of sync — the nesting is the wiring.
+    // The nesting is the wiring.
     expect(label.hasAttribute("for")).toBe(false);
     expect(getByRole("combobox", { name: "export" })).toBe(container.querySelector("select"));
   });
@@ -463,8 +457,7 @@ describe("TextInput and Select", () => {
     );
     const input = container.querySelector("input") as HTMLInputElement;
     expect(input.getAttribute("type")).toBe("email");
-    // No `onChange` prop means React gets none either, rather than a no-op that
-    // would make a read-only field look editable to a test.
+    // A no-op handler would make a read-only field look editable.
     fireEvent.change(input, { target: { value: "c@d.test" } });
     expect(input.value).toBe("a@b.test");
   });

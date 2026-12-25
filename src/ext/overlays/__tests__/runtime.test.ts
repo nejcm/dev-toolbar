@@ -1,7 +1,3 @@
-/**
- * The parts of `/ext/overlays` that need no toolbar: the DOM *reading* helpers
- * and the one thing this extension writes to a document it does not own.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeExtensionApi } from "@nejcm/dev-toolbar/testing";
 import { fireEvent } from "@testing-library/react";
@@ -38,15 +34,12 @@ const html = (markup: string): HTMLElement => {
   return host;
 };
 
-/** Drives jsdom's timer-backed `requestAnimationFrame`. */
 const frame = async () => {
   await new Promise((resolve) => setTimeout(resolve, 32));
 };
 
-// Longer than the 250ms `mutationDebounceMs` default, then one frame to let the
-// rescan it queues run. Tests that depend on a mutation being *noticed* must
-// wait this out rather than counting frames, and tests that must not be
-// disturbed by one should call it first so the pending timer is already spent.
+// Longer than the 250ms `mutationDebounceMs` default, then one frame for the rescan it queues. Call
+// it first in a test that a pending timer must not disturb.
 const settleMutations = async () => {
   await new Promise((resolve) => setTimeout(resolve, 450));
   await frame();
@@ -72,15 +65,14 @@ const withRect = (
 
 const fakeApi = (): ExtensionRuntimeApi => fakeExtensionApi().api;
 
-/** `fakeApi`, plus the handle needed to drive the bar's visibility. */
 function visibleApi(): { api: ExtensionRuntimeApi; set: (visible: boolean) => void } {
   const fake = fakeExtensionApi();
   return { api: fake.api, set: fake.setVisible };
 }
 
 /**
- * Fires on first `observe()` when the target has a box — like a real
- * ResizeObserver's initial delivery — but only for newly observed targets.
+ * Fires on the first `observe()` of a target that has a box, like a real ResizeObserver, but only
+ * for newly observed targets.
  */
 class GeometryResizeObserver implements ResizeObserver {
   static instances: GeometryResizeObserver[] = [];
@@ -131,8 +123,7 @@ describe("the catalogue", () => {
       const meta = OVERLAY_META[id];
       expect(meta.id).toBe(id);
       expect(meta.label).not.toBe("");
-      // The cost line is rendered in the panel. An overlay that arrives without
-      // one is an overlay whose cost nobody had to think about.
+      // The panel renders the cost line.
       expect(meta.cost.length).toBeGreaterThan(20);
     }
     expect(countEnabled({ ...NO_OVERLAYS, grid: true, focus: true })).toBe(2);
@@ -195,8 +186,7 @@ describe("persistence", () => {
     ]) {
       expect(parseFlags(raw)).toEqual(NO_OVERLAYS);
     }
-    // A stored `true` for an id this version no longer ships must not survive
-    // as anything, and must not disturb the ids that do.
+    // A stored id this version no longer ships must not disturb the ids it does.
     expect(parseFlags('{"stacking":true,"grid":true}')).toEqual({
       ...NO_OVERLAYS,
       grid: true,
@@ -258,8 +248,7 @@ describe("reading the document", () => {
     expect(isInToolbar(host.querySelector("[data-dev-toolbar]"))).toBe(true);
     expect(isInToolbar(host.querySelector("#outside"))).toBe(false);
     expect(isInToolbar(null)).toBe(false);
-    // A text node reaches this through elementFromPoint's neighbours; it must
-    // resolve through its parent rather than throwing.
+    // A text node must resolve through its parent rather than throwing.
     expect(
       isInToolbar(
         (host.querySelector("#inside") as Element).appendChild(document.createTextNode("x")),
@@ -282,7 +271,7 @@ describe("reading the document", () => {
     expect(isPaintedRect({ x: 0, y: 0, width: 10, height: 10 }, viewport)).toBe(true);
     expect(isPaintedRect({ x: 0, y: 200, width: 10, height: 10 }, viewport)).toBe(false);
     expect(isPaintedRect({ x: 0, y: -20, width: 10, height: 10 }, viewport)).toBe(false);
-    // Partly on screen still counts: half a badge is information.
+    // Partly on screen still counts.
     expect(isPaintedRect({ x: 0, y: -5, width: 10, height: 10 }, viewport)).toBe(true);
   });
 });
@@ -320,8 +309,7 @@ describe("the host stylesheet", () => {
 
   it("releases every copy it can see, and releasing twice is not an error", () => {
     setHostOutlines(true);
-    // A second element with the same key, as a second bundled copy would leave. It carries no
-    // count, so it reads as one holder — release walks every matching element and decrements each.
+    // As a second bundled copy would leave. It carries no count, so it reads as one holder.
     const stray = document.createElement("style");
     stray.setAttribute("data-dev-toolbar-styles", BOXES_STYLE_ENTRY);
     document.head.appendChild(stray);
@@ -331,7 +319,7 @@ describe("the host stylesheet", () => {
 
     setHostOutlines(false);
     expect(sheets()).toHaveLength(0);
-    // And again on an empty document: a release with nothing to release is a no-op.
+    // A release with nothing to release is a no-op.
     setHostOutlines(false);
     expect(sheets()).toHaveLength(0);
   });
@@ -341,8 +329,7 @@ describe("the host stylesheet", () => {
     const css = (sheets()[0] as HTMLStyleElement).textContent as string;
     expect(css).toContain(":not([data-dev-toolbar])");
     expect(css).toContain(":not([data-dev-toolbar] *)");
-    // Outline, never border or padding: an overlay that reflowed the layout it
-    // is describing would be worse than no overlay.
+    // Border or padding would reflow the layout being described.
     expect(css).not.toMatch(/\bborder\b|\bpadding\b|\bmargin\b/);
   });
 
@@ -446,14 +433,14 @@ describe("the runtime on its own", () => {
     runtime.setStyleNonce("old");
     expect(boxesSheet()?.nonce).toBe("old");
 
-    // Hiding the bar takes the sheet off; the host then rotates its nonce.
+    // The host rotates its nonce while the sheet is off.
     visible.set(false);
     expect(boxesSheet()).toBeNull();
     runtime.setStyleNonce("new");
     visible.set(true);
     expect(boxesSheet()?.nonce).toBe("new");
 
-    // ... and rotating to *no* nonce must not leave the old one stamped on.
+    // Rotating to no nonce must not leave the old one stamped on.
     visible.set(false);
     expect(boxesSheet()).toBeNull();
     runtime.setStyleNonce(undefined);
@@ -608,9 +595,7 @@ describe("geometry observation", () => {
     expect([...observer.targets.keys()]).toContain(button);
 
     button.remove();
-    // Removal is noticed by a debounced rescan; a single 32ms frame races the
-    // 250ms timer and only wins on a fast machine — this flaked in CI until
-    // the wait was made longer than the debounce.
+    // A single 32ms frame races the 250ms debounce, which was flaky in CI.
     await settleMutations();
     expect([...observer.targets.keys()]).not.toContain(button);
 
@@ -657,8 +642,8 @@ describe("hover name caching", () => {
     await frame();
     expect(runtime.store.peek().hover?.name).toBe("Save");
 
-    // Spend the debounce the html() insertion started before counting, or a
-    // slow runner's timer firing mid-loop buys one spurious extra lookup.
+    // Spends the debounce the html() insertion started, or a slow runner's timer adds a spurious
+    // lookup.
     await settleMutations();
     fireEvent.pointerMove(window, { clientX: 10, clientY: 10 });
     await frame();
@@ -788,8 +773,8 @@ describe("toggling focus while the shared DOM observer already exists", () => {
     runtime.set("focus", false);
     expect([...observer.targets.keys()]).not.toContain(badge);
     expect([...observer.targets.keys()]).toContain(hovered);
-    // Resetting only when the shared DOM observer goes off would leave these
-    // populated, since inspect keeps that observer attached.
+    // Inspect keeps the shared DOM observer attached, so resetting only when it goes off would
+    // leave these populated.
     expect(runtime.store.peek().focusItems.length).toBe(0);
     expect(runtime.store.peek().unnamedCount).toBe(0);
 
@@ -844,7 +829,7 @@ describe("unrendered tabbables", () => {
     visible.forEach((button, index) =>
       withRect(button, { x: index * 100, y: 0, width: 80, height: 24 }),
     );
-    // A CSS-only reveal (`:hover`, a media query): boxes appear, no DOM mutation does.
+    // A CSS-only reveal: boxes appear without a DOM mutation.
     const reveal = () => {
       for (const button of menu!.querySelectorAll("button")) {
         withRect(button, { x: 0, y: 40, width: 80, height: 24 });
@@ -950,8 +935,7 @@ describe("hover names without a MutationObserver", () => {
     await frame();
     expect(runtime.store.peek().hover?.name).toBe("Save");
 
-    // Nothing can mark the cache stale here, so a bypass is the only thing
-    // that keeps the published name honest.
+    // Nothing can mark the cache stale here, so only a bypass keeps the published name right.
     host.querySelector("#lbl")!.textContent = "Renamed";
     fireEvent.pointerMove(window, { clientX: 10, clientY: 10 });
     await frame();

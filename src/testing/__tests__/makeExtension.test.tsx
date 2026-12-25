@@ -12,7 +12,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Tracked by `mountToolbar`, so the `afterEach` above tears every mount down. */
 const mount = mountToolbar;
 
 describe("makeExtension", () => {
@@ -22,8 +21,7 @@ describe("makeExtension", () => {
     const explicit = makeExtension({ id: "explicit" });
     expect(explicit.id).toBe("explicit");
 
-    // The explicit id above must not have consumed a counter slot: the first
-    // generated id is still "fake-1", not "fake-2".
+    // The explicit id must not have used up a counter slot.
     const generated = makeExtension();
     expect(generated.id).toBe("fake-1");
 
@@ -48,11 +46,8 @@ describe("makeExtension", () => {
     const chip = toolbar.errorChip("broken");
     expect(chip?.textContent).toBe("Broken: error");
     expect(chip?.title).toBe('[test] extension "broken" panel threw');
-    // The panel container is now mounted (it hosts the boundary).
     expect(toolbar.panel("broken")).not.toBeNull();
-    // The compact slot for the throwing extension is untouched by the panel throw.
     expect(toolbar.item("broken")).not.toBeNull();
-    // The other extension is unaffected.
     expect(toolbar.item("ok")).not.toBeNull();
     expect(toolbar.bar()).not.toBeNull();
   });
@@ -66,12 +61,12 @@ describe("makeExtension", () => {
       ],
     });
 
-    // Overlays are never collapsed and render without opening anything.
+    // Overlays render without opening anything.
     const chip = toolbar.errorChip("broken");
     expect(chip?.textContent).toBe("Broken: error");
     expect(chip?.title).toBe("kaboom");
     expect(chip?.getAttribute("data-dtb-slot")).toBe("overlay");
-    // The overlay chip is inert: no retry button, unlike compact/panel chips.
+    // No retry button, unlike compact and panel chips.
     expect(chip?.querySelector('[data-dtb-part="error-retry"]')).toBeNull();
     expect(toolbar.overlay("broken")).not.toBeNull();
     expect(toolbar.item("ok")).not.toBeNull();
@@ -85,9 +80,7 @@ describe("makeExtension", () => {
       ],
     });
 
-    // start() has no visible surface of its own: a throw there is reported to
-    // the console, not turned into an error chip, and the extension's other
-    // slots keep rendering.
+    // start() has no surface of its own, so a throw is reported to the console.
     expect(console.error).toHaveBeenCalledWith(
       expect.stringContaining("threw from start()"),
       expect.any(Error),
@@ -127,7 +120,7 @@ describe("makeCommand", () => {
     const generated = makeCommand();
     expect(generated.id).toBe("fake-command-1");
 
-    // makeExtension's counter is separate: unaffected by the makeCommand calls above.
+    // A separate counter from makeCommand's.
     const extension = makeExtension();
     expect(extension.id).toBe("fake-1");
 

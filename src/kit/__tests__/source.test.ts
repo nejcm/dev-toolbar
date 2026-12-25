@@ -150,7 +150,6 @@ describe("derive", () => {
     expect(session.read()).toEqual({ userId: "u1", region: "eu" });
     expect(compute).toHaveBeenCalledTimes(2);
 
-    // The store side of the fan-out, not only the first input.
     store.set({ region: "us" });
     expect(listener).toHaveBeenCalledTimes(2);
     expect(session.read()).toEqual({ userId: "u1", region: "us" });

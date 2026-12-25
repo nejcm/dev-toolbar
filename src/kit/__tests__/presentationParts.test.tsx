@@ -1,9 +1,3 @@
-/**
- * `renderCompactParts`, the one function in `presentation.tsx` that paints.
- *
- * The rest of that module is pure and lives in `presentation.test.ts`; this
- * file is `.tsx` because these assertions are about markup.
- */
 import type { ReactNode } from "react";
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -69,8 +63,7 @@ describe("renderCompactParts", () => {
           full: "Accessibility",
         }),
       ),
-      // The `Glyph` contract, not a bare wrapper: hidden from assistive
-      // technology and carrying the kind its clamp rule selects on.
+      // Hidden from assistive technology, and carrying the kind its clamp rule selects on.
     ).toBe(
       '<span data-dtb-part="a11y-icon" aria-hidden="true" data-dtb-kind="glyph"><svg data-icon="example"></svg></span>',
     );
@@ -101,8 +94,7 @@ describe("renderCompactParts", () => {
       ),
     ).toBe('<span data-dtb-part="env-label" data-dtb-kind="label">env</span>');
 
-    // The four Group A chips carry a part and deliberately no kind — the kit
-    // sheet tints `[data-dtb-kind="label"]`, and that is a separate decision.
+    // A part and deliberately no kind: the kit sheet tints `[data-dtb-kind="label"]`.
     expect(
       html(
         renderCompactParts({

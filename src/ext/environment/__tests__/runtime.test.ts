@@ -1,4 +1,3 @@
-/** The non-React half of `/ext/environment`. */
 import { describe, expect, it, vi } from "vitest";
 import { createSource } from "@nejcm/dev-toolbar/kit";
 import { createNullStorage, fakeExtensionApi } from "@nejcm/dev-toolbar/testing";
@@ -32,8 +31,8 @@ describe("maskEmails", () => {
   });
 
   it("stays linear on a long run with no separator", () => {
-    // `detectRoute()` feeds this an attacker-chosen URL fragment; the old
-    // unbounded pattern rescanned from every start position (~10s at 100k chars).
+    // `detectRoute()` feeds this an attacker-chosen fragment. The old pattern rescanned from every
+    // start position.
     const time = (size: number) => {
       const input = `/#${"a".repeat(size)}`;
       const started = performance.now();
@@ -41,7 +40,7 @@ describe("maskEmails", () => {
       return performance.now() - started;
     };
     time(10_000); // warm the JIT so the budget measures the scan, not compilation
-    // Absolute budget, not a ratio, so a slow runner reads as slow, not a regression.
+    // An absolute budget, not a ratio, so a slow runner doesn't read as a regression.
     expect(time(100_000)).toBeLessThan(1_000);
   });
 });
@@ -58,7 +57,7 @@ describe("normaliseKind", () => {
 
 describe("severityForKind", () => {
   it("grades production whatever the deploy calls it", () => {
-    // A grey chip on production is the failure §6 names by name.
+    // A grey chip on production is the failure to avoid.
     for (const spelling of ["production", "Production", "PROD", " prod "]) {
       expect(severityForKind(spelling, false), spelling).toBe("bad");
     }
@@ -282,8 +281,8 @@ describe("diagnostics", () => {
 });
 
 describe("nested `extra` values", () => {
-  // Stringifying before redacting hid inner keys from `redact()`'s walk, so a
-  // token reached the panel verbatim while the row still claimed to be masked.
+  // Stringifying before redacting hid inner keys from `redact()`, while the row still claimed to be
+  // masked.
   it("redacts keys inside a nested object", () => {
     const runtime = createEnvironmentRuntime({
       detect: false,
@@ -328,8 +327,7 @@ describe("nested `extra` values", () => {
   });
 
   it("does not claim to have masked a nested object it left alone", () => {
-    // `masked` is what tells a reader "what you are looking at is not what was
-    // supplied". A false positive there is the same lie in the other direction.
+    // A false "masked" misleads the reader too.
     const runtime = createEnvironmentRuntime({
       detect: false,
       context: { extra: { limits: { rps: 20, burst: 40 } } },
@@ -369,8 +367,7 @@ describe("the `fields` allowlist", () => {
   });
 
   it("never reads the route when the row is excluded", () => {
-    // Asserting the row is absent would pass either way; what needs pinning is
-    // that `location` is never *read*, so this substitutes one whose `pathname` throws.
+    // Asserts that `location` is never read, by substituting one whose `pathname` throws.
     const original = window.location;
     Object.defineProperty(window, "location", {
       configurable: true,
@@ -416,8 +413,7 @@ describe("the environment string itself", () => {
       context: { environment: "preview-nejc@example.com" },
     });
     const snapshot = runtime.store.getSnapshot();
-    // The loose local-part match swallows the `preview-` prefix too. Over-
-    // masking here is the safe direction; leaking the address was not.
+    // The loose local part swallows the `preview-` prefix too: over-masking is the safe direction.
     expect(String(snapshot.kind)).toBe("p***@example.com");
     expect(JSON.stringify(runtime.diagnostics())).not.toContain("nejc@example.com");
   });
@@ -435,8 +431,7 @@ describe("the environment string itself", () => {
 
 describe("staleness", () => {
   it("polls for detected facts even when the context is a static object", () => {
-    // `history.pushState` fires nothing anyone can listen for, so without a
-    // timer the Route row is wrong until something else repaints it.
+    // `history.pushState` fires no event, so only a timer keeps the Route row right.
     vi.useFakeTimers();
     const controller = new AbortController();
     try {
@@ -495,8 +490,7 @@ describe("a context that throws while being read", () => {
   });
 
   it("does not throw out of the factory — a getter inside `extra`", () => {
-    // `redact()` tags a throwing getter itself (`"[getter threw]"`) rather than
-    // propagating, so a normal snapshot comes back with just that property tagged.
+    // `redact()` tags a throwing getter instead of propagating it.
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       const runtime = createEnvironmentRuntime({
@@ -547,8 +541,8 @@ describe("a context that throws while being read", () => {
   });
 
   it("does not throw uncaught from the poll interval", () => {
-    // A getter directly on the context object is read outside `redact()`, so
-    // it still needs to hit build()'s own catch (unlike a getter inside `extra`).
+    // A getter directly on the context object is read outside `redact()`, so it must hit build()'s
+    // own catch.
     vi.useFakeTimers();
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     const controller = new AbortController();
@@ -649,8 +643,7 @@ describe("`masked` on a Date-valued extra", () => {
   });
 
   it("tags an invalid Date instead of degrading the whole snapshot", () => {
-    // `new Date(NaN).toISOString()` throws; unguarded, that used to take down
-    // build()'s whole snapshot rather than costing just this one field.
+    // `new Date(NaN).toISOString()` throws, and must cost one field, not the whole snapshot.
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       const runtime = createEnvironmentRuntime({
@@ -669,9 +662,8 @@ describe("`masked` on a Date-valued extra", () => {
 });
 
 describe("URL-shaped fields", () => {
-  // `detectRoute()` returns a relative reference, which `redact()`'s value
-  // pass never inspects (it only fires on `scheme://…`), so an OAuth implicit
-  // callback's `access_token` must be caught by the explicit `redactUrl()` pass instead.
+  // `detectRoute()` returns a relative reference, which `redact()`'s value pass never inspects, so
+  // `redactUrl()` must catch an OAuth `access_token`.
   const routeField = (search: string, hash: string) => {
     history.pushState({}, "", `/callback${search}${hash}`);
     try {
@@ -693,7 +685,6 @@ describe("URL-shaped fields", () => {
     expect(field?.value).toBe("/callback?access_token=[redacted]#id_token=[redacted]&state=s");
     expect(field?.value).not.toContain("abc123");
     expect(field?.value).not.toContain("xyz789");
-    // A closed leak labelled unmasked is worse than the leak itself.
     expect(field?.masked).toBe(true);
     expect(field?.source).toBe("detected");
     expect(text).not.toContain("abc123");
@@ -727,9 +718,8 @@ describe("URL-shaped fields", () => {
   });
 
   it("masks a protocol-relative endpoint's password rather than mangling it", () => {
-    // A protocol-relative endpoint has no `scheme://`, so only the explicit
-    // `redactUrl()` pass sees it — without it the email pass mangled the
-    // password to `p***@` instead of masking it.
+    // A protocol-relative endpoint has no `scheme://`, so only `redactUrl()` sees it; the email
+    // pass alone mangled the password.
     const runtime = createEnvironmentRuntime({
       detect: false,
       context: { apiEndpoint: "//user:pass@a.test/socket" },
@@ -741,8 +731,7 @@ describe("URL-shaped fields", () => {
   });
 
   it("still masks an address beside a masked token — redactUrl() re-serialises @ as %40", () => {
-    // Masking any query parameter re-serialises the whole query, form-encoding
-    // every other `@` as `%40` — hence `EMAIL` must accept `%40` too.
+    // Masking a parameter re-serialises the query, encoding every other `@` as `%40`.
     const runtime = createEnvironmentRuntime({
       detect: false,
       context: { apiEndpoint: "/callback?access_token=abc&login_hint=nejc@example.com" },
@@ -754,8 +743,8 @@ describe("URL-shaped fields", () => {
   });
 
   it("keeps a sensitive key matchable when the key itself contains an address", () => {
-    // The reason `redactUrl()` goes first: key matching must see `token@x.co`
-    // before the email pass rewrites it to `t***@x.co`.
+    // Why `redactUrl()` goes first: key matching must see `token@x.co` before the email pass
+    // rewrites it.
     const runtime = createEnvironmentRuntime({
       detect: false,
       context: { apiEndpoint: "/cb?token@x.co=secret" },
@@ -781,8 +770,8 @@ describe("URL-shaped fields", () => {
 });
 
 describe("revision", () => {
-  // Regression: revision used to bump on every build(), so read-only exports
-  // like snapshotText()/diagnostics() advanced the counter without publishing.
+  // Regression: revision was bumped on every build(), so read-only exports advanced it without
+  // publishing.
   it("advances revision only on publish, not on export reads", () => {
     let env = "dev";
     const runtime = createEnvironmentRuntime({
@@ -840,7 +829,7 @@ describe("publication guarantees", () => {
     runtime.store.destroy();
   });
 
-  // Excluded fields feed nothing: not the rows, and not `kind`, `severity`, `impersonating` or `supplied`.
+  // Excluded fields feed nothing: not the rows, `kind`, `severity`, `impersonating` or `supplied`.
   it.each([
     ["environment", { environment: "blue" }, { environment: "production" }],
     [
@@ -901,7 +890,7 @@ describe("publication guarantees", () => {
     expect(JSON.stringify(runtime.diagnostics())).not.toContain("private-preview");
   });
 
-  // The literal value here equals its own mask text, so only the flag differs.
+  // The literal value equals its own mask text, so only the flag differs.
   it("publishes field.masked and maskedCount changes behind the same display text", () => {
     let userId = "Bearer abcdefghijklmnop";
     const runtime = createEnvironmentRuntime({
@@ -1108,7 +1097,6 @@ describe("a Readable context", () => {
         expect.any(Error),
       );
 
-      // The visibility subscription was still released: a flip no longer re-reads.
       fake.setVisible(false);
       expect(read.mock.calls.length).toBe(afterStart);
     } finally {

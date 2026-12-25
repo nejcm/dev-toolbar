@@ -1,15 +1,6 @@
 /**
- * `/ext/diagnostics`' `presentation` option, against the real shell.
- *
- * The point of this file is invariant 2: the error/warning badge is state, not
- * presentation. It sits outside both the preset and `render`, after the
- * contents, under every preset including `"icon"`. Every preset row and the
- * `render` case below assert it in both places.
- *
- * Byte-identity is pinned in three states: empty, a caught error plus warning
- * (the badge's attributes are otherwise invisible), and a captured snapshot
- * with something missing (the only state where `data-dtb-incomplete` is
- * `"true"`).
+ * The error/warning badge and `data-dtb-incomplete` are state, not presentation: every preset and
+ * `render` must leave them alone, in the bar and in the `⋮` menu.
  *
  * [dev-toolbar/plans/bar-presentation-icons-v1 §4]
  */
@@ -18,7 +9,6 @@ import { act } from "@testing-library/react";
 import { cleanupToolbar, mountToolbar } from "@nejcm/dev-toolbar/testing";
 import type { CompactPreset, CompactRenderContext } from "@nejcm/dev-toolbar/kit";
 import { diagnostics } from "../index";
-// Through `../index`, the entry point a consumer actually imports from.
 import type { DiagnosticsBarView, DiagnosticsOptions } from "../index";
 import type { DevToolbarExtension } from "../../../core/contract";
 
@@ -46,7 +36,6 @@ const barTrigger = (options: DiagnosticsOptions = {}): HTMLElement => {
 const barChip = (options: DiagnosticsOptions = {}): HTMLElement =>
   barTrigger(options).querySelector('[data-dtb-part="diag-chip"]') as HTMLElement;
 
-/** The `⋮` row, with the bar collapsed to nothing. */
 const overflowTrigger = (options: DiagnosticsOptions = {}): HTMLElement => {
   const { toolbar } = mount(options);
   toolbar.resize(60);
@@ -60,10 +49,7 @@ const overflowTrigger = (options: DiagnosticsOptions = {}): HTMLElement => {
 const overflowChip = (options: DiagnosticsOptions = {}): HTMLElement =>
   overflowTrigger(options).querySelector('[data-dtb-part="diag-chip"]') as HTMLElement;
 
-/**
- * The chip's text span. Deliberately no `data-dtb-kind="label"` — that's what
- * the kit sheet tints, and recolouring this chip is a separate decision.
- */
+/** Deliberately no `data-dtb-kind="label"`: the kit sheet tints it. */
 const text = (chip: Element): string | null =>
   chip.querySelector('[data-dtb-part="diag-label"]')?.textContent ?? null;
 
@@ -76,7 +62,6 @@ const badge = (element: Element): Element | null =>
 const icons = (element: Element): number =>
   element.querySelectorAll('[data-dtb-part="diag-icon"]').length;
 
-/** A consumer's own inline `<svg>` — the proof that nothing was bundled. */
 const ICON = (
   <svg viewBox="0 0 16 16" data-icon="stethoscope">
     <circle cx="8" cy="8" r="7" />
@@ -92,9 +77,7 @@ afterEach(() => {
 });
 
 /**
- * One caught error and one caught warning — the only state here where the
- * badge exists. `console.error`/`.warn` are silenced first since the
- * extension's patch always calls through.
+ * `console.error`/`.warn` are silenced first, because the extension's patch always calls through.
  */
 const withCaught = async (options: DiagnosticsOptions = {}) => {
   console.error = () => {};
@@ -139,11 +122,7 @@ const omissionTrigger = (toolbar: Mounted): HTMLElement =>
     .item("diagnostics")
     ?.querySelector<HTMLElement>('[data-dtb-part="trigger"]') as HTMLElement;
 
-/**
- * The diagnostics row inside the `⋮` menu, scoped by `data-dtb-ext-id`: the
- * menu holds a row per overflowed extension, so an unscoped query could
- * answer with `QUIET`'s row instead.
- */
+/** Scoped by `data-dtb-ext-id`: the menu holds a row per overflowed extension. */
 const omissionMenuRow = (toolbar: Mounted): HTMLElement => {
   toolbar.resize(60);
   toolbar.openOverflow();
@@ -157,8 +136,7 @@ const omissionMenuRow = (toolbar: Mounted): HTMLElement => {
 };
 
 describe("the default presentation", () => {
-  // The exact markup that shipped before `presentation` existed. Regenerate
-  // only by capture, never by hand.
+  // Regenerate only by capture, never by hand.
   const DEFAULT_TRIGGER =
     '<button type="button" data-dtb-part="trigger" aria-expanded="false"' +
     ' aria-label="Diagnostics"' +
@@ -169,7 +147,7 @@ describe("the default presentation", () => {
     '<span data-dtb-kind="value" data-dtb-part="diag-value">capture</span>' +
     "</span></button>";
 
-  // The same tree with the full label — the only thing the `⋮` menu changes.
+  // The full label is the only thing the `⋮` menu changes.
   const DEFAULT_OVERFLOW_TRIGGER = DEFAULT_TRIGGER.replace(
     '<span data-dtb-part="diag-label">diagnostics</span>',
     '<span data-dtb-part="diag-label">Diagnostics</span>',
@@ -184,7 +162,6 @@ describe("the default presentation", () => {
   });
 
   it('is what an explicit "default" and a bare icon both resolve to', () => {
-    // An icon with no preset that paints it does nothing.
     expect(barTrigger({ presentation: { preset: "default", icon: ICON } }).outerHTML).toBe(
       DEFAULT_TRIGGER,
     );
@@ -247,16 +224,11 @@ describe("the default presentation", () => {
 
 interface PresetRow {
   preset: CompactPreset;
-  /** In the bar, with an icon supplied. */
   bar: { icon: boolean; text: string | null; value: string | null };
-  /** In the `⋮` menu, with an icon supplied. */
   menu: { icon: boolean; text: string | null; value: string | null };
-  /** In the bar, with no icon supplied. */
   bareBar: { text: string | null; value: string | null };
 }
 
-// Every member of the preset union, in both places. The completeness check
-// below fails if a member goes missing.
 const PRESETS: readonly PresetRow[] = [
   {
     preset: "default",
@@ -286,7 +258,6 @@ const PRESETS: readonly PresetRow[] = [
   },
   {
     preset: "label",
-    // "label" names no icon, so a supplied one is not painted.
     bar: { icon: false, text: "diagnostics", value: null },
     menu: { icon: false, text: "Diagnostics", value: null },
     bareBar: { text: "diagnostics", value: null },
@@ -327,7 +298,6 @@ describe("presets", () => {
   });
 
   it.each(PRESETS)("$preset in the bar, with no icon supplied", ({ bareBar, preset }) => {
-    // The bare-preset shorthand, which is the 90% call: `presentation: "icon"`.
     const chip = barChip({ presentation: preset });
     expect(icons(chip)).toBe(0);
     expect(text(chip)).toBe(bareBar.text);
@@ -342,7 +312,6 @@ describe("presets", () => {
       const chip = trigger.querySelector('[data-dtb-part="diag-chip"]') as HTMLElement;
       expect(chip.getAttribute("data-dtb-incomplete")).toBe("false");
       expect(chip.querySelector('[data-dtb-part="diag-dot"]')).not.toBeNull();
-      // A preset changes text, not state — and never the trigger's identity.
       expect(trigger.getAttribute("aria-label")).toBe("Diagnostics");
       expect(trigger.getAttribute("aria-expanded")).toBe("false");
       expect(trigger.getAttribute("title")).toBe(
@@ -366,8 +335,7 @@ describe("presets", () => {
       "Diagnostics: snapshot taken, 1 omission — click to review, copy or download it",
     );
 
-    // And in the ⋮ row, where guarantee 2 forces the value back on under
-    // `"icon"` — the state word travels with it.
+    // In the ⋮ row, guarantee 2 forces the value back on under `"icon"`.
     const row = omissionMenuRow(toolbar);
     expect(
       (row.querySelector('[data-dtb-part="diag-chip"]') as HTMLElement).getAttribute(
@@ -377,7 +345,6 @@ describe("presets", () => {
     expect(row.getAttribute("aria-label")).toBe("Diagnostics, 1 missing");
   });
 
-  /** Invariant 2: the badge survives every preset, `"icon"` included. */
   it.each(PRESETS)("$preset keeps the error badge, which is state", async ({ preset }) => {
     const toolbar = await withCaught({ presentation: { preset, icon: ICON } });
     const bar = toolbar
@@ -389,11 +356,9 @@ describe("presets", () => {
     expect(marker?.getAttribute("data-dtb-errors")).toBe("1");
     expect(marker?.getAttribute("data-dtb-warnings")).toBe("1");
     expect(marker?.getAttribute("aria-hidden")).toBe("true");
-    // The badge is the chip's last child under every preset: it is appended
-    // after the contents, never interleaved with them.
+    // Appended after the contents, never interleaved with them.
     const chip = bar.querySelector('[data-dtb-part="diag-chip"]') as HTMLElement;
     expect(chip.lastElementChild).toBe(marker);
-    // And the counts still reach the name, which the preset does not touch.
     expect(bar.getAttribute("aria-label")).toBe("Diagnostics, 1 error, 1 warning");
     expect(bar.getAttribute("title")).toBe(CAUGHT_TITLE);
 
@@ -427,7 +392,6 @@ describe("a function icon", () => {
         },
       },
     });
-    // The four fields, and nothing else — not `revision`, `capturedAt` or the snapshot.
     expect(seen[0]).toEqual({ captured: false, omissions: 0, errors: 0, warnings: 0 });
     expect(Object.keys(seen[0] as DiagnosticsBarView).sort()).toEqual([
       "captured",
@@ -473,7 +437,7 @@ describe("the render callback", () => {
     const trigger = barTrigger({ presentation: { preset: "icon-value", icon: ICON, render } });
     const chip = trigger.querySelector('[data-dtb-part="diag-chip"]') as HTMLElement;
     expect(chip.querySelector('[data-dtb-part="diag-custom"]')?.textContent).toBe("nothing yet");
-    // Replaces the parts, not the chip — the dot, state attribute and name aren't theirs to lose.
+    // Replaces the parts, not the chip.
     expect(chip.querySelector('[data-dtb-part="diag-dot"]')).not.toBeNull();
     expect(chip.getAttribute("data-dtb-incomplete")).toBe("false");
     expect(trigger.getAttribute("aria-label")).toBe("Diagnostics");
@@ -491,7 +455,6 @@ describe("the render callback", () => {
     expect(contexts.at(-1)?.isOverflowed).toBe(true);
   });
 
-  /** Invariant 2 again, against the knob that takes the most away. */
   it("cannot take the error badge with it", async () => {
     const toolbar = await withCaught({
       presentation: { render: () => <b data-dtb-part="diag-custom">mine</b> },
@@ -506,7 +469,6 @@ describe("the render callback", () => {
     expect(trigger.getAttribute("aria-label")).toBe("Diagnostics, 1 error, 1 warning");
   });
 
-  /** `render` can lose the value span, but not `data-dtb-incomplete` or the name. */
   it("cannot take the incomplete state with it", () => {
     const toolbar = withOmission({
       presentation: { render: () => <b data-dtb-part="diag-custom">mine</b> },

@@ -1,7 +1,3 @@
-/**
- * `/ext/flags` against the real shell, through the same `/testing` surface a
- * stranger writing an extension would use.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent } from "@testing-library/react";
 import { createSource } from "@nejcm/dev-toolbar/kit";
@@ -134,13 +130,12 @@ describe("the promoted flag", () => {
         ?.querySelector('[data-dtb-part="flag-promoted"]')
         ?.getAttribute("aria-checked"),
     ).toBe("true");
-    // …and it did not open the panel. A promoted flag is a control, not a link.
+    // A promoted flag is a control, not a link.
     expect(toolbar.activePanelId()).toBeNull();
   });
 
   it("keeps working when the extension collapses into the ⋮ menu", () => {
-    // One extension is one overflow unit: the promoted control collapses with
-    // the chip, never loses its capability.
+    // One extension is one overflow unit.
     const { toolbar } = mount({
       onOverride: record,
       promoted: { flagKey: "ui-facelift" },
@@ -200,14 +195,12 @@ describe("the panel", () => {
     const select = row(toolbar.panel("flags"), "billing.gateway")?.querySelector<HTMLSelectElement>(
       '[data-dtb-part="flag-input"]',
     );
-    // The dropdown is the one surface that renders every variant, not just the
-    // current one, so a masked row must not spell them out here either.
+    // The dropdown renders every variant, so a masked row must not spell them out here either.
     expect(toolbar.panel("flags")?.innerHTML).not.toContain("live-sk-abcdef123456");
     expect(toolbar.panel("flags")?.innerHTML).not.toContain("test-sk-abcdef123456");
     expect([...(select?.options ?? [])].map((option) => option.value)).toEqual(["", "0", "1"]);
     expect(text(select)).toContain("variant 2 (masked)");
 
-    // Masked or not, picking a row still applies the value the consumer gave.
     act(() => {
       fireEvent.change(select as HTMLSelectElement, { target: { value: "1" } });
     });
@@ -242,7 +235,7 @@ describe("the panel", () => {
     act(() => {
       fireEvent.change(select as HTMLSelectElement, { target: { value: "" } });
     });
-    // `Number("")` is 0 — the empty placeholder must not read as variant 0.
+    // `Number("")` is 0: the empty placeholder must not read as variant 0.
     expect(applied).toEqual([]);
   });
 
@@ -283,7 +276,6 @@ describe("the panel", () => {
     expect(text(updated?.querySelector('[data-dtb-role="base"]'))).toBe("old");
     expect(text(updated?.querySelector('[data-dtb-role="default"]'))).toBe("old");
     expect(updated?.getAttribute("data-dtb-source")).toBe("local-override");
-    // severityFor() drives the row, so a restyled bar restyles this too.
     expect(updated?.getAttribute("data-dtb-severity")).toBe("override");
     expect(text(updated)).toContain("overridden");
   });
@@ -429,7 +421,6 @@ describe("read-only mode", () => {
     expect(panel?.querySelector<HTMLButtonElement>('[data-dtb-action="clear-all"]')?.disabled).toBe(
       true,
     );
-    // Copying still works: reading is the whole point of a read-only panel.
     expect(panel?.querySelector('[data-dtb-action="copy-recipe"]')).not.toBeNull();
     expect(panel?.querySelector('[data-dtb-role="reset-link"]')).not.toBeNull();
   });
@@ -487,7 +478,6 @@ describe("the reset link", () => {
         );
         const url = new URL(linkUrl(panel));
         expect(url.searchParams.get("dtb-flags")).toBe("reset");
-        // Only the switch travels: the rest of the query and the hash are dropped.
         expect(url.searchParams.has("token")).toBe(false);
         expect(url.hash).toBe("");
         expect(panel?.querySelector('[data-dtb-action="copy-reset-link"]')).not.toBeNull();
@@ -536,7 +526,7 @@ describe("persistence across a reload", () => {
     first.unmount();
     applied = [];
 
-    // A second mount is what a reload looks like: a fresh extension object over the same storage.
+    // A second mount over the same storage is what a reload looks like.
     const second = mount({ onOverride: record }, storage);
     expect(applied).toEqual([["ui-facelift", true]]);
     expect(text(second.toolbar.item("flags")?.querySelector('[data-dtb-part="flag-count"]'))).toBe(
@@ -555,8 +545,7 @@ describe("persistence across a reload", () => {
   });
 
   it("readStoredOverrides() hands back an ordinary object", () => {
-    // The internal map is null-prototype, but that must not cross the public
-    // API: a caller's `.hasOwnProperty()` would throw on it.
+    // The internal map is null-prototype, which would break a caller's `.hasOwnProperty()`.
     const storage = createMemoryStorage({
       "dtb:v1:test:ext:flags:overrides": '{"__proto__":"x","a":1}',
     });
@@ -636,7 +625,7 @@ describe("persistence across a reload", () => {
         ?.querySelector<HTMLButtonElement>('[data-dtb-part="flag-switch"]')
         ?.click();
     });
-    // The override still applies for this session; it just does not outlive it.
+    // Applies for this session; only its persistence was lost.
     expect(applied).toEqual([["ui-facelift", true]]);
   });
 });
@@ -663,7 +652,7 @@ describe("failing closed", () => {
           ?.click();
       }),
     ).not.toThrow();
-    // The override reached the app; only its persistence was lost.
+    // Applies for this session; only its persistence was lost.
     expect(applied).toEqual([["ui-facelift", true]]);
     expect(toolbar.errorChip("flags")).toBeNull();
   });
@@ -684,7 +673,6 @@ describe("failing closed", () => {
           ?.querySelector<HTMLButtonElement>('[data-dtb-part="flag-switch"]')
           ?.click();
       });
-      // The bar is intact — no error chip — and the failure is on screen instead.
       expect(toolbar.errorChip("flags")).toBeNull();
       expect(text(toolbar.panel("flags"))).toContain(
         "1 override could not be applied: ui-facelift",
@@ -737,9 +725,7 @@ describe("orphaned overrides", () => {
     expect(orphan).not.toBeNull();
     expect(text(orphan)).toContain("no longer in the catalogue");
     expect(orphan?.getAttribute("data-dtb-orphaned")).toBe("true");
-    // Graded apart from a live override, so the two do not look identical.
     expect(orphan?.getAttribute("data-dtb-severity")).toBe("warn");
-    // There is no application value to show, and it does not pretend there is.
     expect(text(orphan?.querySelector('[data-dtb-role="base"]'))).toBe("—");
   });
 
@@ -797,12 +783,11 @@ describe("the editor refuses what it cannot parse", () => {
     const target = row(toolbar.panel("flags"), "rank");
     expect(text(target)).toContain("not a number");
     expect(text(target?.querySelector('[data-dtb-role="effective"]'))).toBe("2");
-    // Blur must not commit it either — tabbing away is the quieter path in.
+    // Tabbing away must not commit it either.
     act(() => {
       fireEvent.blur(target?.querySelector('[data-dtb-part="flag-input"]') as HTMLInputElement);
     });
     expect(applied).toEqual([]);
-    // The draft survives so it can be corrected.
     expect(
       row(toolbar.panel("flags"), "rank")?.querySelector<HTMLInputElement>(
         '[data-dtb-part="flag-input"]',
@@ -887,7 +872,6 @@ describe("commands", () => {
       "flags.copyJson",
       "flags.refresh",
     ]);
-    // Core aggregated them.
     expect(toolbar.context().commands.map((command) => command.id)).toContain(
       "flags.toggle.ui-facelift",
     );
@@ -900,8 +884,7 @@ describe("commands", () => {
   });
 
   it("gives a flag added after mount a working command, without a reload", async () => {
-    // `commands` used to be a static array enumerated in the factory, so a
-    // flag added later got a panel row but no command until reload.
+    // Regression: `commands` was a static array, so a flag added later had no command until reload.
     const catalogue: FlagReading[] = [
       { key: "ui-facelift", type: "boolean", defaultValue: false, value: false },
     ];
@@ -918,7 +901,6 @@ describe("commands", () => {
       defaultValue: false,
       value: false,
     });
-    // Any re-read is enough — nothing re-renders the toolbar or rebuilds the extension.
     await toolbar.runCommand("flags.refresh");
 
     expect(toolbar.getCommands().map((command) => command.id)).toContain(
@@ -927,7 +909,6 @@ describe("commands", () => {
     expect(await toolbar.runCommand("flags.toggle.late-arrival")).toBe(true);
     expect(applied.at(-1)).toEqual(["late-arrival", true]);
 
-    // And the row is in the panel, so the two views agree.
     act(() => {
       toolbar.openPanel("flags");
     });
@@ -963,8 +944,7 @@ describe("commands", () => {
       expect(payload).not.toContain("tok-secret-2");
     }
     expect(written.at(-1)).toContain("[redacted]");
-    // And the panel never printed it either — the editor takes a new value
-    // rather than round-tripping the masked one.
+    // The editor takes a new value instead of showing the masked one.
     expect(text(toolbar.panel("flags"))).not.toContain("tok-secret");
     expect(
       row(toolbar.panel("flags"), "checkout.apiToken")?.querySelector<HTMLInputElement>(
@@ -974,11 +954,8 @@ describe("commands", () => {
   });
 });
 
-/*
- * A1 regression: a read-only promoted boolean still claimed role="switch" while
- * activation only opened the panel. Pre-fix:
- * {...(view.type === "boolean" ? { role: "switch", "aria-checked": on } : {})}
- */
+/* Regression: a read-only promoted boolean claimed role="switch" while activating it only opened
+   the panel. */
 describe("accessibility", () => {
   it("does not claim role=switch on a read-only promoted boolean", () => {
     const { toolbar } = mount({
@@ -995,10 +972,7 @@ describe("accessibility", () => {
     expect(applied).toEqual([]);
   });
 
-  /*
-   * A1 regression: the overflow wrapper was a role-less div with aria-label.
-   * Pre-fix: <div data-dtb-part="flag-overflow" aria-label={label}>
-   */
+  /* Regression: the overflow wrapper was a role-less div with an aria-label. */
   it("does not put a bare aria-label on the role-less overflow wrapper", () => {
     const { toolbar } = mount({
       onOverride: record,

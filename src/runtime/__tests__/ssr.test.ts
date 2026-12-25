@@ -10,7 +10,7 @@ import { ensureStyleSheet } from "../styles";
 import * as runtime from "../index";
 
 it("really is running without a DOM", () => {
-  // Guards the guard — see the core SSR test for the same pattern.
+  // guards the guard
   expect(typeof window).toBe("undefined");
   expect(typeof document).toBe("undefined");
 });
@@ -24,8 +24,6 @@ describe("styles.ts: ensureStyleSheet with no document", () => {
 
 describe("src/runtime/index.ts: re-exports", () => {
   it("re-exports STYLE_ATTRIBUTE and an ensureStyleSheet that returns null with no document", () => {
-    // The static import above already fails the whole file if module
-    // evaluation touches the DOM; this only asserts the shape it produced.
     expect(runtime.STYLE_ATTRIBUTE).toBe("data-dev-toolbar-styles");
     expect(runtime.ensureStyleSheet("x", "y")).toBeNull();
   });
@@ -59,8 +57,7 @@ describe("defaultNow falls back to Date.now() with no performance global", () =>
     const after = Date.now();
 
     expect(Number.isFinite(event.at)).toBe(true);
-    // Bounding by a Date.now() window (not performance.now()'s sub-ms one)
-    // confirms the fallback branch produced this, not some other clock.
+    // A Date.now() window proves the fallback produced this.
     expect(event.at).toBeGreaterThanOrEqual(before);
     expect(event.at).toBeLessThanOrEqual(after);
   });
@@ -70,9 +67,7 @@ describe("defaultNow falls back to Date.now() with no performance global", () =>
     delete globalThis.performance;
     expect(typeof globalThis.performance).toBe("undefined");
     const listener = vi.fn();
-    // The leading-edge publish only happens if `now() - lastPublishedAt`
-    // evaluates without throwing, so this proves the Date.now() fallback
-    // returns a usable number rather than blowing up on the missing global.
+    // Proves the Date.now() fallback returns a usable number.
     const store = createThrottledStore(0);
     store.subscribe(listener);
     store.set(1);

@@ -1,24 +1,8 @@
 /**
- * `/ext/flags`' two `presentation` surfaces, against the real shell.
+ * `FlagsOptions.presentation` is the chip; `PromotedFlag.presentation` is one promoted flag. A
+ * ReactNode never enters the store (see "the hard rule" below).
  *
- * 1. Two surfaces, because a control's presentation is configured next to
- *    that control: `FlagsOptions.presentation` is the chip,
- *    `PromotedFlag.presentation` is one promoted flag, invoked per flag —
- *    rather than one flags-level callback taking `FlagsSnapshot | FlagView`
- *    that every consumer would have to narrow.
- * 2. A `ReactNode` never enters the store. The store compares the whole
- *    snapshot, so a React element there is a plain object the comparator walks
- *    into — in development through `_owner` into a cyclic fiber — and would sit
- *    inside what `diagnostics()` serialises. `PromotedFlag.icon` therefore stays
- *    `string`; rich icons live on `PromotedFlag.presentation` and reach `ui.tsx`
- *    as props from the factory closure — proved below, in "the hard rule".
- * 3. The hand-written chip stays hand-written: it has no dot, so it isn't
- *    routed through `Chip`. It gained kit's `renderCompactParts` slotting
- *    into the span it already had; the default literals prove that slotted
- *    in byte-for-byte.
- *
- * Every literal here was captured from a mounted toolbar. Regenerate only by
- * capture, never by hand.
+ * Regenerate the literals only by capture, never by hand.
  *
  * [dev-toolbar/plans/bar-presentation-icons-v1 §5]
  */
@@ -32,7 +16,6 @@ import type { FlagsOptions } from "../index";
 import { createFlagsRuntime } from "../runtime";
 import type { FlagView, FlagsSnapshot, PromotedFlag } from "../types";
 
-/** Two flags, both promoted: a boolean switch and a string that paints a value. */
 const CATALOGUE = [
   { key: "new-header", type: "boolean" as const, defaultValue: true },
   { key: "checkout.tier", type: "string" as const, defaultValue: "gold" },
@@ -52,11 +35,9 @@ const mount = (options: FlagsOptions = {}) => {
   });
 };
 
-/** Everything `/ext/flags` puts in the bar: both promoted controls and the chip. */
 const barItem = (options: FlagsOptions = {}): HTMLElement =>
   mount(options).toolbar.item("flags") as HTMLElement;
 
-/** The `⋮` entry, with the bar collapsed to nothing. */
 const overflow = (options: FlagsOptions = {}): HTMLElement => {
   const { toolbar } = mount(options);
   toolbar.resize(60);
@@ -86,10 +67,7 @@ const textIn = (element: Element, selector: string): string | null =>
 const countIn = (element: Element, selector: string): number =>
   element.querySelectorAll(selector).length;
 
-/**
- * The promoted control's text span, located structurally rather than by
- * `data-dtb-part` — naming it would move the default bytes below.
- */
+/** Located structurally: naming the part would move the default bytes below. */
 const promotedText = (button: Element): string | null => {
   const span = [...button.querySelectorAll(":scope > span")].find(
     (node) => !node.hasAttribute("data-dtb-part") && !node.hasAttribute("aria-hidden"),
@@ -97,14 +75,12 @@ const promotedText = (button: Element): string | null => {
   return span?.textContent ?? null;
 };
 
-/** A consumer's own inline `<svg>` — the proof that nothing was bundled. */
 const ICON = (
   <svg viewBox="0 0 16 16" data-icon="flag">
     <path d="M2 2h12v6H2z" />
   </svg>
 );
 
-/** `presentation` on one promoted flag, leaving the other alone. */
 const promotedWith = (
   key: string,
   presentation: PromotedFlag["presentation"],
@@ -122,8 +98,6 @@ const promotedWith = (
 afterEach(cleanupToolbar);
 
 describe("the default presentation", () => {
-  // Both promoted controls and the chip, in one string, because the promoted
-  // siblings are part of what this item paints.
   const DEFAULT_BAR =
     '<button type="button" data-dtb-part="flag-promoted" data-dtb-flag="new-header" data-dtb-overridden="false" aria-label="new-header" title="new-header = true · from default · click to open the flags panel">' +
     '<span data-dtb-part="flag-promoted-dot" data-dtb-kind="dot" aria-hidden="true"></span>' +
@@ -137,9 +111,8 @@ describe("the default presentation", () => {
     '<span data-dtb-part="flag-label" data-dtb-kind="label">flags</span>' +
     '<span data-dtb-part="flag-count">2</span></span></button>';
 
-  // The `⋮` entry. The chip still says "flags", not "Flags": unlike Group A,
-  // this one never swung to its full label when overflowed, so
-  // `CompactDefaults.overflow` is `"short"` here. A preset still forces the full word.
+  // The chip still says "flags" here, because it never switched to its full label when overflowed.
+  // A preset still forces the full word.
   const DEFAULT_OVERFLOW =
     '<div data-dtb-part="flag-overflow">' +
     '<button type="button" data-dtb-part="flag-promoted" data-dtb-flag="new-header" data-dtb-overridden="false" aria-label="new-header" title="new-header = true · from default · click to open the flags panel">' +
@@ -154,9 +127,8 @@ describe("the default presentation", () => {
     '<span data-dtb-part="flag-label" data-dtb-kind="label">flags</span>' +
     '<span data-dtb-part="flag-count">2</span></span></button></div>';
 
-  // A non-default state: one flag locally overridden, a writable adapter so
-  // the boolean is a `role="switch"`, a back-compat string `icon`, and a
-  // promoted `label`.
+  // A non-default state: a local override, a writable adapter (so `role="switch"`), a legacy string
+  // `icon`, and a promoted `label`.
   const EDITED_BAR =
     '<button type="button" data-dtb-part="flag-promoted" data-dtb-flag="new-header" data-dtb-overridden="false" aria-label="new-header" role="switch" aria-checked="true" title="new-header = true · from default · click to toggle">' +
     '<span data-dtb-part="flag-promoted-dot" data-dtb-kind="dot" aria-hidden="true"></span>' +
@@ -193,8 +165,7 @@ describe("the default presentation", () => {
   });
 
   it('is unmoved by icon: "" — an empty string is not an icon', () => {
-    // `PromotedFlag.icon` is painted on truthiness, so `""` paints nothing —
-    // pinned on both surfaces because it is a one-character regression.
+    // `PromotedFlag.icon` is painted on truthiness, so `""` paints nothing.
     const empty = { promoted: [{ flagKey: "new-header", icon: "" }, { flagKey: "checkout.tier" }] };
     expect(barItem(empty).innerHTML).toBe(DEFAULT_BAR);
     expect(overflow(empty).outerHTML).toBe(DEFAULT_OVERFLOW);
@@ -206,24 +177,20 @@ describe("the default presentation", () => {
   });
 
   it("is unchanged by an icon the chip's default paints no slot for", () => {
-    // The chip has never painted an icon, so its `CompactDefaults` name no icon slot.
+    // The chip's `CompactDefaults` name no icon slot.
     expect(barItem({ presentation: { preset: "default", icon: ICON } }).innerHTML).toBe(
       DEFAULT_BAR,
     );
   });
 
   it("lets a promoted flag's default tree take a rich icon, because it has a slot", () => {
-    // The one place `"default"` plus a bare `icon` is not a no-op: a promoted
-    // control has always had an icon slot (`PromotedFlag.icon`, the string
-    // glyph), and `presentation.icon` fills it — the upgrade path off that
-    // field, which stays `string` because widening it would put an element in
-    // the store. Group A has no such slot, hence the difference.
+    // Unlike the chip, a promoted control has always had an icon slot (`PromotedFlag.icon`), so
+    // `presentation.icon` fills it even under `"default"`.
     const button = promotedOf(
       barItem(promotedWith("checkout.tier", { preset: "default", icon: ICON })),
       "checkout.tier",
     );
     expect(countIn(button, '[data-dtb-part="flag-promoted-icon"] svg')).toBe(1);
-    // Everything else about the default tree is untouched.
     expect(promotedText(button)).toBe("checkout.tier");
     expect(textIn(button, '[data-dtb-part="flag-promoted-value"]')).toBe("gold");
     expect(button.getAttribute("aria-label")).toBe("checkout.tier, gold");
@@ -238,30 +205,20 @@ interface Painted {
 
 interface PresetRow {
   preset: CompactPreset;
-  /** The chip, in the bar / in the `⋮` menu / in the bar with no icon supplied. */
   chipBar: Painted;
   chipMenu: Painted;
   chipBare: Painted;
-  /** The `checkout.tier` promoted control, same three places. */
   flagBar: Painted;
   flagMenu: Painted;
   flagBare: Painted;
-  /**
-   * The `new-header` promoted boolean, in the bar, with and without an icon.
-   * Its own columns because a boolean has no value slot — a switch announces
-   * its own state — so `"value"` and an iconless `"icon-value"` would
-   * otherwise resolve to nothing at all.
-   */
+  /** A boolean has no value slot, because a switch announces its own state. */
   boolBar: Painted;
   boolBare: Painted;
 }
 
 /**
- * Every member of the preset union, on both surfaces. The completeness check
- * below fails if a member goes missing.
- *
- * The promoted control has one text — its label is its identity — so `short`
- * and `full` are the same word and the `⋮` rule is a no-op for it.
+ * A promoted control has one text, so `short` and `full` are the same word and the `⋮` rule is a
+ * no-op.
  */
 const PRESETS: readonly PresetRow[] = [
   {
@@ -296,8 +253,7 @@ const PRESETS: readonly PresetRow[] = [
     flagBar: { icon: 1, text: null, value: "gold" },
     flagMenu: { icon: 1, text: "checkout.tier", value: "gold" },
     flagBare: { icon: 0, text: null, value: "gold" },
-    // A boolean paints no value, so with an icon this is icon-only — and with
-    // none it would be the bare dot, which the text fallback closes.
+    // With no icon this would be a bare dot, which the text fallback closes.
     boolBar: { icon: 1, text: null, value: null },
     boolBare: { icon: 0, text: "new-header", value: null },
   },
@@ -314,7 +270,6 @@ const PRESETS: readonly PresetRow[] = [
   },
   {
     preset: "label",
-    // "label" names no icon, so a supplied one is not painted.
     chipBar: { icon: 0, text: "flags", value: null },
     chipMenu: { icon: 0, text: "Flags", value: null },
     chipBare: { icon: 0, text: "flags", value: null },
@@ -332,9 +287,7 @@ const PRESETS: readonly PresetRow[] = [
     flagBar: { icon: 0, text: null, value: "gold" },
     flagMenu: { icon: 0, text: "checkout.tier", value: "gold" },
     flagBare: { icon: 0, text: null, value: "gold" },
-    // `"value"` on a boolean names the one part it cannot paint. Rather than a
-    // switch that is a bare dot, it falls back to text: a blank control is
-    // worse than an unstyled one.
+    // A boolean can't paint `"value"`, so it falls back to text instead of a bare dot.
     boolBar: { icon: 0, text: "new-header", value: null },
     boolBare: { icon: 0, text: "new-header", value: null },
   },
@@ -406,8 +359,7 @@ describe("presets", () => {
   });
 
   it.each(PRESETS)("$preset never leaves a promoted boolean blank", ({ preset, boolBare }) => {
-    // Guarantee 1 covers "icon" alone; this is the same principle where the
-    // "other part" a preset relies on doesn't exist.
+    // Guarantee 1's principle, where the other part a preset relies on doesn't exist.
     const button = promotedOf(barItem(promotedWith("new-header", preset)), "new-header");
     expect(paintedFlag(barItem(promotedWith("new-header", preset)), "new-header")).toEqual(
       boolBare,
@@ -480,15 +432,13 @@ describe("presets", () => {
 
 describe("the back-compat string icon", () => {
   /**
-   * `PromotedFlag.icon` stays `string` — widening it to `ReactNode` would put
-   * an element in the snapshot. It keeps its bare `aria-hidden` span rather
-   * than moving into `Glyph` (that would change the default bytes), but now
-   * has a place in the icon slot, so it survives a preset instead of vanishing.
+   * The legacy string icon fills the icon slot, so it survives a preset. It keeps its bare
+   * `aria-hidden` span, because `Glyph` would change the default bytes.
    */
   it("fills the icon slot when no presentation icon was supplied", () => {
     const item = barItem(promotedWith("checkout.tier", "icon", { icon: "A" }));
     const button = promotedOf(item, "checkout.tier");
-    // Guarantee 1 does not fire: there is an icon, just a string one.
+    // There is an icon, just a string one.
     expect(promotedText(button)).toBeNull();
     expect(countIn(button, '[data-dtb-part="flag-promoted-icon"]')).toBe(0);
     expect(
@@ -510,9 +460,7 @@ describe("the back-compat string icon", () => {
     ["true", true],
     ["an empty string", ""],
   ])("fills the slot when a rich icon declines with %s", (_name, value) => {
-    // "Declines" is `hasPaintableIcon`, so `false` falls back to the legacy
-    // glyph exactly as `undefined` does, rather than counting as an icon and
-    // painting an empty span.
+    // `false` counts as "declines", exactly as `undefined` does.
     const button = promotedOf(
       barItem(
         promotedWith(
@@ -531,8 +479,7 @@ describe("the back-compat string icon", () => {
   });
 
   it('does not fill the icon slot with "", which would leave the control blank', () => {
-    // `""` is not an icon, so `hasIcon` is false and guarantee 1 fires.
-    // Treated as present, `"icon"` would leave a bare, empty control.
+    // `""` is not an icon, so guarantee 1 fires.
     const button = promotedOf(
       barItem(promotedWith("checkout.tier", "icon", { icon: "" })),
       "checkout.tier",
@@ -596,18 +543,13 @@ describe("a function icon", () => {
 
 describe("which promotion is in force", () => {
   /**
-   * A `presentation` belongs to one entry of `promoted`, not to a flag key —
-   * two entries may name the same key under different `startAt`/`expiresAt`/
-   * `audience` windows, and only the runtime knows which is eligible now. It
-   * publishes that as `FlagView.promotedIndex`, a number so it stays plain data.
+   * `presentation` belongs to an entry of `promoted`, not to a flag key: two entries may name one
+   * key under different windows. `FlagView.promotedIndex` says which entry is live.
    */
   const LIVE = { preset: "icon", icon: ICON } as const;
 
   /**
-   * The same config, read headless. "Which entry won" is only half the claim
-   * — the loser must not also be in `snapshot.promoted`, or the bar paints
-   * two identical switches and React logs a key collision. The
-   * `console.error` guard on this whole `describe` catches that.
+   * The loser must not be in `snapshot.promoted` either, or the bar paints two identical switches.
    */
   const promotedIn = (options: FlagsOptions): readonly FlagView[] => {
     const runtime = createFlagsRuntime({ flags: CATALOGUE, ...options });
@@ -626,8 +568,7 @@ describe("which promotion is in force", () => {
   });
 
   afterEach(() => {
-    // A duplicate in `snapshot.promoted` is a React key collision, and React
-    // reports that on `console.error` rather than by throwing.
+    // React reports a key collision on `console.error` rather than by throwing.
     expect(consoleError).not.toHaveBeenCalled();
     consoleError.mockRestore();
   });
@@ -649,7 +590,6 @@ describe("which promotion is in force", () => {
     expect(countIn(button, '[data-dtb-part="flag-promoted-icon"]')).toBe(1);
     expect(promotedText(button)).toBeNull();
     expect(button.getAttribute("aria-label")).toBe("Live, gold");
-    // The expired entry contributes nothing — not even a second copy of the view it names.
     expect(promotedIn(options)).toHaveLength(1);
     expect(countPromoted(item, "checkout.tier")).toBe(1);
   });
@@ -700,7 +640,6 @@ describe("which promotion is in force", () => {
     expect(tier.promotedIndex).toBe(1);
     expect(header.promoted).toBe(false);
     expect(header.promotedIndex).toBeUndefined();
-    // A number: plain data the comparator walks and `diagnostics()` serialises.
     expect(JSON.parse(JSON.stringify(tier))).toEqual(tier);
     runtime.store.destroy();
   });
@@ -730,7 +669,7 @@ describe("the render callback", () => {
     const item = barItem(options);
     expect(textIn(item, '[data-dtb-part="flag-custom"]')).toBe("2 flags");
     expect(textIn(item, '[data-dtb-part="flag-promoted-custom"]')).toBe("gold");
-    // Replaces the parts, not the control — state attributes and names aren't theirs to lose.
+    // Replaces the parts, not the control.
     expect(chipOf(item).getAttribute("data-dtb-overridden")).toBe("false");
     expect(triggerOf(item).getAttribute("aria-label")).toBe("Flags");
     const button = promotedOf(item, "checkout.tier");
@@ -743,7 +682,7 @@ describe("the render callback", () => {
     expect(chipContexts[0]?.isPanelOpen).toBe(false);
     expect(flagContexts[0]?.preset).toBe("default");
 
-    // Honoured in the ⋮ menu too — ADR-004's deliberate deviation from "always paint text".
+    // Honoured in the ⋮ menu too: ADR-004's deliberate deviation from "always paint text".
     const menu = overflow(options);
     expect(textIn(menu, '[data-dtb-part="flag-custom"]')).toBe("2 flags");
     expect(chipContexts.at(-1)?.isOverflowed).toBe(true);
@@ -823,13 +762,9 @@ describe("the accessible-name override", () => {
 
 describe("the hard rule: a ReactNode never enters the store", () => {
   /**
-   * Why `PromotedFlag.icon` was not widened to `ReactNode`: it is copied into
-   * every snapshot as `FlagView.promotedIcon`, and the store compares the whole
-   * snapshot, so a React element there is a plain object the comparator walks
-   * into — in development through `_owner` into a cyclic fiber — and would sit
-   * inside what `diagnostics()` serialises, one refactor from a
-   * circular-structure throw in a click handler. `presentation` is config in the
-   * factory closure instead.
+   * Why `PromotedFlag.icon` stays `string`: the store compares the whole snapshot, so a React
+   * element in it would be walked into (through `_owner`, into a cyclic fiber) and serialised by
+   * `diagnostics()`.
    */
   const RICH: PromotedFlag = {
     flagKey: "checkout.tier",
@@ -846,11 +781,8 @@ describe("the hard rule: a ReactNode never enters the store", () => {
     });
 
   /**
-   * Asserts structurally rather than by searching the JSON for `"$$typeof"`:
-   * `JSON.stringify` silently drops a Symbol-valued property (a React
-   * element's `$$typeof` is one), so a marker search would pass even with an
-   * element sitting in the snapshot. A round-trip equality check and an
-   * `isValidElement` walk can both actually fail.
+   * `JSON.stringify` drops a Symbol-valued property such as `$$typeof`, so searching the JSON would
+   * always pass. A round trip and an `isValidElement` walk can fail.
    */
   const expectNoElements = (value: unknown): void => {
     expect(isValidElement(value)).toBe(false);
@@ -865,7 +797,6 @@ describe("the hard rule: a ReactNode never enters the store", () => {
     expect(JSON.parse(JSON.stringify(snapshot))).toEqual(snapshot);
     expectNoElements(snapshot);
     expect(JSON.stringify(snapshot)).not.toContain("presentation");
-    // The string glyph is still there, and still a string; the rich one never arrived.
     const view = snapshot.promoted.find((entry) => entry.key === "checkout.tier") as FlagView;
     expect(typeof view.promotedIcon).toBe("string");
     expect(view.promotedIcon).toBe("A");
@@ -878,11 +809,7 @@ describe("the hard rule: a ReactNode never enters the store", () => {
     const diagnostics = runtime.diagnostics();
     expect(JSON.parse(JSON.stringify(diagnostics))).toEqual(diagnostics);
     expectNoElements(diagnostics);
-    // The marker search is the wrong tool for a raw snapshot (above) but the
-    // right one here: `diagnostics()` ends in `redact()`, which stringifies a
-    // Symbol to `"[symbol]"` instead of dropping it, so a leaked element would
-    // arrive as a plain object whose field names — `$$typeof`, `_owner` — are
-    // what the structural walk above can no longer catch.
+    // Here the marker search does work: `redact()` stringifies a Symbol instead of dropping it.
     expect(JSON.stringify(diagnostics)).not.toMatch(/\$\$typeof|"_owner"|"_store"/);
     expect(JSON.stringify(diagnostics)).toContain("checkout.tier");
     runtime.store.destroy();
@@ -897,8 +824,7 @@ describe("the hard rule: a ReactNode never enters the store", () => {
   });
 
   it("does not republish when only the presentation changes", () => {
-    // Not compared because it's not in the snapshot at all — the design, not a
-    // gap. Changing it after the factory ran is unsupported.
+    // `presentation` isn't in the snapshot, so changing it after the factory ran is unsupported.
     const promoted: PromotedFlag = { flagKey: "checkout.tier", presentation: "icon" };
     const runtime = createFlagsRuntime({ flags: CATALOGUE, promoted: [promoted], now: () => 0 });
     const before = runtime.store.getSnapshot();

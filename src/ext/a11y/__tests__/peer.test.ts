@@ -1,13 +1,6 @@
 /**
- * The promise the docs make — install nothing, nothing throws — proven against
- * a consumer where `axe-core` is genuinely unresolvable.
- *
- * `test/fixtures/jest-consumer` reaches the same `"unsupported"` state for a
- * different reason: Node walks up to this repo's own root, where axe is a
- * devDependency, so that fixture really just exercises Jest's inability to run
- * a native `import()`. This copies the built package into a temporary
- * directory outside the checkout — the only place the import really fails to
- * resolve — without touching anything under `node_modules/`.
+ * Copies the built package outside the checkout, the only place `axe-core` really fails to resolve.
+ * From `test/fixtures/jest-consumer`, Node walks up to this repo's devDependency.
  */
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
@@ -37,8 +30,7 @@ const consumer = (withPeer: boolean): string => {
   mkdirSync(installed, { recursive: true });
   cpSync(resolve(root, "dist"), join(installed, "dist"), { recursive: true });
   cpSync(resolve(root, "package.json"), join(installed, "package.json"));
-  // React is the extension's own peer and must resolve either way; a symlink
-  // is enough since it can't reach `axe-core` from here.
+  // React must resolve either way, and a symlink to it can't reach `axe-core`.
   symlinkSync(resolve(root, "node_modules/react"), join(modules, "react"));
   if (withPeer) symlinkSync(resolve(root, "node_modules/axe-core"), join(modules, "axe-core"));
   return directory;
@@ -74,8 +66,7 @@ if (!built && mustBeBuilt) {
     });
 
     it("loads the peer in the same consumer once it is installed", () => {
-      // Non-vacuity: proves the test above fails because axe is missing, not
-      // because the consumer can't import the package at all.
+      // Non-vacuity: the consumer can import the package at all.
       const result = probe(consumer(true));
 
       expect(result.peer).toBe("resolved");

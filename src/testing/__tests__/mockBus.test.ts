@@ -1,12 +1,7 @@
 /**
- * The subscription parity `createMockBus()` claims: `BusLike`'s `emit`/`on`
- * shape says nothing about *behaviour*, so a mock that accepted `options` and
- * ignored it would typecheck while leaking every subscription past teardown.
- * These assertions hold it to the contract.
- *
- * Nothing here imports `../../runtime` — `src/testing` may not (`src/core/__tests__/boundary.test.ts`
- * guards it). The type-level half of the parity check lives in
- * `src/ext/metrics/__tests__/network.test.ts`.
+ * `BusLike`'s shape says nothing about behaviour: a mock that ignored `options` would typecheck and
+ * leak. The type-level half is in `src/ext/metrics/__tests__/network.test.ts`, because
+ * `src/testing` may not import `runtime`.
  */
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { createMockBus } from "../mockBus";
@@ -23,10 +18,9 @@ describe("createMockBus — options.signal", () => {
     expect(bus.listenerCount()).toBe(0);
     bus.emit("navigation", { route: "/orders" });
     expect(handler).not.toHaveBeenCalled();
-    // The event was still recorded — an aborted subscriber is not a dead bus.
+    // An aborted subscriber is not a dead bus.
     expect(bus.events("navigation")).toHaveLength(1);
 
-    // And the returned function is inert rather than throwing or double-freeing.
     expect(() => off()).not.toThrow();
     expect(bus.listenerCount()).toBe(0);
   });
@@ -47,9 +41,8 @@ describe("createMockBus — options.signal", () => {
   });
 
   it("does not evict a later subscriber when a stale unsubscribe is called", () => {
-    // The bug the latch exists for: `off()` after the signal already ran it
-    // would find its own captured set empty and delete whatever set the map
-    // holds for that type by then — which by then belongs to somebody else.
+    // Regression: `off()` after the signal had already run it deleted a set that belonged to
+    // somebody else.
     const bus = createMockBus();
     const controller = new AbortController();
     const first = vi.fn();
@@ -84,8 +77,7 @@ describe("createMockBus — options.signal", () => {
     const bus = createMockBus();
     const controller = new AbortController();
     const handler = vi.fn();
-    // `once()` hands back the very function it calls on delivery, so a React
-    // effect returning it runs it a second time; that must not evict anyone.
+    // `once()` returns the function it calls on delivery, so an effect returning it runs it twice.
     const off = bus.once("navigation", handler, { signal: controller.signal });
 
     bus.emit("navigation", { route: "/a" });
@@ -148,9 +140,7 @@ describe("createMockBus — emit", () => {
     const bus = createMockBus({ now: 500 });
     const event = bus.emit("navigation", { route: "/orders" });
 
-    // The load-bearing bit: `type` is `"navigation"`, not `string`. A widened
-    // `type` is what made `MockBusEvent` unassignable to `BusEvent<T, K>` and
-    // the whole double unusable where a bus was asked for.
+    // A widened `type` would make `MockBusEvent` unassignable to `BusEvent<T, K>`.
     expectTypeOf(event.type).toEqualTypeOf<"navigation">();
     expectTypeOf(event.payload).toEqualTypeOf<{ route: string }>();
     expect(event).toEqual({ type: "navigation", payload: { route: "/orders" }, at: 500 });
@@ -180,7 +170,7 @@ describe("createMockBus — clock", () => {
 
     bus.clock.advance(23);
 
-    // due at 5, 10, 15, 20 — 25 is past the advanced target.
+    // due at 5, 10, 15, 20
     expect(tick).toHaveBeenCalledTimes(4);
     expect(bus.clock.now()).toBe(23);
     expect(bus.clock.pending()).toBe(1);
@@ -236,8 +226,7 @@ describe("createMockBus — clock", () => {
 
     bus.clock.advance(3);
 
-    // Every firing — including the first — is spaced 1ms apart, so the very
-    // first fire lands at 1ms, not at 0ms (which would mean "immediately").
+    // The first fire lands at 1ms, not at 0ms.
     expect(fireTimes).toEqual([1, 2, 3]);
   });
 
@@ -258,13 +247,11 @@ describe("createMockBus — clock", () => {
       count += 1;
     }, 1);
 
-    // Requesting far more firings than the 100,000-firing guard allows must
-    // throw rather than quietly returning a wrong `now()`/fire-count.
+    // Over the 100,000-firing guard: throw, not a quietly wrong count.
     expect(() => bus.clock.advance(200_000)).toThrow(/exceeded 100000 timer firings.*200000ms/s);
 
-    // The throw aborts mid-advance rather than unwinding it: state reflects
-    // exactly the 100,000 firings that already happened, and the timer that
-    // tripped the guard is still pending, not lost.
+    // The throw doesn't unwind: the firings happened, and the timer that tripped the guard is still
+    // pending.
     expect(count).toBe(100_000);
     expect(bus.clock.now()).toBe(100_000);
     expect(bus.clock.pending()).toBe(1);
@@ -290,8 +277,7 @@ describe("createMockBus — clock", () => {
       count += 1;
     }, 1);
 
-    // Exactly 100,000 firings for a plain 1ms interval must succeed: the
-    // guard should only trip when a timer is genuinely still due afterward.
+    // Exactly at the limit must succeed.
     expect(() => bus.clock.advance(100_000)).not.toThrow();
     expect(count).toBe(100_000);
     expect(bus.clock.now()).toBe(100_000);
@@ -532,7 +518,7 @@ describe("createMockBus — reset()", () => {
     expect(bus.clock.pending()).toBe(0);
 
     bus.emit("navigation", { route: "/b" });
-    expect(handler).toHaveBeenCalledTimes(1); // still just the pre-reset call
+    expect(handler).toHaveBeenCalledTimes(1);
   });
 
   it("detaches pre-reset subscriptions, so neither their signal nor their unsubscribe touches a later one", () => {

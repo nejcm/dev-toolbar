@@ -1,7 +1,4 @@
-/**
- * The four `network.*` commands (`plans/ecosystem-extensions.md` § 1A), driven
- * through the real shell's `invokeCommand` — the same path `/ext/agent` takes.
- */
+/** Driven through the real shell's `invokeCommand`, the path `/ext/agent` takes. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "@testing-library/react";
 import { cleanupToolbar, installClipboard, mountToolbar } from "@nejcm/dev-toolbar/testing";
@@ -37,7 +34,6 @@ const mount = (options: Parameters<typeof metrics>[0] = {}) =>
     layout: { barWidth: 900, itemWidth: 200 },
   });
 
-/** Issues a request through the patched `fetch` and lets the store settle. */
 const request = async (url: string, init?: RequestInit) => {
   await act(async () => {
     await globalThis.fetch(url, init);
@@ -56,7 +52,6 @@ describe("network.export", () => {
 
     expect(payload.count).toBe(1);
 
-    // What it holds is what the table paints, cell for cell.
     const panel = toolbar.panel("metrics");
     const rows = [
       ...(panel?.querySelectorAll('[data-dtb-part="metrics-requests"] tbody tr') ?? []),
@@ -72,7 +67,7 @@ describe("network.export", () => {
       shortenUrl(entry.url, 96),
     ]);
 
-    // Redaction happened on the way in, so both surfaces inherit it.
+    // Redacted on the way in, so both surfaces inherit it.
     expect(entry.url).toBe(`https://api.test/v1/orders?access_token=${REDACTED}&page=2`);
     expect(JSON.stringify(payload)).not.toContain("super-secret");
     expect(panel?.textContent).not.toContain("super-secret");
@@ -98,8 +93,7 @@ describe("network.export", () => {
   });
 
   it("bounds the payload at what survives the agent bridge, and says so", async () => {
-    // Caps at `redact()`'s own 200-entry array cutoff (docs/ext/metrics.md),
-    // so an unbounded export can't disagree with its own reported count.
+    // Capped at `redact()`'s own 200-entry cutoff, so the export agrees with its reported count.
     const { toolbar } = mount({ network: { patchXhr: false, historySize: 300 } });
     for (let index = 0; index < 250; index += 1) await request(`/api/${index}`);
 
@@ -113,8 +107,7 @@ describe("network.export", () => {
     expect(payload.truncated).toBe(true);
     expect(payload.requests[0]?.url).toBe("/api/249");
 
-    // The bridge's own pass over the result, with its defaults: it must find
-    // nothing to cut, so what an agent receives is what the command returned.
+    // The bridge's own pass must find nothing to cut.
     expect(redact(payload)).toEqual(payload);
 
     const short = (await toolbar.invokeCommand<NetworkExport>("metrics.network.export", {
@@ -147,8 +140,7 @@ describe("network.export", () => {
 });
 
 it("returns the identical array the panel's snapshot holds", async () => {
-  // Identity, not equality: exportRequests() must return the same array
-  // store.getSnapshot() holds, so a second mapping can't quietly diverge.
+  // Identity, not equality, so a second mapping can't quietly diverge.
   const collector = createNetworkCollector({ patchXhr: false });
   const runtime = createMetricsRuntime({ collectors: [collector] });
   const { api, abort } = fakeExtensionApi();
@@ -183,10 +175,8 @@ describe("network.copyAsCurl", () => {
 
   it("cannot leak what the panel hides — userinfo, tokens, or a shell escape", async () => {
     const { toolbar } = mount();
-    // Every one of these is a way a credential reaches a curl line: the
-    // `user:pass@` form curl accepts natively, a token in the query, and a
-    // quote that would end the shell string early and turn the rest into
-    // arguments.
+    // The ways a credential reaches a curl line, plus a quote that would end the shell string
+    // early.
     await request("https://alice:s3cret@api.test/v1?session_id=abc&q='%20whoami");
 
     const invocation = await toolbar.invokeCommand<string>("metrics.network.copyAsCurl", {
@@ -198,10 +188,6 @@ describe("network.copyAsCurl", () => {
     expect(line).not.toContain("alice");
     expect(line).not.toContain("abc");
     expect(line).toContain(REDACTED);
-    // The whole URL is one single-quoted shell argument, and the quote that
-    // could have ended it early came back percent-encoded from the parser
-    // rather than raw. (The escaping itself is covered in `curl.test.ts`,
-    // against a string no URL parser will normalise.)
     expect(line).toBe(
       `curl --globoff 'https://${REDACTED}:${REDACTED}@api.test/v1?session_id=${REDACTED}&q=%27+whoami'`,
     );
@@ -252,7 +238,7 @@ describe("network.copyAsCurl", () => {
       await expect(toolbar.invokeCommand("metrics.network.copyAsCurl")).rejects.toThrow(
         "The clipboard is unavailable. The line is this command's return value; copy it from there.",
       );
-      // The escape hatch works with no clipboard at all.
+      // Works with no clipboard at all.
       const invocation = await toolbar.invokeCommand<string>("metrics.network.copyAsCurl", {
         copy: false,
       });
@@ -282,7 +268,6 @@ describe("network.clear and network.pause", () => {
       }
     ).result;
     expect(after.requests).toEqual([]);
-    // The memory collector is untouched: it still reports a live view.
     toolbar.openPanel("metrics");
     expect(toolbar.panel("metrics")?.textContent).toContain("Memory");
   });
@@ -300,10 +285,8 @@ describe("network.clear and network.pause", () => {
         result: NetworkExport;
       }
     ).result;
-    // The paused request is not recorded; the earlier one stays readable.
     expect(tail.requests.map((entry) => entry.url)).toEqual(["/api/before"]);
 
-    // Visible, not silent: the chip and the panel both say so.
     expect(
       toolbar.item("metrics")?.querySelector('[data-dtb-part="metrics-value"]')?.textContent,
     ).toBe("paused");
@@ -331,8 +314,7 @@ describe("network.clear and network.pause", () => {
     const { toolbar } = mount();
     const patched = globalThis.fetch;
     await toolbar.invokeCommand("metrics.network.pause");
-    // Pausing a recorder is not a reason to hand a global back — anything else
-    // observing requests through the same wrapper would go blind.
+    // Handing the global back would blind anything else observing through the same wrapper.
     expect(globalThis.fetch).toBe(patched);
   });
 });
@@ -365,10 +347,7 @@ describe("the agent surface", () => {
 
     for (const command of commands) {
       /**
-       * Derived, not a roster: `run.length` is the arity the command actually
-       * declared, so a command that grows an argument without a
-       * `CommandInputSchema` — or keeps a schema it no longer reads — fails
-       * here without anyone remembering to update a list.
+       * `run.length` is the arity the command declared, so an argument without a schema fails here.
        */
       expect(command.run.length > 0, `${command.id} arity vs input`).toBe(
         command.input !== undefined,
@@ -378,8 +357,7 @@ describe("the agent surface", () => {
         expect(field.description, `${command.id}.${name}`).not.toBe("");
       }
       if (command.id.startsWith("metrics.network.")) {
-        // Contract v2: a command with no description is a label and nothing
-        // more to an agent deciding whether to call it.
+        // Without a description an agent has only a label to go on.
         expect(typeof command.description, command.id).toBe("string");
         expect((command.description as string).length, command.id).toBeGreaterThan(40);
       }

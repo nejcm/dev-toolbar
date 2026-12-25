@@ -1,7 +1,3 @@
-/**
- * `/ext/flags`'s non-React half: the override map, the adapter contract, the
- * redaction pass and the fail-closed guarantees.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSource } from "@nejcm/dev-toolbar/kit";
 import { fakeExtensionApi } from "@nejcm/dev-toolbar/testing";
@@ -69,7 +65,7 @@ describe("the snapshot", () => {
 
     const view = runtime.store.getSnapshot().flags.find((entry) => entry.key === "checkout.copy");
     expect(view?.effectiveText).toBe("new");
-    // The honest half: the app's own value is still on screen.
+    // The app's own value is still on screen.
     expect(view?.baseText).toBe("old");
     expect(view?.defaultText).toBe("old");
     expect(view?.overridden).toBe(true);
@@ -78,8 +74,8 @@ describe("the snapshot", () => {
   });
 
   it("marks the override from its own map, not by comparing values", () => {
-    // A consumer who folds overrides back into the store they read `value`
-    // from makes base === effective. The badge must still be right.
+    // A consumer who folds overrides back into the store they read `value` from makes base ===
+    // effective.
     let base = false;
     const runtime = createFlagsRuntime({
       flags: () => [{ key: "ui-facelift", type: "boolean", value: base }],
@@ -179,10 +175,8 @@ describe("read-only mode", () => {
     expect(storage.getItem(OVERRIDES_KEY)).toBeNull();
   });
 
-  /*
-   * Regression: read-only panels loaded stored overrides on start() and claimed
-   * source: "local-override" even though apply() is a no-op — the app never saw them.
-   */
+  /* Regression: read-only panels loaded stored overrides and claimed "local-override", though
+     the app never saw them. */
   it("does not load stored overrides on start when there is no adapter", () => {
     const storage = createMemoryStorage({
       [OVERRIDES_KEY]: JSON.stringify({ "ui-facelift": true }),
@@ -222,7 +216,6 @@ describe("persistence", () => {
       flags: CATALOGUE,
       onOverride: (key, value) => applied.push([key, value]),
     });
-    // Before start(), the app has its own values and nothing is overridden.
     expect(runtime.store.getSnapshot().overriddenCount).toBe(0);
     runtime.start(fakeApi(storage).api);
     expect(applied).toEqual([["ui-facelift", true]]);
@@ -239,10 +232,7 @@ describe("persistence", () => {
     });
   });
 
-  /*
-   * Regression: persisted overrides were union-vetted but not per-flag typed;
-   * a string stored for a boolean flag reached the adapter with the wrong type.
-   */
+  /* Regression: a string stored for a boolean flag reached the adapter. */
   it("drops type-mismatched overrides on start rather than applying them", () => {
     const storage = createMemoryStorage({
       [OVERRIDES_KEY]: JSON.stringify({ "ui-facelift": "true", "search.rank": "9" }),
@@ -304,7 +294,6 @@ describe("persistence", () => {
 
   it("round-trips a __proto__ key as data, in both directions", () => {
     const restored = parseOverrides('{"__proto__":"x","a":1}');
-    // Data, not a prototype: nothing is polluted and nothing is silently lost.
     expect(Object.getPrototypeOf(restored)).toBeNull();
     expect(Object.keys(restored).sort()).toEqual(["__proto__", "a"]);
     expect(({} as Record<string, unknown>)["x"]).toBeUndefined();
@@ -320,9 +309,8 @@ describe("persistence", () => {
     expect(Object.keys(persisted)).toEqual(["__proto__"]);
     expect(persisted["__proto__"]).toBe("x");
 
-    // Regression: `redact()` used to rebuild into a plain object, where writing
-    // `__proto__` is swallowed by the prototype's setter — every value then
-    // read back as "[object Object]" and wrongly showed as masked.
+    // Regression: `redact()` rebuilt into a plain object, where writing `__proto__` is swallowed by
+    // the setter.
     const view = runtime.store.getSnapshot().flags.find((entry) => entry.key === "__proto__");
     expect(view?.effectiveText).toBe("x");
     expect(view?.baseText).toBe("base");
@@ -399,10 +387,9 @@ describe("orphaned overrides", () => {
       onOverride: (key, value) => applied.push([key, value]),
     });
     runtime.start(fakeApi(orphaned()).api);
-    // Both were applied to the application…
     expect(applied.map(([key]) => key).sort()).toEqual(["checkout.v2", "ui-facelift"]);
     const snapshot = runtime.store.getSnapshot();
-    // …so both are counted, and the orphan has a row of its own.
+    // Both are counted, and the orphan has a row of its own.
     expect(snapshot.overriddenCount).toBe(2);
     const orphan = snapshot.flags.find((view) => view.key === "checkout.v2");
     expect(orphan?.orphaned).toBe(true);
@@ -421,7 +408,6 @@ describe("orphaned overrides", () => {
     const orphan = snapshot.flags.find((v) => v.key === "checkout.v2");
     const live = snapshot.flags.find((v) => v.key === "ui-facelift");
     expect(severityFor(orphan as FlagView)).toBe("warn");
-    // …and a live override still grades as one, so the two are distinguishable.
     expect(severityFor(live as FlagView)).toBe("override");
   });
 
@@ -489,7 +475,7 @@ describe("the kill switch", () => {
     withResetParam(() => runtime.start(fakeApi(storage).api));
     expect(runtime.overrides()).toEqual({});
     expect(storage.getItem(OVERRIDES_KEY)).toBeNull();
-    // No *value* was applied — the wedging override never reached the app.
+    // The wedging override never reached the app.
     expect(applied.filter(([, value]) => value !== undefined)).toEqual([]);
   });
 
@@ -585,7 +571,6 @@ describe("the kill switch", () => {
   });
 
   it("does nothing on a server", () => {
-    // `location` is read defensively; a missing one is "no reset asked for".
     const runtime = createFlagsRuntime({ flags: CATALOGUE, onOverride: () => {} });
     const storage = createMemoryStorage({
       [OVERRIDES_KEY]: JSON.stringify({ "ui-facelift": true }),
@@ -603,7 +588,6 @@ describe("the kill switch", () => {
   it("strips the reset param in a microtask and keeps the rest of the URL", async () => {
     const storage = createMemoryStorage({
       [OVERRIDES_KEY]: JSON.stringify({ "ui-facelift": true, "new-header": false }),
-      // The pre-mount reader uses the prefixed key, not the runtime's own.
       "dtb:v1:default:ext:flags:overrides": JSON.stringify({
         "ui-facelift": true,
         "new-header": false,
@@ -860,8 +844,7 @@ describe("failing closed", () => {
     runtime.setOverride("ui-facelift", true);
     runtime.setOverride("checkout.copy", "new");
     const snapshot = runtime.store.getSnapshot();
-    // A single error slot would be erased by the unrelated success, hiding the
-    // warning while the row keeps claiming to be overridden.
+    // A single error slot would be erased by the unrelated success.
     expect(snapshot.adapterErrors["ui-facelift"]).toContain("provider is offline");
     expect(snapshot.adapterErrors["checkout.copy"]).toBeUndefined();
     expect(snapshot.flags.find((v) => v.key === "ui-facelift")?.applyError).toBeDefined();
@@ -885,7 +868,6 @@ describe("failing closed", () => {
         }),
       ).api,
     );
-    // The first stored override fails, the second succeeds — the failure must survive that.
     expect(runtime.store.getSnapshot().adapterErrors["ui-facelift"]).toContain(
       "provider is offline",
     );
@@ -970,8 +952,7 @@ describe("failing closed", () => {
 describe("redaction", () => {
   const SENSITIVE: FlagReading[] = [
     { key: "checkout.apiToken", type: "string", value: "tok-abcdef123456" },
-    // An innocent key whose *value* is credential-shaped: only the value pass
-    // finds this one.
+    // An innocent key with a credential-shaped value: only the value pass finds this one.
     { key: "checkout.header", type: "string", value: "Bearer abcdef123456" },
     {
       key: "billing.mode",
@@ -989,12 +970,9 @@ describe("redaction", () => {
     );
     expect(byKey["checkout.apiToken"]?.effectiveText).toBe("[redacted]");
     expect(byKey["checkout.apiToken"]?.masked).toBe(true);
-    // A sensitive *key* masks the whole value; a credential-shaped *value*
-    // under an innocent key keeps its scheme and loses its secret.
+    // A sensitive key masks the whole value; a credential-shaped value keeps its scheme.
     expect(byKey["checkout.header"]?.effectiveText).toBe("Bearer [redacted]");
-    // `sensitive: true` is the manual override for a value only you know about.
     expect(byKey["billing.mode"]?.effectiveText).toBe("[redacted]");
-    // Numbers cannot carry a credential and are left readable.
     expect(byKey["search.rank"]?.effectiveText).toBe("3");
     expect(byKey["search.rank"]?.masked).toBe(false);
     expect(runtime.store.getSnapshot().maskedCount).toBe(3);
@@ -1014,14 +992,14 @@ describe("redaction", () => {
       onOverride: () => {},
     });
     const view = runtime.store.getSnapshot().flags[0];
-    // Numbered, not N identical `[redacted]` rows nobody can choose between.
+    // Numbered, or nobody could choose between identical `[redacted]` rows.
     expect(view?.variantTexts).toEqual(["variant 1 (masked)", "variant 2 (masked)"]);
-    // The raw values stay on the view — the UI commits by index — but nothing
-    // that renders or serialises may read them.
+    // The raw values stay on the view, because the UI commits by index, but nothing that renders or
+    // serialises may read them.
     expect(JSON.stringify(view?.variantTexts)).not.toContain("live-sk");
 
-    // The refusal message is thrown out to the agent bridge, which redacts it
-    // as one whole string: a credential mid-sentence matches no anchored shape.
+    // The agent bridge redacts the refusal as one whole string, and a credential mid-sentence
+    // matches no anchored shape.
     expect(() => runtime.applyOverride("billing.gateway", "nope")).toThrow(
       '(variants: ["[redacted]","[redacted]"])',
     );
@@ -1121,10 +1099,9 @@ describe("promotion", () => {
       onOverride: () => {},
       promoted: [{ flagKey: "new-header" }, { flagKey: "ui-facelift" }],
     });
-    // Overriding bubbles ui-facelift to the top of the *panel* list…
     runtime.setOverride("ui-facelift", true);
     expect(runtime.store.getSnapshot().flags[0]?.key).toBe("ui-facelift");
-    // …and leaves the bar exactly where the consumer put it.
+    // The panel list reorders; the bar doesn't.
     expect(runtime.store.getSnapshot().promoted.map((v) => v.key)).toEqual([
       "new-header",
       "ui-facelift",
@@ -1141,7 +1118,8 @@ describe("promotion", () => {
 });
 
 describe("the flag list comparison", () => {
-  /* Regression: variants alone was omitted from FlagView's old signature, hiding list changes while effectiveText stayed put. */
+  /* Regression: `variants` alone was missing from FlagView's old signature, which hid list
+     changes. */
   it.each([
     { before: ["a", "b"], after: ["a", "c"] },
     { before: ["a,b"], after: ["a", "b"] },
@@ -1177,7 +1155,6 @@ describe("the flag list comparison", () => {
     runtime.store.destroy();
   });
 
-  /* Regression: fixing the omitted variants field must preserve snapshot identity when effectiveText and variants stay put. */
   it("does not notify for unchanged variants and reordered unrelated flag fields", () => {
     let unrelated: FlagReading = { key: "other", type: "boolean", value: false };
     const runtime = createFlagsRuntime({
@@ -1194,15 +1171,13 @@ describe("the flag list comparison", () => {
     runtime.refresh();
     runtime.store.flush();
 
-    // Fresh variants and advancing at test equality; field order is lost when FlagView is rebuilt.
+    // Field order is lost when FlagView is rebuilt.
     expect(runtime.store.getSnapshot()).toBe(before);
     expect(notify).not.toHaveBeenCalled();
     unsubscribe();
   });
 
-  /*
-   * Regression: duplicate catalogue keys produced two rows under one React key.
-   */
+  /* Regression: duplicate catalogue keys produced two rows under one React key. */
   it("keeps the first of a duplicated catalogue key and warns once per key", () => {
     resetDuplicateCatalogueKeyWarnings();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -1562,7 +1537,6 @@ describe("teardown", () => {
       const after = reads;
       vi.advanceTimersByTime(2000);
       expect(reads).toBe(after);
-      // The store survived: a second start still publishes into it.
       runtime.start(fakeApi(createMemoryStorage()).api);
       runtime.setOverride("ui-facelift", true);
       expect(runtime.store.getSnapshot().overriddenCount).toBe(1);
@@ -1591,8 +1565,7 @@ describe("publication guarantees", () => {
   const assertViewPublication = (
     field: string,
     value: unknown,
-    // Fields the view *derives* from the changed one, which the generic
-    // `{ ...before, [field]: value }` patch cannot know about.
+    // Fields the view derives from the changed one, which the generic patch can't know about.
     derived: Record<string, unknown> = {},
   ) => {
     let reading: FlagReading = { ...initial };
@@ -1622,8 +1595,7 @@ describe("publication guarantees", () => {
     ["expiresAt", "2031-01-01T00:00:00.000Z"],
     ["owner", "Team B"],
     ["reloadBehavior", "full-reload"],
-    // Snapshot state publishes even when row order is unchanged; a reorder the
-    // panel can see is pinned separately below.
+    // Publishes even when row order is unchanged.
     ["recentlyUsed", true],
   ] as const)("view.%s publishes once", assertViewPublication);
 
@@ -1642,11 +1614,8 @@ describe("publication guarantees", () => {
     runtime.store.destroy();
   });
 
-  // Deliberate and permanent: promotedLabel/promotedIcon are in `ignorePaths`,
-  // so mutating `promoted` after flags() ran does not republish. What the
-  // runtime decides (eligibility, promotedIndex) is compared; what the consumer
-  // handed over verbatim (label, icon, and presentation's ReactNode, which never
-  // enters a snapshot) is not. Rebuild the extension instead.
+  // Deliberate: promotedLabel and promotedIcon are in `ignorePaths`, so mutating `promoted` after
+  // flags() ran does not republish. Rebuild the extension instead.
   it.each(["label", "icon"] as const)(
     "promoted %s alone does not publish — config is not live",
     (field) => {
@@ -1717,7 +1686,7 @@ describe("publication guarantees", () => {
     },
   );
 
-  // The masked text is equal either way, so only the boolean `effective` differs.
+  // The masked text is equal either way, so only `effective` differs.
   it("publishes a masked boolean effective state change", () => {
     const runtime = createFlagsRuntime({
       flags: [{ key: "feature", type: "boolean", value: false, sensitive: true }],
@@ -1953,7 +1922,7 @@ describe.each(["unreadable", "readable"] as const)(
       return { runtime, onOverride };
     };
 
-    // Fallback rows carry no applyError, so the panel needs adapterErrors to publish independently.
+    // Fallback rows carry no applyError, so `adapterErrors` has to publish on its own.
     it("publishes a failed override and exposes its error key", () => {
       const { runtime } = setup();
       const before = runtime.store.getSnapshot();
@@ -2059,10 +2028,7 @@ describe("published flag ordering", () => {
     runtime.store.destroy();
   });
 
-  // Was pinned as a bug: promoted order was invisible to the old signature. Now
-  // promotedIndex — each view's position, added so a control can find its
-  // eligible entry's presentation — differs on reorder. label and icon are still
-  // ignored; this is a by-product, not a promise.
+  // A by-product of `promotedIndex`, not a promise.
   it("publishes a reordered promotion configuration", () => {
     const promoted = [{ flagKey: "a" }, { flagKey: "b" }];
     const runtime = createFlagsRuntime({
@@ -2135,8 +2101,8 @@ describe("recording a hostile adapter failure", () => {
   });
 
   it("records the failure when the consumer's redactOptions throw on read", () => {
-    // A boolean-only catalogue: rendering a string flag would consult these
-    // options first, which is a separate hazard — this pins the catch alone.
+    // Boolean-only: rendering a string flag would consult these options first, which is a separate
+    // hazard.
     const runtime = createFlagsRuntime({
       flags: BOOLEANS,
       redactOptions: {
@@ -2180,7 +2146,6 @@ describe("a Readable catalogue", () => {
       abort();
       source.set([]);
       runtime.store.flush();
-      // Unsubscribed: the last published catalogue stands.
       expect(keys(runtime)).toContain("late-arrival");
     } finally {
       vi.useRealTimers();
@@ -2226,7 +2191,6 @@ describe("a Readable catalogue", () => {
       expect.any(Error),
     );
 
-    // The visibility subscription was still released: a flip no longer re-reads.
     setVisible(false);
     expect(read.mock.calls.length).toBe(afterStart);
   });
@@ -2244,8 +2208,7 @@ describe("a Readable catalogue", () => {
       onOverride: (key, value) => applied.push([key, value]),
     });
     second.start(fakeApi(storage).api);
-    // Both replay — the orphan too, so a renamed flag is still applied and clearable —
-    // and the row for the missing key is the orphan tag, not a dropped override.
+    // The orphan replays too, so a renamed flag is still applied and clearable.
     expect(applied.map(([key]) => key).sort()).toEqual(["checkout.copy", "ui-facelift"]);
     const view = second.store.getSnapshot().flags.find((entry) => entry.key === "checkout.copy");
     expect(view?.orphaned).toBe(true);
@@ -2374,7 +2337,6 @@ describe("onOverridesChange", () => {
     expect(snapshot.adapterErrors).toEqual({});
     expect(snapshot.flags.find((entry) => entry.key === "ui-facelift")?.applyError).toBeUndefined();
     expect(consoleError).toHaveBeenCalled();
-    // The map still changed and was persisted: the panel says so.
     expect(runtime.overrides()).toEqual({ "ui-facelift": true });
     expect(runtime.diagnostics()).toMatchObject({
       bulkError: expect.stringMatching(/mirror is down/),
@@ -2382,8 +2344,8 @@ describe("onOverridesChange", () => {
   });
 
   it("clears the map-wide error when a later delivery succeeds through another key", () => {
-    // The successful call received the whole map, `ui-facelift` included, so
-    // nothing about `ui-facelift` is still unapplied.
+    // The successful call received the whole map, so nothing about `ui-facelift` is still
+    // unapplied.
     let failing = true;
     const runtime = createFlagsRuntime({
       flags: CATALOGUE,
@@ -2434,8 +2396,7 @@ describe("onOverridesChange", () => {
   });
 
   it("surfaces a throw on the empty start() replay", () => {
-    // Nothing was touched, but a mirror that failed to receive `{}` may still
-    // be applying a map the panel says is empty.
+    // A mirror that failed to receive `{}` may still be applying a map the panel says is empty.
     const runtime = createFlagsRuntime({
       flags: CATALOGUE,
       onOverridesChange: () => {

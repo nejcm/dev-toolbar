@@ -1,8 +1,6 @@
 /**
- * `src/testing/heightVariable.ts` re-derives two internals of
- * `src/core/DevToolbar` rather than value-importing them, so that
- * `dist/testing.cjs` does not inline core. That is only safe while the two
- * copies agree — this is the test that keeps them agreeing.
+ * `heightVariable.ts` re-derives two of core's internals so that `dist/testing.cjs` does not inline
+ * core. This keeps the copies agreeing.
  */
 import { describe, expect, it } from "vitest";
 import {

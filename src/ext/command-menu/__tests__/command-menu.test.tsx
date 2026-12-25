@@ -1,7 +1,3 @@
-/**
- * `/ext/command-menu` against the real shell, through the same `/testing`
- * surface a stranger writing an extension would use.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StrictMode } from "react";
 import { act, fireEvent, render } from "@testing-library/react";
@@ -112,7 +108,6 @@ describe("opening and dismissing", () => {
     expect(dialog()).toBeNull();
     expect(document.activeElement).toBe(appButton);
 
-    // ... and after running something, not just after dismissing.
     hotkey();
     await act(async () => {
       press("Enter");
@@ -153,9 +148,8 @@ describe("opening and dismissing", () => {
 
     hotkey();
     const scrim = () => document.querySelector('[data-dtb-part="cmd-scrim"]') as HTMLElement;
-    // A right-click reaching for a context menu is not a dismissal. Dispatched
-    // by hand: Testing Library's `pointerDown` synthesizes an event that
-    // carries no `button` at all, so it cannot express the case.
+    // A right-click is not a dismissal. Dispatched by hand, because Testing Library's `pointerDown`
+    // event carries no `button`.
     scrim().dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 2 }));
     expect(dialog()).not.toBeNull();
     fireEvent.pointerDown(scrim());
@@ -187,8 +181,7 @@ describe("opening and dismissing", () => {
     act(() => toolbar.setVisible(false));
     expect(dialog()).toBeNull();
 
-    // The overlay only renders while the bar is visible, so a palette left open
-    // would be suspended rather than dismissed — and would reappear uninvited.
+    // A palette left open would be suspended with the bar and reappear uninvited.
     act(() => toolbar.setVisible(true));
     expect(dialog()).toBeNull();
   });
@@ -199,7 +192,6 @@ describe("opening and dismissing", () => {
     hotkey();
     expect(dialog()).toBeNull();
     act(() => toolbar.setVisible(true));
-    // Nothing was queued up behind the hidden bar.
     expect(dialog()).toBeNull();
     hotkey();
     expect(dialog()).not.toBeNull();
@@ -237,7 +229,7 @@ describe("searching and keyboard navigation", () => {
     expect(document.querySelector('[data-dtb-part="cmd-empty"]')?.textContent).toContain(
       "No matching command",
     );
-    // Nothing is active, so Enter cannot run something the user cannot see.
+    // Enter can't run something the user can't see.
     expect(input()?.getAttribute("aria-activedescendant")).toBeNull();
     press("Enter");
     expect(ran).toEqual([]);
@@ -279,9 +271,8 @@ describe("searching and keyboard navigation", () => {
   it("keeps focus in the field on Tab, as aria-modal promises", () => {
     mount();
     hotkey();
-    // jsdom implements no sequential focus navigation, so asserting on
-    // activeElement here would pass whether or not the handler existed. What
-    // actually stops the browser moving focus is the preventDefault.
+    // jsdom has no sequential focus navigation, so asserting on activeElement would always pass.
+    // The preventDefault is what stops the browser.
     const event = new KeyboardEvent("keydown", {
       key: "Tab",
       bubbles: true,
@@ -317,10 +308,7 @@ describe("searching and keyboard navigation", () => {
     expect(ran).toEqual([]);
   });
 
-  /*
-   * Regression: Arrow/Home/End moved the palette during IME composition while
-   * Escape and Enter already checked isComposing.
-   */
+  /* Regression: Arrow/Home/End moved the palette during IME composition. */
   it("ignores arrow and Home/End navigation while an IME is composing", () => {
     mount();
     hotkey();
@@ -361,10 +349,7 @@ describe("running", () => {
     expect(ran).toEqual(["metrics.reset"]);
   });
 
-  /*
-   * Regression: pointerdown ran the command, so touch could not cancel a slow
-   * run and the first finger-down executed whatever was under it.
-   */
+  /* Regression: pointerdown ran the command, so touch could not cancel it. */
   it("does not run on pointerdown alone — only on click", async () => {
     mount();
     hotkey();
@@ -685,8 +670,7 @@ describe("recents", () => {
     storage.setItem(key, '["metrics.reset","renamed.away"]');
     mount({}, producers(), storage);
     hotkey();
-    // The display always filtered dead ids; storage did not, so they sat in the
-    // six-slot list forever, crowding out entries nobody could see them displace.
+    // Regression: dead ids stayed in storage forever and used up the six slots.
     expect(storage.getItem(key)).toBe('["metrics.reset"]');
     expect(labels()?.[0]).toBe("Reset metrics");
   });
@@ -697,16 +681,13 @@ describe("recents", () => {
     storage.setItem(key, '["renamed.away"]');
     mount({}, producers(), storage);
     hotkey();
-    // Every recent was pruned: storage holds only what differs from "none".
+    // Storage holds only what differs from "none".
     expect(storage.getItem(key)).toBeNull();
     expect(document.querySelector('[role="group"][aria-label="Recent"]')).toBeNull();
   });
 
-  /*
-   * Regression, kept at the panel: storage was once read before the shortcut
-   * listener was registered, so a throwing adapter left a half-started palette
-   * that never opened.
-   */
+  /* Regression: storage was read before the shortcut listener was registered, so a throwing
+     adapter left a palette that never opened. */
   it("opens, runs and remembers for the session over a throwing storage adapter", async () => {
     const broken: ToolbarStorage = {
       getItem: () => {
@@ -726,7 +707,7 @@ describe("recents", () => {
       press("Enter");
     });
     expect(ran).toHaveLength(1);
-    // Reopens: the palette is intact, only the recents did not persist.
+    // Only the recents did not persist.
     hotkey();
     expect(dialog()).not.toBeNull();
   });
@@ -758,7 +739,6 @@ describe("accessibility", () => {
     expect(box.getAttribute("aria-controls")).toBe(list.id);
     expect(list.id).not.toBe("");
 
-    // The active row is named, and the name resolves to an element that exists.
     const active = box.getAttribute("aria-activedescendant") as string;
     expect(document.getElementById(active)).toBe(activeOption());
 
@@ -797,8 +777,7 @@ describe("a chord a host command and this palette both claim", () => {
 
     hotkey();
 
-    // The palette opened, and the command core would otherwise have bound
-    // did not run: one chord, one handler.
+    // One chord, one handler: the command core would have bound did not run.
     expect(dialog()).not.toBeNull();
     expect(ran).toEqual([]);
   });

@@ -67,7 +67,7 @@ describe("memory collector — API present", () => {
     view = collector.read(clock.t);
     expect(view.severity).toBe("bad"); // 80% of the limit
     expect(Object.fromEntries(view.detail)["Share of limit"]).toBe("80.0%");
-    // The label states the span it actually covers: 30 s in, not a full minute.
+    // 30 s in, not a full minute.
     expect(Object.fromEntries(view.detail)["Change (last 30 s)"]).toBe("+38.1 MB");
     expect(Object.fromEntries(view.detail)["Sampling"]).toBe("live");
 
@@ -104,8 +104,8 @@ describe("memory collector — API present", () => {
 
   it("allows plateaus when the floor rises by a material amount", () => {
     /**
-     * Strictly increasing samples missed sustained growth whenever the reported
-     * heap repeated a value between meaningful increases.
+     * Regression: requiring strictly increasing samples missed growth whenever the heap repeated a
+     * value.
      */
     const result = growthFor([
       100_000_000, 101_000_000, 101_000_000, 102_000_000, 103_000_000, 103_000_000,
@@ -115,29 +115,21 @@ describe("memory collector — API present", () => {
   });
 
   it("requires a material net increase", () => {
-    /**
-     * D5 guard: the rejected non-decreasing-plus-positive-delta rule classified
-     * tiny increases as growth even when every sample rose.
-     */
+    /** Tiny increases are not growth, even when every sample rose. */
     const result = growthFor([100_000_000, 100_000_100, 100_000_200, 100_000_300, 100_000_400]);
     expect(result.detail).toBe("no");
     expect(result.diagnostic).toBe(false);
   });
 
   it("requires the floor to rise on most steps", () => {
-    /** D5 guard: one step up followed by a flat floor is not sustained growth. */
+    /** One step up followed by a flat floor is not sustained growth. */
     const result = growthFor([100_000_000, 102_000_000, 102_000_000, 102_000_000, 102_000_000]);
     expect(result.detail).toBe("no");
     expect(result.diagnostic).toBe(false);
   });
 
   it("flags a sawtooth whose floor rises", () => {
-    /**
-     * A leaking page still runs minor GCs, so its used heap falls between
-     * samples. The signal is the floor, not a monotonic climb — the old
-     * "any decrease disqualifies" rule made this case, the realistic one,
-     * unreportable.
-     */
+    /** A leaking page still runs minor GCs, so the signal is the floor, not a monotonic climb. */
     const result = growthFor([
       100_000_000, 104_000_000, 101_000_000, 105_000_000, 102_000_000, 106_000_000, 103_000_000,
       107_000_000,
@@ -147,7 +139,7 @@ describe("memory collector — API present", () => {
   });
 
   it("does not flag a sawtooth whose floor is flat", () => {
-    /** Churn without a leak: big swings, but the heap keeps returning to the same floor. */
+    /** Churn without a leak: the heap keeps returning to the same floor. */
     const result = growthFor([
       100_000_000, 108_000_000, 100_000_000, 109_000_000, 100_500_000, 107_000_000, 100_000_000,
       110_000_000,
@@ -158,9 +150,8 @@ describe("memory collector — API present", () => {
 
   it("reports a rate-limited source instead of presenting stale numbers as live", () => {
     /**
-     * Outside a site-locked renderer (Android Chrome, or site isolation off)
-     * Chromium quantizes performance.memory and refreshes it at most every 20
-     * minutes, so the poll returns one identical number for a very long time.
+     * Outside a site-locked renderer Chromium quantizes performance.memory and refreshes it at most
+     * every 20 minutes.
      */
     vi.useFakeTimers();
     const clock = { t: 0 };
@@ -175,7 +166,7 @@ describe("memory collector — API present", () => {
     const controller = new AbortController();
     collector.start(context(controller, clock));
 
-    // Under a minute of identical readings is still "live" — a still heap happens.
+    // Under a minute of identical readings is still "live".
     for (let step = 0; step < 40; step += 1) {
       clock.t += 1000;
       vi.advanceTimersByTime(1000);
@@ -189,7 +180,7 @@ describe("memory collector — API present", () => {
     const view = collector.read(clock.t);
     const detail = Object.fromEntries(view.detail);
     expect(detail["Sampling"]).toBe("rate-limited");
-    // Growth cannot be read off a frozen source, so it is unknown, not "no".
+    // Growth can't be read off a frozen source, so it is unknown, not "no".
     expect(detail["Sustained growth"]).toBe("unknown");
     expect(detail["Change (last minute)"]).toBe("NA");
     expect(view.hint).toContain("20 minutes");
@@ -198,7 +189,6 @@ describe("memory collector — API present", () => {
       sustainedGrowth: null,
     });
 
-    // Reset clears the observation along with the samples.
     collector.reset();
     clock.t += 1000;
     vi.advanceTimersByTime(1000);
@@ -207,12 +197,7 @@ describe("memory collector — API present", () => {
   });
 
   it("stays rate-limited once the source refreshes its cached number", () => {
-    /**
-     * The 20-minute cache does eventually turn over, so a rate-limited source
-     * emits one changed value and then freezes again. Treating that single
-     * change as proof of a live source would flip the panel back to "live" and
-     * re-enable a growth read-out computed from quantized, stale numbers.
-     */
+    /** The 20-minute cache does turn over, so one changed value is no proof of a live source. */
     vi.useFakeTimers();
     const clock = { t: 0 };
     let used = 40_000_000;
@@ -264,8 +249,7 @@ describe("memory collector — API present", () => {
     collector.start(context(controller, clock));
 
     for (let step = 0; step < 200; step += 1) {
-      // A tiny wobble either way: nothing a growth rule would flag, but never
-      // twice the same byte count.
+      // Nothing a growth rule would flag, but never twice the same byte count.
       used += step % 2 === 0 ? 4096 : -2048;
       clock.t += 1000;
       vi.advanceTimersByTime(1000);
@@ -336,7 +320,7 @@ describe("memory collector — API absent", () => {
   it("reads nothing from a performance object without .memory", () => {
     expect(readPerformanceMemory({})).toBeNull();
     expect(readPerformanceMemory(undefined)).toBeNull();
-    // Present but nonsense: a zero limit would make every ratio Infinity.
+    // A zero limit would make every ratio Infinity.
     expect(
       readPerformanceMemory({
         memory: { usedJSHeapSize: 1, totalJSHeapSize: 2, jsHeapSizeLimit: 0 },
