@@ -169,7 +169,9 @@ jobs:
   unit:
     name: unit
     needs: [guard]
-    runs-on: ubuntu-latest
+    # Free for public repositories, like x64. `ubuntu-latest` lands on CPUs up to
+    # 1.5x apart, and this lane is the one that shows it.
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 15
     steps:
       - name: Checkout
