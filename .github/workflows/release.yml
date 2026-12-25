@@ -141,7 +141,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       # Load-bearing: without it CI checks out the pre-release commit (github.sha) and passes while claiming to have tested the release.
-      ref: ${{ needs.release-please.outputs.tag_name }}
+      release-tag: ${{ needs.release-please.outputs.tag_name }}
 
   # 2b. Publish the docs site, once per `main` push. Runs after release-please so a push that cuts a release deploys the bump (the landing page shows the package version) instead of deploying twice — see docs.yml. `!cancelled()`, not `success()`: a failed release-please run must not stop docs from shipping (failed CI does), and with no tag the input is '' so docs.yml deploys `github.sha`. Not gated on `gate`/`publish`, matching the old `release: published` trigger, which also fired before npm had the version.
   docs:
@@ -154,7 +154,7 @@ jobs:
       id-token: write
     uses: ./.github/workflows/docs.yml
     with:
-      ref: ${{ needs.release-please.outputs.tag_name }}
+      release-tag: ${{ needs.release-please.outputs.tag_name }}
 
   # 3. Publish to npm via trusted publishing (OIDC). No token, anywhere.
   #
