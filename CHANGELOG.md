@@ -14,6 +14,13 @@
   style break at the boundary is accepted, not an oversight.
 -->
 
+## [1.4.6](https://github.com/nejcm/dev-toolbar/compare/v1.4.5...v1.4.6) (2026-12-25)
+
+
+### Bug Fixes
+
+* remove an internal plan reference from the theme editor ([#225](https://github.com/nejcm/dev-toolbar/issues/225)) ([70681c2](https://github.com/nejcm/dev-toolbar/commit/70681c21000ccc8ed4f60faf6b9ca851a90fd4dc))
+
 ## [1.4.5](https://github.com/nejcm/dev-toolbar/compare/v1.4.4...v1.4.5) (2026-11-09)
 
 
