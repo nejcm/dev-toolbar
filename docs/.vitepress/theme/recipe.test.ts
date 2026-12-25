@@ -98,7 +98,7 @@ it.each(FRAMEWORKS)(
 );
 
 const built = existsSync(join(root, "dist/index.d.ts"));
-const mustBeBuilt = Boolean(process.env["CI"]) && !process.env["RECIPE_SKIP_DIST"];
+const mustBeBuilt = Boolean(process.env["CI"]);
 
 if (!built && mustBeBuilt) {
   describe("recipes against the published types", () => {

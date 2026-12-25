@@ -35,6 +35,10 @@ packaging fixtures, which pack the `dist/` it just built), `unit`
 instrumented, so the suite runs once across CI instead of twice, and no lane
 can delay another.
 
+A fourth job, `docs`, builds the docs site. `ci-ok` passes only when every job
+passed, so it is the one check a branch rule needs to require. CI runs on every
+PR, drafts and docs-only changes included, and again on `main` before a release.
+
 The individual pieces, when you want a faster loop:
 
 | Command                 | What it does                                                   |
@@ -366,7 +370,8 @@ not write changelog entries by hand.
    `main` is **live**, so landing a version-moving commit releases it without
    anyone doing anything. (`workflow_dispatch` is still there for a re-run, or
    for release-by-hand if the `push:` block is ever commented out again.) The
-   workflow runs `release-please`, which opens a
+   workflow first runs CI on that commit, and stops there if it fails. Then it
+   runs `release-please`, which opens a
    **release PR** titled
    `chore(release): release X.Y.Z`, carrying the version bump and the generated
    `CHANGELOG.md` section.
@@ -397,14 +402,12 @@ not write changelog entries by hand.
    tree and pack the previous version. The gate is `ci.yml` called as a
    reusable workflow, and it is the only CI the release commit gets. It runs
    all of CI, not a subset, even though a release commit changes only
-   `package.json`, `CHANGELOG.md` and `.release-please-manifest.json`: this
-   repository has no branch protection, so `main` accepts a direct push, and
-   the `chore(release):` marker below lets a PR opt out of CI by title. The
+   `package.json`, `CHANGELOG.md` and `.release-please-manifest.json`: `main`
+   does not require `ci-ok`, so it accepts a direct push or a red PR, and the
    gate is what stands between either of those and npm.
-   `ci.yml` skips the release PR itself (by release-please's
-   `release-please--*` branch prefix, or the `chore(release):` title marker, and
-   only for a **same-repo** PR — otherwise any fork could opt out of CI by
-   naming its branch) and skips draft PRs.
+   `ci.yml` skips the release PR itself, by release-please's
+   `release-please--*` branch prefix and only for a **same-repo** PR — otherwise
+   any fork could opt out of CI by naming its branch.
 6. Publishing uses npm **trusted publishing** (OIDC). There is no npm token in
    this repository, and there should never be one again.
 
@@ -433,19 +436,13 @@ unreleased when its turn comes — often nothing, which is a clean no-op.
 That title is not release-please's default, and the exact string is
 load-bearing. The default pattern is `chore${scope}: release${component}
 ${version}` with `${scope}` always filled from the target branch, so left alone
-the PR would be titled `chore(main): release dev-toolbar X.Y.Z`. `ci.yml` skips
-the release commit — both as a PR and, if the `push:` trigger is restored, as a
-push to `main` — by looking for `chore(release):`, because `release.yml` re-runs
-CI itself as its gate; with the default title that skip never fires and every
-release is verified twice.
-(The PR skip has a second, independent signal — the `release-please--*` branch
-prefix — so it survives the title pattern breaking. The push skip does not.)
+the PR would be titled `chore(main): release dev-toolbar X.Y.Z`.
 `pull-request-title-pattern` in `release-please-config.json` substitutes the
-literal `chore(release)` for `chore${scope}` to keep the marker. The substitute
+literal `chore(release)` for `chore${scope}`. The substitute
 still parses as a conventional commit, and — this is the part that is easy to
 break — it still round-trips through release-please's own title parser, which is
 how release-please finds the previous release and how it turns a merged PR into
-a GitHub release. An arbitrary title would break far more than the CI skip.
+a GitHub release. An arbitrary title would break both.
 
 `group-pull-request-title-pattern` is set to the identical string, and both keys
 have to stay. They are not duplicates of each other:
@@ -459,8 +456,8 @@ have to stay. They are not duplicates of each other:
   while creating the GitHub release. It also becomes the operative _titling_
   pattern the day a second package is added, because that flips
   `separate-pull-requests` to `false` and hands the title to the merge plugin —
-  whose own default, `chore: release ${branch}`, contains neither the marker nor
-  a version.
+  whose own default, `chore: release ${branch}`, contains no
+  version.
 
 `include-component-in-tag` is `false`, and that is not a stylistic choice
 either. release-please defaults it to **`true`**, and the `node` release type

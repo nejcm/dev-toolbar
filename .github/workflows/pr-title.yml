@@ -7,9 +7,8 @@ name: PR title
 # The `commit-msg` hook only ever sees branch commits, which squash discards —
 # this workflow is the only check on the message that actually ships.
 #
-# Deliberately does NOT skip drafts (unlike `ci.yml`, which skips because
-# `verify` is minutes of compute — this is one cheap `bunx` call, and a draft
-# is exactly where a placeholder title lives) and does NOT exempt release PRs
+# Runs on drafts, which is exactly where a placeholder title lives, and does
+# NOT exempt release PRs
 # (their generated title is already a valid conventional commit, and they get
 # no CI trigger anyway since release-please opens them with the default
 # `GITHUB_TOKEN`).
@@ -22,9 +21,7 @@ on:
   # title, without which a red check would stay red forever. It also fires on
   # body/base edits, so the job must not gate on the title having changed (a
   # skipped job reports green, which would clear a red title check on a
-  # body-only edit). `ready_for_review` is unneeded: unlike `ci.yml`, this
-  # workflow never skips drafts, so the head SHA already has a title check by
-  # the time a PR is marked ready.
+  # body-only edit).
   pull_request:
     types: [opened, edited, synchronize, reopened]
 

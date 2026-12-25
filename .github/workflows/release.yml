@@ -18,9 +18,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # 0. Test what landed before anything is tagged. Also seeds the caches PRs restore from.
+  ci:
+    name: ci
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
   # 1. Version + changelog: open the release PR, merge it, tag it.
   release-please:
     name: release-please
+    needs: [ci]
     runs-on: ubuntu-latest
     # Covers only the `gh pr merge` step below; both release-please steps auth with secrets.GH_TOKEN instead.
     permissions:
@@ -94,7 +102,8 @@ jobs:
           pr="${candidates%% *}"
           head_sha="${candidates##* }"
 
-          for attempt in 1 2 3 4 5; do
+          # Long enough for a required `ci-ok` to report on the release PR.
+          for attempt in $(seq 1 24); do
             if gh pr merge "$pr" --squash --delete-branch --match-head-commit "$head_sha"; then
               echo "Merged release PR #$pr."
               echo "merged=true" >> "$GITHUB_OUTPUT"
@@ -103,7 +112,7 @@ jobs:
             echo "Merge attempt $attempt for #$pr failed; retrying in 10s."
             sleep 10
           done
-          echo "::error::Could not merge release PR #$pr after 5 attempts."
+          echo "::error::Could not merge release PR #$pr after 24 attempts."
           exit 1
 
       # Tags the commit just merged and sets `release_created`. A separate step (not a re-trigger) because the merge above lands under GITHUB_TOKEN, which triggers no workflows.
@@ -117,12 +126,12 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
-  # 2. The only CI the release commit gets — ci.yml skips it as a PR and has no push trigger, so this is what verifies the version bump before it reaches npm. Relies on ci.yml's `workflow_call` and the `chore(release):` marker (see CONTRIBUTING.md, "Releasing"); don't remove either.
+  # 2. The only CI the release commit gets — ci.yml skips it as a PR, and a merge made under GITHUB_TOKEN triggers no workflow, so this is what verifies the version bump before it reaches npm.
   #
   # It runs the *whole* of CI, and that is deliberate even though a release commit touches only package.json, CHANGELOG.md and .release-please-manifest.json — `src/` is byte-identical to a commit CI already passed, so `unit` and `browser` re-prove nothing about the diff. Two things keep them here anyway:
-  #  - This repository has no branch protection, so `main` accepts a direct push, and the `chore(release):` title marker lets a PR opt out of CI by name. Neither path is hypothetical enough to make this the one gate that trusts `main` was already verified.
+  #  - `main` does not require the `ci-ok` check, so it accepts a direct push or a red PR. This cannot be the one gate that trusts `main` was already verified.
   #  - Since ci.yml split into parallel lanes the gate finishes in about the time its slowest lane takes, not the sum — the cost that would have justified trimming it is mostly gone.
-  # If that first point ever stops being true (branch protection, required checks), skipping `unit` and `browser` here is the obvious saving.
+  # If that first point ever stops being true (`ci-ok` becomes a required check), skipping `unit` and `browser` here is the obvious saving.
   gate:
     name: gate (CI on the release commit)
     needs: [release-please]
@@ -134,11 +143,11 @@ jobs:
       # Load-bearing: without it CI checks out the pre-release commit (github.sha) and passes while claiming to have tested the release.
       ref: ${{ needs.release-please.outputs.tag_name }}
 
-  # 2b. Publish the docs site, once per `main` push. Runs after release-please so a push that cuts a release deploys the bump (the landing page shows the package version) instead of deploying twice — see docs.yml. `!cancelled()`, not `success()`: a failed release-please run must not stop docs from shipping, and with no tag the input is '' so docs.yml deploys `github.sha`. Not gated on `gate`/`publish`, matching the old `release: published` trigger, which also fired before npm had the version.
+  # 2b. Publish the docs site, once per `main` push. Runs after release-please so a push that cuts a release deploys the bump (the landing page shows the package version) instead of deploying twice — see docs.yml. `!cancelled()`, not `success()`: a failed release-please run must not stop docs from shipping (failed CI does), and with no tag the input is '' so docs.yml deploys `github.sha`. Not gated on `gate`/`publish`, matching the old `release: published` trigger, which also fired before npm had the version.
   docs:
     name: docs
-    needs: [release-please]
-    if: ${{ !cancelled() }}
+    needs: [ci, release-please]
+    if: ${{ !cancelled() && needs.ci.result == 'success' }}
     permissions:
       contents: read
       pages: write
