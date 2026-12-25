@@ -1,7 +1,3 @@
-/**
- * The lifecycle rules P1 pinned down — every one of them discovered by writing
- * `/ext/metrics` against the P0 contract.
- */
 import { describe, expect, it, vi } from "vitest";
 import { render } from "@testing-library/react";
 import { renderWithToolbar } from "@nejcm/dev-toolbar/testing";
@@ -45,9 +41,8 @@ describe("hidden extensions", () => {
 
 describe("subscribeVisibility is released when api.signal aborts", () => {
   it("stops delivering after the extension is unregistered, without calling the returned unsubscribe", () => {
-    // `contract.ts` promises `api.signal` aborts on teardown; an extension
-    // that never calls the unsubscribe `subscribeVisibility` returns (keeping
-    // only the signal) is a legal reading of that, and must still be released.
+    // An extension that keeps only the signal, never the returned unsubscribe, must still be
+    // released.
     const seen: boolean[] = [];
     const start = (api: {
       signal: AbortSignal;
@@ -62,12 +57,10 @@ describe("subscribeVisibility is released when api.signal aborts", () => {
     toolbar.setVisible(false);
     expect(seen).toEqual([false]);
 
-    // Tear the extension down: its `api.signal` aborts.
     unregister();
     toolbar.setVisible(true);
 
-    // The callback must not fire again — the subscription was released along
-    // with the signal, not left listening on the store.
+    // Released along with the signal.
     expect(seen).toEqual([false]);
 
     unmount();
@@ -112,8 +105,7 @@ describe("hidden means absent everywhere, not just in the bar", () => {
     panel: () => <div data-testid="restricted-panel">secrets</div>,
   });
 
-  // Registered dynamically rather than passed as a prop: props win the merge
-  // dedupe, so re-registering an id that is also in props is a no-op.
+  // Registered dynamically: props win the merge, so re-registering an id in props is a no-op.
   const mountRegistered = (extension: DevToolbarExtension) => {
     const result = renderWithToolbar(null, { extensions: [], storage: null });
     result.toolbar.register(extension);
@@ -127,8 +119,7 @@ describe("hidden means absent everywhere, not just in the bar", () => {
 
     toolbar.register(panelExt(true));
 
-    // Both halves matter: the render must stop, and the persisted
-    // activePanelId must clear so a reload does not reopen it.
+    // The persisted activePanelId must clear too, or a reload reopens it.
     expect(toolbar.panel("restricted")).toBeNull();
     expect(toolbar.activePanelId()).toBeNull();
     unmount();
@@ -139,13 +130,12 @@ describe("hidden means absent everywhere, not just in the bar", () => {
     const { toolbar, unmount } = mountRegistered(base);
     toolbar.openPanel("restricted");
     toolbar.closePanel();
-    // keepMounted: still in the DOM, just inactive.
     expect(toolbar.panel("restricted")).not.toBeNull();
 
     toolbar.register({ ...base, hidden: true });
     expect(toolbar.panel("restricted")).toBeNull();
 
-    // Un-hiding must not resurrect pre-teardown panel state.
+    // Un-hiding must not resurrect the old panel state.
     toolbar.register({ ...base, hidden: false });
     expect(toolbar.panel("restricted")).toBeNull();
     unmount();
@@ -177,8 +167,7 @@ describe("hidden means absent everywhere, not just in the bar", () => {
   });
 
   it("leaves an activePanelId alone when the extension is merely absent", () => {
-    // Persistence depends on this: the id is read back before the extension
-    // that owns it has registered.
+    // The id is read back before the extension that owns it has registered.
     const { toolbar, unmount } = mountRegistered(panelExt(false));
     toolbar.openPanel("restricted");
     toolbar.register({
@@ -195,7 +184,7 @@ describe("extension object identity", () => {
   const rebuilt = (): DevToolbarExtension => ({
     id: "churn",
     label: "Churn",
-    // A fresh closure per call: the signature of a factory called inside render.
+    // A fresh closure per call, as from a factory called inside render.
     start: () => () => {},
   });
 
@@ -222,7 +211,7 @@ describe("extension object identity", () => {
       start: () => () => {},
     };
     const { rerender, unmount } = render(<DevToolbar extensions={[base]} storage={null} />);
-    // Same `start` reference: a derived object, not a rebuilt one.
+    // Same `start` reference: derived, not rebuilt.
     rerender(<DevToolbar extensions={[{ ...base, order: 5 }]} storage={null} />);
     expect(warn).not.toHaveBeenCalled();
     unmount();
@@ -274,8 +263,8 @@ describe("start(api) ordering", () => {
   });
 
   it("runs before the first compact render — the bar is client-mount gated", () => {
-    // The portal is gated on a `mounted` flag flipped in an effect, so the
-    // first commit renders no slots at all and `start` wins the race.
+    // The portal is gated on `mounted`, so the first commit renders no slots and `start` wins the
+    // race.
     const order: string[] = [];
     const { unmount } = renderWithToolbar(null, { extensions: [probe(order)] });
     expect(order[0]).toBe("start");
@@ -284,8 +273,8 @@ describe("start(api) ordering", () => {
   });
 
   it("does NOT win that race when `enabled` flips true later", () => {
-    // `mounted` is already true, so the slot renders in the same commit whose
-    // effects run start() — extensions must build state in the factory, not start().
+    // `mounted` is already true, so the slot renders before start() runs: extensions must build
+    // state in the factory.
     const order: string[] = [];
     const extension = probe(order);
     const { rerender, unmount } = render(
@@ -301,9 +290,8 @@ describe("start(api) ordering", () => {
 
 describe("a throwing subscribeVisibility callback", () => {
   it("is contained: it neither escapes nor starves the next extension", () => {
-    // The shell isolates failures: a throw from one extension's visibility
-    // callback must not surface in whatever flipped visibility, and must not
-    // stop the extensions notified after it.
+    // A throw must not reach whatever flipped visibility, nor stop the extensions notified after
+    // it.
     const errors: unknown[][] = [];
     const spy = vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
       errors.push(args);
@@ -330,20 +318,15 @@ describe("a throwing subscribeVisibility callback", () => {
 
     const { toolbar, unmount } = renderWithToolbar(null, { extensions, storage: null });
 
-    // try/finally, not a trailing restore: a failing expect below must not
-    // leave the console spy installed for the rest of the file.
+    // A failing expect must not leave the console spy installed.
     try {
       expect(() => toolbar.setVisible(false)).not.toThrow();
       expect(seen).toEqual([false]);
-      // Reported the way every other extension failure is: console.error, the
-      // `[dev-toolbar]` prefix, the offending extension id.
       expect(errors).toHaveLength(1);
       expect(String(errors[0]?.[0])).toContain('extension "broken"');
       expect(String(errors[0]?.[0])).toContain("subscribeVisibility");
 
-      // The throw must not desync the broken extension's own bookkeeping: the
-      // next transition still reaches both, reporting the broken one again
-      // rather than going silent.
+      // The next transition still reaches both, and reports the broken one again.
       expect(() => toolbar.setVisible(true)).not.toThrow();
       expect(seen).toEqual([false, true]);
       expect(errors).toHaveLength(2);

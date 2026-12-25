@@ -1,12 +1,6 @@
 /**
- * `<StrictMode>` double-invokes renders and mount effects in development;
- * `docs/architecture.md` §8 records the Next verification ran with
- * `reactStrictMode: true`, but nothing pinned that until this file.
- *
- * Two bug shapes are in scope: a leaking lifecycle (`start()` runs twice under
- * the double-invoked effect and must be balanced by exactly one teardown), and
- * bookkeeping (`openedRef` in `PanelHost.tsx`, `extensionsRef` in
- * `useCommandHost.ts`) that a doubled or abandoned render is built to expose.
+ * Two bug shapes under the double-invoked render: an unbalanced `start()`, and refs that a doubled
+ * or abandoned render exposes.
  */
 import { StrictMode, Suspense, startTransition, use, useEffect, useState } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
@@ -34,7 +28,6 @@ const strict = (extensions: readonly DevToolbarExtension[], props = {}) =>
     </StrictMode>,
   );
 
-/** The default toggle chord for whichever platform the test host reports. */
 const fireToggleShortcut = () =>
   fireEvent.keyDown(window, {
     key: ".",
@@ -79,8 +72,7 @@ describe("DevToolbar under StrictMode", () => {
 
     const view = strict([{ id: "live", label: "Live", start }]);
 
-    // The StrictMode remount, not a leak: the first run was torn down before
-    // the second began, so exactly one run is live.
+    // The first run was torn down before the second began.
     expect(start).toHaveBeenCalledTimes(2);
     expect(dispose).toHaveBeenCalledTimes(1);
     expect(signals[0]!.aborted).toBe(true);
@@ -98,16 +90,12 @@ describe("DevToolbar under StrictMode", () => {
     strict([{ id: "live", label: "Live", start }]);
     fireToggleShortcut();
 
-    // One entry, not one per StrictMode pass: the torn-down run's cleanup was
-    // the unsubscribe, so only the surviving run still hears the change.
+    // The torn-down run's cleanup unsubscribed it.
     expect(seen).toEqual([false]);
   });
 
   it("delivers once to an extension that relies on api.signal alone", () => {
-    // `contract.ts` promises `api.signal` aborts on teardown and releases the
-    // `subscribeVisibility` subscription with it. An extension that keeps only
-    // the signal (never the returned unsubscribe) must still hear exactly one
-    // delivery per change, even across the double-invoked mount effect.
+    // An extension that keeps only the signal must still hear one delivery per change.
     const seen: boolean[] = [];
     const start = (api: ExtensionRuntimeApi) => {
       api.subscribeVisibility((visible) => seen.push(visible));
@@ -128,8 +116,7 @@ describe("DevToolbar under StrictMode", () => {
   });
 
   it("keeps the openedRef bookkeeping in PanelHost correct", () => {
-    // The `keepMounted` decision `opened` feeds must still mount once and stay
-    // mounted once after closing.
+    // Must mount once, and stay mounted after closing.
     const extensions: DevToolbarExtension[] = [
       {
         id: "sticky",
@@ -152,14 +139,12 @@ describe("DevToolbar under StrictMode", () => {
     expect(screen.getAllByTestId("sticky-panel").length).toBe(1);
 
     fireEvent.click(screen.getByRole("button", { name: "sticky" }));
-    // Closed but kept mounted, exactly once.
     expect(panelIds()).toEqual(["sticky"]);
     expect(panelIds('[data-dtb-part="panel"]:not([hidden])')).toEqual([]);
   });
 
   it("keeps getCommands() current across a doubled render", () => {
-    // A doubled render must not leave the imperative aggregation reading a
-    // stale list.
+    // A doubled render must not leave the aggregation reading a stale list.
     let api: ExtensionRuntimeApi | null = null;
     const base: DevToolbarExtension = {
       id: "a",
@@ -171,8 +156,7 @@ describe("DevToolbar under StrictMode", () => {
       },
     };
 
-    // One adapter across both renders, so the rerender varies only
-    // `extensions` — a fresh adapter would be a second independent variable.
+    // So the rerender varies only `extensions`.
     const storage = createMemoryStorage();
     const view = strict([base], { storage });
     expect(api!.getCommands().map((command) => command.id)).toEqual(["a.run"]);

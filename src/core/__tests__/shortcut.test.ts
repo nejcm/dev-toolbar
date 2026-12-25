@@ -31,7 +31,6 @@ describe("shortcut parsing", () => {
     const ctrlK = parseShortcut("Ctrl+K")!;
 
     expect(matchesShortcut(event({ key: "k", ctrlKey: true }), ctrlK)).toBe(true);
-    // Extra modifiers must not match.
     expect(matchesShortcut(event({ key: "k", ctrlKey: true, metaKey: true }), ctrlK)).toBe(false);
     expect(matchesShortcut(event({ key: "k", ctrlKey: true, altKey: true }), ctrlK)).toBe(false);
     expect(matchesShortcut(event({ key: "k", ctrlKey: true, shiftKey: true }), ctrlK)).toBe(false);
@@ -58,10 +57,8 @@ describe("shortcut parsing", () => {
 });
 
 /**
- * Regression: every unrecognized token was silently assigned to `key`, last
- * one winning, so `"Ctrl+Shfit+K"` bound plain Ctrl+K, and a modifier-only
- * input like `"Mod+Shift"` returned `null` — indistinguishable from the
- * documented `shortcut={null}` opt-out, so the toggle just stopped working.
+ * Regression: an unrecognized token was silently taken as the key, so `"Ctrl+Shfit+K"` bound
+ * Ctrl+K.
  */
 describe("parseShortcut diagnostics", () => {
   let warn: MockInstance<typeof console.warn>;
@@ -81,8 +78,7 @@ describe("parseShortcut diagnostics", () => {
   it("warns when a misspelled modifier is swallowed as a second key token", () => {
     const result = parseShortcut("Ctrl+Shfit+K");
 
-    // The binding itself is unchanged — the last token still wins — but it is
-    // no longer silent about having dropped one.
+    // The last token still wins, but not silently.
     expect(result).toMatchObject({ key: "k", ctrl: true, shift: false });
     expect(messages()).toHaveLength(1);
     expect(messages()[0]).toContain('shortcut "Ctrl+Shfit+K"');

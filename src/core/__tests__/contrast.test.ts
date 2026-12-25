@@ -13,40 +13,21 @@ import {
 } from "../../test-utils/contrast";
 
 /**
- * WCAG 1.4.3 / 1.4.11 over the shipped design tokens.
+ * WCAG 1.4.3 and 1.4.11 over the shipped tokens. No axe run measures the bar: `/ext/a11y` excludes
+ * the toolbar.
  *
- * The toolbar is invisible to its own scanner — `/ext/a11y` defaults to
- * `TOOLBAR_EXCLUDE`, so an axe run inside a consumer's app never measures the
- * bar — and a consumer running axe over their page does not measure it either.
- * That is how `--dtb-warn` shipped at 3.79:1 against the bar. So the ratios are
- * computed here, from the declarations themselves: this file is the only thing
- * standing between a token edit and a contrast regression.
+ * All toolbar text is small, so it owes 4.5:1; non-text owes 3:1.
  *
- * Both densities are covered by one assertion: the bar is 11px compact and
- * 12px comfortable, and WCAG's large-text exemption starts at 18.66px (14pt
- * bold / 18pt regular), so every string the toolbar paints is small text and
- * owes 4.5:1. Non-text — the severity dot, a sparkline stroke — owes 3:1.
+ * Not covered:
  *
- * Scope, stated so the gaps are known rather than assumed:
+ * - Tints an extension stacks on its own surfaces: see
+ * `src/ext/theme-editor/__tests__/contrast.test.ts`.
  *
- * - **Core's own surfaces only.** An extension sheet that stacks a token's
- *   tint on another one is its own problem and needs its own guard; see
- *   `src/ext/theme-editor/__tests__/contrast.test.ts`, which exists because a
- *   tag inside a tinted row restacked that row's tint and shipped at 4.36:1.
- * - **`--dtb-border` and `--dtb-bar-border` are unguarded.** They are the only
- *   colour tokens no pair below names. 1.4.11 asks 3:1 of a border that is the
- *   *only* thing identifying a control; the toolbar's borders separate
- *   surfaces that are already distinguishable by ground, so they are decorative
- *   under that reading — but that is a judgement, not a measurement, and it is
- *   not what this file proves. Out of scope deliberately.
- * - **`:active` / pressed is AA non-conformant by design.** It is not measured
- *   below and it does not pass: no value of `--dtb-item-pressed-bg` both clears
- *   4.5:1 under every foreground and stays a visible third step past hover and
- *   selected. It lasts only while the pointer is held and axe never evaluates
- *   it. That is a trade, not a pass.
+ * - `--dtb-border` and `--dtb-bar-border`: treated as decorative.
+ *
+ * - `:active`: non-conformant by design. No value clears 4.5:1 and stays a visible third step, and
+ * it lasts only while the pointer is held.
  */
-
-// --- the pairs -----------------------------------------------------------
 
 interface Pair {
   readonly kind: "text" | "nontext";
@@ -60,25 +41,14 @@ const PANEL = ["--dtb-panel-bg"];
 const MENU = ["--dtb-menu-bg"];
 const FIELD = ["--dtb-panel-bg", "--dtb-field-bg"];
 /**
- * A trigger whose panel is open, and a selected row in the overflow menu. Not
- * an interaction state that passes under the pointer: `aria-expanded="true"`
- * persists for as long as the panel does, so every string inside that chip is
- * read on this ground. Leaving it out is what let a selected chip ship with
- * --dtb-muted at 3.47:1 and --dtb-warn at 2.82:1 while the untinted bar was
- * being measured and declared clean.
+ * A trigger whose panel is open, or a selected menu row. `aria-expanded="true"` lasts as long as
+ * the panel, so this is not a transient state.
  */
 const SELECTED_BAR = ["--dtb-bg", "--dtb-item-active-bg"];
 const SELECTED_PANEL = ["--dtb-panel-bg", "--dtb-item-active-bg"];
-/** The one banner with no tint of its own; see the note on --dtb-accent. */
+/** The one banner with no tint of its own. */
 const OVERRIDE_BANNER = SELECTED_PANEL;
-/**
- * Hover. Transient under the pointer and axe evaluates it too — but
- * `/ext/flags` paints `--dtb-item-hover-bg` *persistently* on a promoted flag
- * that carries an override, with `--dtb-accent` as its label, so this ground
- * is not only a pointer state. Measured for its own sake as well: without
- * these pairs, taking --dtb-item-hover-bg from 4% to 40% passed this suite in
- * silence.
- */
+/** Not only a pointer state: `/ext/flags` paints it persistently on an overridden promoted flag. */
 const HOVER_BAR = ["--dtb-bg", "--dtb-item-hover-bg"];
 const HOVER_PANEL = ["--dtb-panel-bg", "--dtb-item-hover-bg"];
 const HOVER_MENU = ["--dtb-menu-bg", "--dtb-item-hover-bg"];
@@ -97,7 +67,6 @@ const nontext = (fg: string, ground: readonly string[], where: string): Pair => 
 });
 
 const PAIRS: readonly Pair[] = [
-  // Body text.
   text("--dtb-fg", BAR, "a chip label in the bar"),
   text("--dtb-fg", PANEL, "panel body text"),
   text("--dtb-fg", MENU, "a row in the overflow menu"),
@@ -107,7 +76,6 @@ const PAIRS: readonly Pair[] = [
   text("--dtb-muted", MENU, "a muted row in the overflow menu"),
   text("--dtb-muted", FIELD, "a field's placeholder"),
 
-  // The severity family as text, on the untinted surfaces.
   text("--dtb-ok", BAR, 'a kit value at "ok" in the bar'),
   text("--dtb-ok", PANEL, 'a kit value at "ok" in a panel'),
   text("--dtb-warn", BAR, 'a kit value at "warn" in the bar — env-value, the reported defect'),
@@ -117,7 +85,6 @@ const PAIRS: readonly Pair[] = [
   text("--dtb-accent", BAR, 'a kit value at "override" in the bar'),
   text("--dtb-accent", PANEL, "accent text in a panel"),
 
-  // The severity family as text on its own tint: badges, banners, the error chip.
   text("--dtb-ok", [...BAR, "@tint"], 'an "ok" badge in the bar'),
   text("--dtb-ok", [...PANEL, "@tint"], 'an "ok" banner in a panel'),
   text("--dtb-warn", [...BAR, "@tint"], 'a "warn" badge in the bar'),
@@ -137,8 +104,7 @@ const PAIRS: readonly Pair[] = [
   text("--dtb-fg", SELECTED_PANEL, "a selected row in the overflow menu"),
   text("--dtb-muted", SELECTED_PANEL, "a muted selected row in the overflow menu"),
 
-  // And on a hovered one. --dtb-accent on HOVER_BAR is the promoted flag that
-  // carries an override, where the ground is not a pointer state at all.
+  // `--dtb-accent` here is the overridden promoted flag.
   text("--dtb-fg", HOVER_BAR, "a chip label in a hovered trigger"),
   text("--dtb-muted", HOVER_BAR, "a muted chip label in a hovered trigger"),
   text("--dtb-ok", HOVER_BAR, 'a kit value at "ok" in a hovered trigger'),
@@ -150,11 +116,8 @@ const PAIRS: readonly Pair[] = [
   text("--dtb-fg", HOVER_PANEL, "a hovered row inside a panel"),
   text("--dtb-muted", HOVER_PANEL, "a muted hovered row inside a panel"),
 
-  // Non-text: 1.4.11, 3:1. The kit dot is the whole indicator for a severity
-  // in a collapsed chip, and metrics strokes a sparkline in these colours.
-  // These are strictly weaker than the text pairs above on the same fg and
-  // ground; they are kept because they are what the *dot* and the *stroke* owe
-  // and would be the surviving floor if a colour ever stopped being text.
+  // Weaker than the text pairs above, but what the dot and the sparkline owe if a colour stops
+  // being text.
   nontext("--dtb-muted", BAR, 'a kit dot at "unknown" in the bar'),
   nontext("--dtb-muted", PANEL, 'a kit dot at "unknown" in a panel'),
   nontext("--dtb-ok", BAR, 'a kit dot at "ok" in the bar'),
@@ -175,7 +138,7 @@ function measure(tokens: Tokens, pair: Pair): { ratio: number; floor: number; la
   };
 }
 
-/** Every pair that falls short, as readable lines. */
+/** As readable lines. */
 function shortfalls(tokens: Tokens): string[] {
   return PAIRS.map((pair) => measure(tokens, pair))
     .filter((m) => m.ratio < m.floor)
@@ -183,11 +146,8 @@ function shortfalls(tokens: Tokens): string[] {
 }
 
 /**
- * Every token the dark blocks restate. Written out rather than derived, so
- * that renaming or dropping one in *both* blocks fails here: the blocks are
- * copies of each other, and comparing them to each other cannot catch an edit
- * applied to both. A token missing from dark silently keeps its light value —
- * which for a tint is a light-mode alpha over a near-black ground.
+ * Written out, not derived: the two dark blocks are copies, so comparing them can't catch an edit
+ * applied to both.
  */
 const DARK_KEYS = [
   "--dtb-accent",
@@ -212,10 +172,7 @@ const DARK_KEYS = [
   "--dtb-warn-bg",
 ] as const;
 
-// --- the guards ----------------------------------------------------------
-
 describe("token contrast", () => {
-  // Vacuity guard: the maths is right before it is trusted to pass anything.
   it("computes the ratios WCAG defines", () => {
     const white = parseColor("#ffffff");
     const black = parseColor("#000000");
@@ -237,14 +194,12 @@ describe("token contrast", () => {
     }
   });
 
-  // The two dark blocks are copies of each other by hand. If they drift, the
-  // explicit theme and the OS-preferred one disagree and only one is measured.
+  // Copies by hand: if they drift, only one is measured.
   it("keeps the two dark blocks identical", () => {
     expect(darkPreferred).toEqual(darkExplicit);
   });
 
-  // ...and comparing them to each other is not enough: an edit applied to both
-  // stays invisible to that. Pin the key set instead.
+  // An edit applied to both stays invisible to that, so pin the key set.
   it.each([
     ["explicit", darkExplicit],
     ["prefers-color-scheme", darkPreferred],
@@ -256,8 +211,7 @@ describe("token contrast", () => {
     expect(shortfalls(tokens)).toEqual([]);
   });
 
-  // Mutation proof: the assertion above is not vacuous. Each of these is a
-  // value the stylesheet actually shipped, or one plausibly reached for.
+  // Mutation proof: each is a value the stylesheet shipped, or one plausibly reached for.
   it.each([
     ["--dtb-warn", "#a8730c", "the amber that shipped at 3.79:1 on the bar"],
     ["--dtb-ok", "#1e8a54", "the green that shipped at 4.04:1 on the bar"],

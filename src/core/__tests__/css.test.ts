@@ -38,29 +38,25 @@ describe("core stylesheet", () => {
         '[data-dev-toolbar] [data-dtb-part="panel"][data-dtb-close="true"] [data-dtb-part="panel-body"] > * > [data-dtb-bleed]:first-child:where(:not([data-dtb-embed] *))',
     );
     expect(bled?.block).toContain("padding-inline-end: var(--dtb-panel-close-reserve)");
-    // The body itself keeps its full width.
     const body = styleRules(CORE_CSS).find((entry) =>
       entry.prelude.endsWith('[data-dtb-close="true"] [data-dtb-part="panel-body"]'),
     );
     expect(body).toBeUndefined();
   });
 
-  // The structural half of the guard promise: no fixture, reads every selector
-  // core ships. `embed.test.tsx` proves the guard works; see docs/embedding.md.
+  // Reads every selector core ships; `embed.test.tsx` proves the guard works.
   describe("no element-level descendant default reaches an embedded subtree", () => {
     it("guards every one of them", () => {
       const audit = auditEmbedGuards(CORE_CSS);
 
       expect(audit.unguarded).toEqual([]);
 
-      // Not vacuous: the sheet parsed, and the rules the guard exists for were
-      // classified as element-level rather than sorted into an exempt bucket.
+      // Not vacuous: the rules were classified as element-level, not sorted into an exempt bucket.
       expect(styleRules(CORE_CSS).length).toBeGreaterThan(40);
       expect(audit.keyed.length).toBeGreaterThan(20);
       expect(audit.guarded).toEqual(
         expect.arrayContaining([
-          // box-sizing on every descendant, the button face, field geometry,
-          // and both focus rings — one per category the docs list.
+          // One per category the docs list.
           "[data-dev-toolbar] :where(:not([data-dtb-embed] *))",
           "[data-dev-toolbar] :where(menu, ol, ul):where(:not([data-dtb-embed] *))",
           "[data-dev-toolbar] :where(button):where(:not([data-dtb-embed] *))",
@@ -71,9 +67,8 @@ describe("core stylesheet", () => {
       );
     });
 
-    // Mutation test: each probe must land in `unguarded` and be named. The second
-    // half is what an earlier substring-matching classifier waved through — a token
-    // inside a negation, a selector-list branch, or a quoted value.
+    // Each probe must be named, not only land in `unguarded`: a substring-matching classifier once
+    // waved these through.
     it.each([
       [
         "a bare element default",
@@ -143,8 +138,7 @@ describe("core stylesheet", () => {
       expect(audit.keyed).toEqual(clean.keyed);
     });
 
-    // A quoted value is text, not structure: each of these hides a plain
-    // element default inside a value a naive scanner would mis-nest.
+    // Each hides a plain element default inside a value a naive scanner would mis-nest.
     it.each([
       [
         "a comment opener inside a quoted value",
@@ -179,10 +173,7 @@ describe("core stylesheet", () => {
       expect(audit.keyed).toEqual(auditEmbedGuards(CORE_CSS).keyed);
     });
 
-    /**
-     * And fails closed at that level too: an unclosed string or comment must
-     * throw rather than quietly consuming every rule after it.
-     */
+    /** An unclosed string or comment must throw, not quietly consume every rule after it. */
     it.each([
       [
         "an unterminated string",
@@ -200,7 +191,7 @@ describe("core stylesheet", () => {
       expect(() => styleRules(css)).toThrow(message);
     });
 
-    /** And fails closed on a sheet it cannot classify rather than passing it. */
+    /** Fails closed. */
     it("refuses a selector it cannot place", () => {
       const mutated = CORE_CSS.replace(
         "@layer dev-toolbar {",
@@ -212,10 +203,7 @@ describe("core stylesheet", () => {
       );
     });
 
-    /**
-     * A statement at-rule the scanner skipped would be a hole the size of whatever
-     * it pulls in: `@import` can add a whole sheet the audit never sees.
-     */
+    /** `@import` can add a whole sheet the audit never sees. */
     it.each([
       ["@import", "@import url(unguarded.css);"],
       ["an unknown statement", "@unknown x;"],

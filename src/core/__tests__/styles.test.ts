@@ -1,8 +1,5 @@
 /**
- * Core's own style injector. Deliberately the same shape as
- * `src/runtime/styles.ts` — core may not import `runtime/`, so the two are
- * hand-kept in step and `src/runtime/__tests__/styles.test.ts` is this file's
- * sibling.
+ * Kept in step by hand with `src/runtime/__tests__/styles.test.ts`: core may not import `runtime/`.
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { CORE_CSS, ensureStyles } from "../styles";
@@ -27,12 +24,7 @@ describe("ensureStyles", () => {
     expect(first?.textContent).toBe(CORE_CSS);
   });
 
-  /**
-   * Regression: `entry` was interpolated raw into
-   * `style[data-dev-toolbar-styles="${entry}"]`; a `"` in it closed the
-   * attribute value early, usually making `querySelector` throw a
-   * `SyntaxError` straight out of the calling effect.
-   */
+  /** Regression: a `"` closed the attribute value early, so `querySelector` threw. */
   it("dedupes an entry containing a quote instead of throwing an invalid selector", () => {
     const hostile = 'a"], style[data-dev-toolbar-styles="b';
 
@@ -53,11 +45,7 @@ describe("ensureStyles", () => {
     expect(other?.textContent).toBe(".b{}");
   });
 
-  /**
-   * Original bug: `ensureStyles` took no nonce at all, so under a
-   * `style-src 'self' 'nonce-…'` policy the injected sheet was dropped and the
-   * bar rendered unstyled with nothing but a CSP report to go on.
-   */
+  /** Regression: under a nonce policy the sheet was dropped with only a CSP report to go on. */
   it("sets the nonce property on the element it creates", () => {
     const style = ensureStyles("nonced", ".a{}", document, "abc123");
     expect(style?.nonce).toBe("abc123");

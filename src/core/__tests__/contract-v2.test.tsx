@@ -1,10 +1,4 @@
-/**
- * Contract v2, from core's side (`plans/agent-readable-toolbar.md` § Phase 2).
- *
- * The headline case is a v1-shaped extension — declaring `contractVersion: 1`,
- * zero-argument `run()`s, no `input` — mounted in a v2 host, not a v2 object with
- * fields merely omitted: source written against the old shape must still work.
- */
+/** The headline case is an extension written against contract v1, mounted in a v2 host. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
 import { cleanup } from "@testing-library/react";
@@ -24,20 +18,11 @@ describe("the version", () => {
     expect(CONTRACT_VERSION).toBe(2);
   });
 
-  // The matching assertion for extensions lives in
-  // `src/ext/__tests__/contract-version.test.ts`: boundary.test.ts forbids anything
-  // under src/core from naming ext/, tests included.
+  // The matching assertion for extensions is in `src/ext/__tests__/contract-version.test.ts`:
+  // nothing under src/core may name ext/.
 });
 
-/* -------------------------------------------------------------------------- */
-/* A v1 extension still works                                                  */
-/* -------------------------------------------------------------------------- */
-
-/**
- * Written against contract v1: no `input`, `description`, run parameter, or return
- * value, and `ToolbarCommand[]` typing (which under v2 means `ToolbarCommand<void, void>[]`).
- * That this still compiles is half the assertion, checked by tsc, not an expectation below.
- */
+/** That this still compiles is half the assertion. */
 function makeV1Extension(ran: string[]): DevToolbarExtension {
   const commands: ToolbarCommand[] = [
     {
@@ -106,12 +91,10 @@ describe("a v1 extension in a v2 host", () => {
     const mismatches = warn.mock.calls.filter((call) =>
       String(call[0]).includes("targets contract version"),
     );
-    // Once per extension id, not once per render — and it named both numbers,
-    // so the reader can tell which side is old.
+    // Once per extension id, and it names both numbers.
     expect(mismatches).toHaveLength(1);
     expect(String(mismatches[0]?.[0])).toMatch(/targets contract version 1.*implements 2/s);
-    // The warning is all that happens. ADR-003: core has no basis to decide
-    // what a mismatch means, and refusing would turn a warning into an outage.
+    // The warning is all that happens (ADR-003).
     expect(ran).toContain("legacy.start");
   });
 
@@ -119,8 +102,7 @@ describe("a v1 extension in a v2 host", () => {
     const ran: string[] = [];
     renderWithToolbar(undefined, { extensions: [makeV1Extension(ran)] });
 
-    // Input a v1 `run()` does not declare is simply ignored: the parameter is
-    // not in its signature, so it never sees it.
+    // Input a v1 `run()` does not declare is ignored.
     expect(await invokeCommand("legacy.sync", { input: { anything: true } })).toEqual({
       ok: true,
       result: undefined,
@@ -135,10 +117,6 @@ describe("a v1 extension in a v2 host", () => {
     expect(commands.every((command) => command.description === undefined)).toBe(true);
   });
 });
-
-/* -------------------------------------------------------------------------- */
-/* invokeCommand                                                               */
-/* -------------------------------------------------------------------------- */
 
 describe("invokeCommand", () => {
   it("carries input through to run() and resolves what it returned", async () => {
@@ -202,8 +180,8 @@ describe("invokeCommand", () => {
   });
 
   it("does not reinterpret runCommand's second argument", async () => {
-    // Why invokeCommand takes an options bag: runCommand(id, scope) is published,
-    // and a third positional input would silently change every existing call.
+    // A third positional argument would silently change every existing call to this published
+    // function.
     const ran: string[] = [];
     const scope = collectCommands([
       {
@@ -212,7 +190,7 @@ describe("invokeCommand", () => {
         commands: [{ id: "y.go", label: "Go", run: () => void ran.push("y.go") }],
       },
     ]);
-    // Still resolves a boolean, still searches `scope` from position two.
+    // `scope` is still the second argument.
     expect(await runCommand("y.go", scope)).toBe(true);
     expect(await runCommand("y.missing", scope)).toBe(false);
     expect(ran).toEqual(["y.go"]);
@@ -241,10 +219,6 @@ describe("invokeCommand", () => {
     expect(seen).toEqual(["hi"]);
   });
 });
-
-/* -------------------------------------------------------------------------- */
-/* hidden is still absent, for the new verb too                                */
-/* -------------------------------------------------------------------------- */
 
 describe("hidden means does not exist, for invokeCommand as well", () => {
   it("cannot be reached through the new verb either", async () => {

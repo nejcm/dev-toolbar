@@ -13,7 +13,7 @@ const end = (id: string, priority: number): CollapseItem => ({
   region: "end",
 });
 
-// The same three chips the shell tests use: 60 wide, 2px gap, a 28px ⋮ button.
+// 60 wide, 2px gap, a 28px ⋮ button
 const items = [start("a", 3), start("b", 1), start("c", 2)];
 const sixty = Object.entries({ a: 60, b: 60, c: 60 });
 
@@ -21,9 +21,8 @@ const machine = () => new CollapseMachine({ gap: 2, buttonWidth: 28 });
 const ids = (m: CollapseMachine) => [...m.collapsed].sort();
 
 /**
- * Drives `m` like the layout effect after every commit: one full reading per
- * pass, `a`'s width answered by `widthOfA` from the prior pass's decision,
- * until a pass changes nothing.
+ * Like the layout effect: one full reading per pass, with `a`'s width depending on the prior
+ * decision, until a pass changes nothing.
  *
  * @returns how many passes flipped the decision.
  */
@@ -101,10 +100,9 @@ describe("CollapseMachine decision", () => {
     const m = machine();
     m.measure({ items, barWidth: 160, widths: sixty });
     expect(ids(m)).toEqual(["b"]);
-    // `b` gone: the remaining two fit, so nothing collapses.
+    // the remaining two fit
     expect(m.measure({ items: [start("a", 3), start("c", 2)] })).toBe(true);
     expect(ids(m)).toEqual([]);
-    // The same roster again is not a change.
     expect(m.measure({ items: [start("a", 3), start("c", 2)] })).toBe(false);
   });
 });
@@ -115,8 +113,8 @@ describe("CollapseMachine sticky widths", () => {
     m.measure({ items, barWidth: 100, widths: sixty });
     expect(ids(m)).toEqual(["b", "c"]);
 
-    // Collapsed items are not in the bar to be measured; jsdom says 0 for
-    // everything. Neither may overwrite the width the item had in the bar.
+    // Collapsed items aren't in the bar, and jsdom says 0 for everything. Neither may overwrite the
+    // cached width.
     expect(m.measure({ widths: Object.entries({ b: 0, c: -1 }) })).toBe(false);
     expect(m.measure({ barWidth: 1000 })).toBe(true);
     expect(ids(m)).toEqual([]);
@@ -133,10 +131,7 @@ describe("CollapseMachine sticky widths", () => {
   });
 });
 
-/**
- * `barWidth` is the padding box, and both regions are always rendered with the
- * gap between them. Neither is free space, so neither may be filled with items.
- */
+/** `barWidth` is the padding box, and both regions always render with a gap between them. */
 describe("CollapseMachine reserved width", () => {
   it("always charges settings chrome before deciding whether items fit", () => {
     const m = machine();
@@ -219,10 +214,8 @@ describe("CollapseMachine reserved width", () => {
 });
 
 /**
- * A chip whose width depends on the collapse decision has no fixed point:
- * collapsing a neighbour changes its width, which changes the decision back.
- * The machine breaks the cycle by refusing to return to a decision already
- * held since the last honest reading, from any width source alike.
+ * Such a chip has no fixed point, so the machine refuses to return to a decision already held since
+ * the last honest reading.
  */
 describe("CollapseMachine cycle detection", () => {
   const overCollapseReadings: CollapseReading[] = [
@@ -240,8 +233,8 @@ describe("CollapseMachine cycle detection", () => {
     { widths: [["a", 90]] },
   ];
 
-  // ACCEPTED: excess is bounded only by the roster; even when all items fit, the bar may show only ⋮.
-  // Refusing returns ensures termination; every item stays reachable through ⋮, and an honest change clears the refusal.
+  // Accepted: the bar may show only ⋮ even when everything fits. Refusing returns ensures
+  // termination, every item stays reachable, and an honest change clears it.
   it("retains a nonminimal fitting state after two moves and a refusal on the third item reading", () => {
     const m = machine();
     const trace = overCollapseReadings.map((reading) => ({
@@ -353,7 +346,7 @@ describe("CollapseMachine cycle detection", () => {
         ["c", 60],
       ],
     };
-    // The box and roster now match: returning to the earlier empty set requires its history to have been forgotten.
+    // Returning to the earlier empty set requires its history to have been forgotten.
     expect(m.measure(fullReading)).toBe(true);
     expect(ids(m)).toEqual([]);
     expect(m.latched).toBe(false);
@@ -382,13 +375,9 @@ describe("CollapseMachine cycle detection", () => {
   });
 
   it("a presentation flip — one exogenous shrink, not a width that depends on the decision — can latch", () => {
-    // A presentation preset is an exogenous width change: the control's width
-    // shifts because it now paints something else, not because it collapsed.
-    // 160 → 40 mirrors an icon-only control replacing a short word+value
-    // (`plans/bar-presentation-icons-v1.md`, Verification). Available width is
-    // the bar minus one inter-region gap (no end items here): 280 − 2 = 278.
+    // A preset changes a control's width without the collapse decision being involved. Available
+    // width: 280 − 2 (the empty end region's gap) = 278.
     const m = machine();
-    /** One preset flip: the control's new width, and nothing else, arrives. */
     const flip = (width: number) => m.measure({ widths: [["a", width]] });
 
     // Rest, at `default`. 160 + 60 + 60 + 2×2 = 284 > 278 → `b` collapses.
@@ -405,16 +394,15 @@ describe("CollapseMachine cycle detection", () => {
     ).toBe(true);
     expect(ids(m)).toEqual(["b"]);
 
-    // First shrink since the last honest reading is heard: `b` returns.
+    // the first shrink since the last honest reading
     expect(flip(40)).toBe(true);
     expect(ids(m)).toEqual([]);
 
-    // Flip back to `default`: growth is always heard, whatever the history.
+    // growth is always heard
     expect(flip(160)).toBe(true);
     expect(ids(m)).toEqual(["b"]);
 
-    // Second flip to `icon`, still no honest reading between: ∅ was already
-    // held, so the return is refused.
+    // ∅ was already held, with no honest reading since
     expect(flip(40)).toBe(false);
     expect(m.latched).toBe(true);
     expect(ids(m)).toEqual(["b"]);
@@ -436,20 +424,18 @@ describe("CollapseMachine cycle detection", () => {
     ).toBe(false);
     expect(ids(fresh)).toEqual([]);
 
-    // An honest reading (the bar moving by one pixel) clears the history and
-    // releases the latch.
+    // the bar moving by one pixel is honest
     expect(m.measure({ barWidth: 281 })).toBe(true);
     expect(ids(m)).toEqual([]);
     expect(m.latched).toBe(false);
   });
 
   it("a single presentation flip latches too, once a live value has grown since the last honest reading", () => {
-    // The likelier case: a single flip, not two. A metrics chip's readout
-    // grows between resizes, collapsing `b`; one click to the icon preset then
-    // proposes ∅, which the honest reading already held — refused.
+    // The likelier case, a single flip: a chip grows between resizes and collapses `b`, then one
+    // click to the icon preset proposes ∅ again.
     const m = machine();
 
-    // Honest, and everything fits: ∅ is recorded as held.
+    // ∅ is recorded as held
     expect(
       m.measure({
         items,
@@ -477,9 +463,8 @@ describe("CollapseMachine cycle detection", () => {
   });
 
   it("the synchronous case — a chip measurably different on the very next layout — terminates on the fitting side", () => {
-    // The layout-effect path: a full reading per commit, bar width and roster
-    // unchanged, the chip's width already reflecting the last decision. This
-    // is the case that used to end in "Maximum update depth exceeded".
+    // The layout-effect path: a full reading per commit, with the bar unchanged. This once ended in
+    // "Maximum update depth exceeded".
     const m = machine();
     m.measure({ items, barWidth: 1000, widths: sixty });
 
@@ -489,10 +474,9 @@ describe("CollapseMachine cycle detection", () => {
   });
 
   it("settles on the fitting side whichever side the cycle starts from", () => {
-    // The honest reading itself lands on ∅'s partner: `a` is cached at 900, so
-    // the bar decides {b}. `a` then measures 60 beside the collapsed `b`, and
-    // ∅ is new — accepted. Back in the bar `a` is 900 again: {b} is a return,
-    // but ∅ has overflowed, so the return is the one move a cycle may make.
+    // The honest reading decides {b}, from `a` at 900. `a` then measures 60 and ∅ is new, so
+    // accepted. Back at 900, ∅ has overflowed, so returning to {b} is the one move a cycle may
+    // make.
     const m = machine();
     m.measure({
       items,
@@ -541,8 +525,7 @@ describe("CollapseMachine cycle detection", () => {
   });
 
   it("several chips settling at once never repeat a decision, so none is refused", () => {
-    // Nothing is measured yet. Three chips report in, one reading each, and
-    // every reading moves the decision further: monotone settling.
+    // Three chips report in one by one, and each reading moves the decision further.
     const m = machine();
     m.measure({ items, barWidth: 200 });
     expect(m.measure({ widths: [["a", 100]] })).toBe(false);
@@ -563,14 +546,12 @@ describe("CollapseMachine cycle detection", () => {
     settle(m, dependsOnB);
     expect(ids(m)).toEqual(["b"]);
 
-    // Refused readings are still cached: `a` at 900 with `b` collapsed is not
-    // a state the chip reaches on its own, but the machine takes the number.
+    // Refused readings are still cached.
     expect(m.measure({ widths: [["a", 900]] })).toBe(false);
     expect(ids(m)).toEqual(["b"]);
 
-    // The bar's own width changing is the honest signal. The recompute sees
-    // `a` at 900 (900 + 2×60 + 2×2 = 1024 > 999 → {b}, no change) and forgets
-    // the held decisions, so the cycle is free to run — and settles again.
+    // The bar's own width is the honest signal: it forgets the held decisions, so the cycle runs
+    // again, and settles again.
     expect(m.measure({ barWidth: 1001 })).toBe(false);
     expect(m.latched).toBe(false);
     expect(m.measure({ widths: [["a", 60]] })).toBe(true);
@@ -594,8 +575,7 @@ describe("CollapseMachine cycle detection", () => {
     settle(m, dependsOnB);
     expect(ids(m)).toEqual(["b"]);
 
-    // A fourth chip arrives: the decision reflects it, cycle or no cycle.
-    //   60 + 3×60 + 3×2 = 246 ≤ 998 → ∅, a return the honest reading may make
+    // 60 + 3×60 + 3×2 = 246 ≤ 998 → ∅, a return the honest reading may make
     expect(m.measure({ items: [...items, start("d", 0)], widths: [["d", 60]] })).toBe(true);
     expect(ids(m)).toEqual([]);
     expect(m.latched).toBe(false);
@@ -620,7 +600,7 @@ describe("CollapseMachine cycle detection", () => {
     expect(ids(m)).toEqual([]);
     expect(m.latched).toBe(false);
 
-    // The same padding and gap again are not a change.
+    // the same again is not a change
     settle(m, dependsOnB);
     expect(m.measure({ padding: 40, gap: 4, widths: [["a", 60]] })).toBe(false);
     expect(m.latched).toBe(true);
@@ -637,12 +617,7 @@ describe("CollapseMachine cycle detection", () => {
   });
 });
 
-/**
- * Every decision is a prefix of one fixed order (lowest priority first, later
- * index on a tie), so a roster of `n` items admits at most `n + 1` decisions —
- * the bound on how many signatures cycle detection can hold, cleared on every
- * honest reading.
- */
+/** Every decision is a prefix of one fixed order, so `n` items admit at most `n + 1` decisions. */
 describe("CollapseMachine under a random walk", () => {
   const roster: CollapseItem[] = [
     start("a", 5),
@@ -651,14 +626,14 @@ describe("CollapseMachine under a random walk", () => {
     end("d", 3),
     end("e", 2),
   ];
-  /** The order `computeOverflow` collapses in: priority ascending, later index first. */
+  /** priority ascending, later index first */
   const order = roster
     .map((item, index) => ({ item, index }))
     .sort((a, b) => a.item.priority - b.item.priority || b.index - a.index)
     .map(({ item }) => item.id);
 
   it("only ever decides a prefix of one fixed order, which is what bounds the signature set", () => {
-    // A tiny LCG, so a failure is reproducible from the seed in the message.
+    // A tiny LCG, so a failure is reproducible from its seed.
     let seed = 20_240_919;
     const next = () => {
       seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
@@ -675,13 +650,13 @@ describe("CollapseMachine under a random walk", () => {
       const roll = next();
       const changed =
         roll < 0.5
-          ? // An item-only reading: one chip reports a new width.
+          ? // one chip's width
             m.measure({
               widths: [
                 [roster[Math.floor(next() * roster.length)]!.id, 1 + Math.floor(next() * 300)],
               ],
             })
-          : // An honest one: the bar's own box.
+          : // the bar's own box
             m.measure({
               items: roster,
               barWidth: 40 + Math.floor(next() * 600),
@@ -691,8 +666,7 @@ describe("CollapseMachine under a random walk", () => {
 
       if (changed) reportedChanges += 1;
       if (m.collapsed !== before) identityChanges += 1;
-      // `measure` reporting a change and the `Set` instance changing are the
-      // same event, in both directions: React may rely on identity alone.
+      // Both directions: React may rely on identity alone.
       expect(changed).toBe(m.collapsed !== before);
 
       const collapsed = [...m.collapsed];
@@ -703,8 +677,6 @@ describe("CollapseMachine under a random walk", () => {
 
     expect(identityChanges).toBe(reportedChanges);
     expect(identityChanges).toBeGreaterThan(100);
-    // At most one decision per prefix length, roster.length + 1 of them — the
-    // ceiling on how many signatures can be held between honest readings.
     expect(decisions.size).toBeLessThanOrEqual(roster.length + 1);
   });
 });
