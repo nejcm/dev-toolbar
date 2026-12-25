@@ -39,6 +39,8 @@ export default defineConfig({
     ? [["list"], ["github"], ["html", { outputFolder: "e2e-results/report", open: "never" }]]
     : [["list"], ["html", { outputFolder: "e2e-results/report", open: "never" }]],
   timeout: 30_000,
+  // Ends a stuck run before the CI job's own limit does, which would skip the failure evidence.
+  globalTimeout: isCI ? 10 * 60_000 : undefined,
   expect: { timeout: 5_000 },
   use: {
     baseURL: `http://localhost:${PORT}/`,
@@ -47,9 +49,7 @@ export default defineConfig({
     // what the overflow spec relies on.
     viewport: { width: 1280, height: 800 },
     colorScheme: "light",
-    // DOM snapshots are recorded for every test, passing or not, and cost over a
-    // quarter of the run. `--trace on` brings them back for one local rerun.
-    trace: { mode: "retain-on-failure", snapshots: false },
+    trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
   projects: [
