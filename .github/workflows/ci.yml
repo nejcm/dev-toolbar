@@ -2,23 +2,15 @@ name: CI
 
 on:
   # No `branches:` filter: it matches the PR's *base* branch, which misses
-  # stacked/slash-named branches. `ready_for_review` re-runs CI on a
-  # draft->ready flip; `converted_to_draft` is absent since that flip changes
-  # no code and would replace a real status with a skipped one.
+  # stacked/slash-named branches. No `paths-ignore` either: tests read
+  # README.md and docs/, and a skipped workflow would leave the required
+  # `ci-ok` check pending forever.
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    # Only on this trigger — `workflow_call` has no path filter, so
-    # release.yml's gate is untouched. A skipped workflow reports no status, so
-    # a job below that ever becomes a required check needs a same-named no-op.
-    paths-ignore:
-      - "**/*.md"
-      - "docs/**"
-      - "LICENSE"
   workflow_call:
     inputs:
-      ref:
+      release-tag:
         description: >-
-          Commit-ish to check out. Release callers MUST pass the release tag:
+          Release tag to check out. Release callers MUST pass it:
           checkout otherwise defaults to the caller's `github.sha`, the push
           that started the run rather than the release commit created mid-run.
           Empty verifies the triggering ref.
@@ -29,42 +21,26 @@ on:
 permissions:
   contents: read
 
-# `github.workflow`/`github.ref` resolve to the *caller's* values here, so a
-# release-triggered run groups as `Release-refs/heads/main` — neither this
-# group nor release.yml's literal `release` one. What stops a release being
-# cancelled mid-flight is release.yml's own `cancel-in-progress: false`, which
-# serialises release runs so two gates never overlap.
+# A new push to a PR cancels its older run. release.yml's calls get a group per
+# run, so neither its CI on `main` nor its gate is ever cancelled.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Does CI apply to this event? The three real jobs `needs:` this one, and a
-  # skipped job skips its dependents — so the condition lives in one place
-  # instead of three drifting copies. A dependent that ever gains job-level
-  # `if: always()`/`!cancelled()` opts out of that and would run on a draft or
-  # release PR; step-level `!cancelled()` is unaffected.
+  # Does CI apply to this event? The jobs below `needs:` this one, and a skipped
+  # job skips its dependents, so the condition lives in one place.
   #
-  # Costs ~15s and one billed minute per run (metered plan, jobs round up) —
-  # as does each lane below, which is the price of the wall clock halving.
-  #
-  # Both skips hand the release commit to release.yml's `gate`, the CI that
-  # actually blocks publishing:
-  #  1. The release PR, by branch prefix or title marker (either alone
-  #     survives the other changing). Same-repo only: both are attacker-chosen
-  #     on a fork PR, so without that clause any outsider could opt out of CI.
-  #     Cost is a hand-written `chore(release):` PR skipping CI.
-  #  2. Draft PRs.
+  # Only release-please's own PR is skipped: release.yml merges it within
+  # seconds and runs all of CI on the release commit before publishing.
+  # Same-repo only, since a fork can choose any branch name.
   guard:
     name: guard
     runs-on: ubuntu-latest
     if: >-
-      (github.event_name != 'pull_request'
+      github.event_name != 'pull_request'
       || github.event.pull_request.head.repo.full_name != github.repository
-      || !(startsWith(github.head_ref, 'release-please--')
-      || startsWith(github.event.pull_request.title, 'chore(release):')))
-      && (github.event_name != 'pull_request'
-      || github.event.pull_request.draft != true)
+      || !startsWith(github.head_ref, 'release-please--')
     timeout-minutes: 5
     steps:
       - name: This event gets CI
@@ -90,7 +66,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.release-tag && format('refs/tags/{0}', inputs.release-tag) || '' }}
           persist-credentials: false
 
       - name: Set up job
@@ -195,7 +171,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.release-tag && format('refs/tags/{0}', inputs.release-tag) || '' }}
           persist-credentials: false
 
       - name: Set up job
@@ -242,6 +218,8 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-lcov
+          # release.yml calls this workflow twice in one run.
+          overwrite: true
           path: coverage/lcov.info
           retention-days: 14
           if-no-files-found: warn
@@ -263,7 +241,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.release-tag && format('refs/tags/{0}', inputs.release-tag) || '' }}
           persist-credentials: false
 
       - name: Set up job
@@ -300,3 +278,38 @@ jobs:
           path: examples/playground/e2e-results/
           retention-days: 14
           if-no-files-found: ignore
+
+  docs:
+    name: docs
+    needs: [guard]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.release-tag && format('refs/tags/{0}', inputs.release-tag) || '' }}
+          persist-credentials: false
+
+      - name: Set up job
+        uses: ./.github/actions/setup-job
+
+      - name: Verify docs
+        run: bun run verify:docs
+
+  # The one check to require on `main`. `always()` because GitHub counts a
+  # skipped required check as passing, so this must run and fail when a lane
+  # fails, is cancelled or is skipped. A skipped `guard` is the release PR.
+  ci-ok:
+    name: ci-ok
+    needs: [guard, package, unit, browser, docs]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every lane passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq 'map_values(.result)' <<< "$NEEDS"
+          jq -e '.guard.result == "skipped" or all(.[]; .result == "success")' <<< "$NEEDS"
