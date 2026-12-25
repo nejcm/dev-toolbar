@@ -151,6 +151,26 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+      # After the consumer fixtures, so a playground error cannot hide them.
+      #
+      # `examples/` sits outside every `verify` gate (own tsconfig/deps,
+      # excluded from vitest/oxlint/knip) — fine while the playground was
+      # manual-only, not once it grew plugins/devToolbarAgent.ts, the
+      # dev-server half of /ext/agent's reporter the README tells consumers to
+      # copy. `node --test` needs no build or install, and covers the
+      # malformed-body cases that once crashed the dev server.
+      - name: Test the playground's dev-server plugin
+        run: bun run test
+        working-directory: examples/playground
+
+      - name: Install the playground
+        run: bun install --frozen-lockfile
+        working-directory: examples/playground
+
+      - name: Typecheck the playground
+        run: bun run typecheck
+        working-directory: examples/playground
+
       # Both reports use `!cancelled()`, not `always()`: worth having on a
       # failed run, not worth blocking a cancellation. knip here is report-only
       # (it swallows its exit code) — the gate is the copy inside
@@ -249,25 +269,13 @@ jobs:
       - name: Set up job
         uses: ./.github/actions/setup-job
 
+      # No declarations: they are most of the build time, and only the playground
+      # typecheck reads them, which runs in `package`.
       - name: Build
-        run: bun run build
-
-      # `examples/` sits outside every `verify` gate (own tsconfig/deps,
-      # excluded from vitest/oxlint/knip) — fine while the playground was
-      # manual-only, not once it grew plugins/devToolbarAgent.ts, the
-      # dev-server half of /ext/agent's reporter the README tells consumers to
-      # copy. `node --test` needs no build or install, and covers the
-      # malformed-body cases that once crashed the dev server.
-      - name: Test the playground's dev-server plugin
-        run: bun run test
-        working-directory: examples/playground
+        run: bun run build --no-dts
 
       - name: Install the playground
         run: bun install --frozen-lockfile
-        working-directory: examples/playground
-
-      - name: Typecheck the playground
-        run: bun run typecheck
         working-directory: examples/playground
 
       # Bounded here because a composite action cannot set its own timeout,
