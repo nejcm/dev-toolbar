@@ -277,6 +277,14 @@ describe("what it captures", () => {
     console.error = () => {};
     const { runtime, stop } = started();
     const error = new Error("kaboom");
+    // A real stack holds the checkout path, and a deep one passes the length cap.
+    error.stack = [
+      "Error: kaboom",
+      ...Array.from(
+        { length: 10 },
+        (_, i) => `    at frame${i} (/app/src/file${i}.tsx:${i + 1}:5)`,
+      ),
+    ].join("\n");
     console.error("failed:", error);
     const report = runtime.tail();
     stop();
