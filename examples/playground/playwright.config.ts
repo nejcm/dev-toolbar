@@ -30,12 +30,17 @@ export default defineConfig({
   globalSetup: "./e2e/global-setup.ts",
   outputDir: "./e2e-results/output",
   fullyParallel: true,
+  // Playwright's default is half the cores, which leaves a 4-core runner idle.
+  // All four measured only 4% faster than three, and Vite needs some room.
+  workers: isCI ? 3 : undefined,
   forbidOnly: isCI,
   retries: 0,
   reporter: isCI
     ? [["list"], ["github"], ["html", { outputFolder: "e2e-results/report", open: "never" }]]
     : [["list"], ["html", { outputFolder: "e2e-results/report", open: "never" }]],
   timeout: 30_000,
+  // Ends a stuck run before the CI job's own limit does, which would skip the failure evidence.
+  globalTimeout: isCI ? 10 * 60_000 : undefined,
   expect: { timeout: 5_000 },
   use: {
     baseURL: `http://localhost:${PORT}/`,
