@@ -391,7 +391,9 @@ not write changelog entries by hand.
    than a second workflow run because the merge lands through the API under
    `GITHUB_TOKEN`, which triggers no workflows — so the `push` trigger never
    sees it. One push to `main` is one whole release.
-5. The same run then gates on CI and publishes to npm. Both jobs check out the
+5. The same run then gates on CI and publishes to npm. The `package` job packs a
+   tarball, and the publish job uploads that exact file: it installs nothing and
+   runs no repository code, because it holds the publish credential. Both check out the
    release **tag**, not `github.sha` — that is the commit the run started from,
    which predates the release commit, and checking it out would gate the wrong
    tree and pack the previous version. The gate is `ci.yml` called as a
@@ -573,16 +575,9 @@ Those tags staying unpublished is the outcome the fix-it-forward rule above
 prescribes anyway — `0.5.0` became the first published version, with no gap to
 explain.
 
-**No published version carries provenance**, and the reason is the repository,
-not the publish path: npm generates a Sigstore provenance attestation only when
-the source repository is **public**, and `nejcm/dev-toolbar` is private. So
-trusted publishing attests nothing, and `--provenance` is not a missing flag to
-add — it is unavailable to a private repository. Checked 2026-09-10: npm's
-attestation endpoint 404s for `0.5.0`, `0.6.0` and `0.8.1` alike — the
-hand-published version and the CI-published ones equally — and no version
-carries `dist.attestations`. Making the repository public would start attesting
-the *next* release; a version, once published, cannot be re-published with
-provenance added, so everything up to that point stays unattested either way.
+npm attaches a provenance attestation to every version published through trusted
+publishing from a public repository, so `--provenance` is not a missing flag. The
+versions published while this repository was private carry none, and cannot gain it.
 
 Everything since is automatic. The npm trusted publisher is configured for
 GitHub Actions, repository `nejcm/dev-toolbar`, workflow filename `release.yml`,
@@ -612,8 +607,7 @@ Do **not** use `bun publish` anywhere. It supports neither OIDC nor provenance,
 and silently ignores `publishConfig.provenance`
 ([oven-sh/bun#18611](https://github.com/oven-sh/bun/issues/18611)) — a failure
 that looks like success. OIDC is the half that bites here: without it there is
-no trusted publishing, and CI has no other credential. (Provenance is moot for
-the reason above, and `publishConfig.provenance` is not set.)
+no trusted publishing, and CI has no other credential.
 
 ## Further reading
 
