@@ -77,6 +77,12 @@ ever resolves `@nejcm/dev-toolbar` here and npm contributed nothing to what the 
 assert. It did cost 2m33 of every CI run, since npm cannot read the bun cache the
 rest of the job already warms.
 
+The `parse5` override clears a high-severity advisory (GHSA-wp8c-jm64-5g84). Jest 30's
+jsdom 26 asks for parse5 7, which has no fixed release. jsdom 27 moved to parse5 8
+without changing the code that calls it, so the pair works. Remove the override once
+`jest-environment-jsdom` uses jsdom 27 or later. Do not swap the environment to avoid
+it: `testEnvironment: "jsdom"` is what a normal Jest consumer runs.
+
 `sync-package.mjs` copies the built `dist/` into this fixture's `node_modules` as
 `@nejcm/dev-toolbar`, with the real `exports` map. It copies rather than links
 because Jest resolves through realpath, and a link would pull React from the repo
