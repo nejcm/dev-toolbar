@@ -1,8 +1,6 @@
 /**
  * Long-task and responsiveness observation. No engine supports all three entry types reliably, so
- * every count is `number
- *
- * null`: a false zero would close a line of investigation.
+ * every count is `number | null`: a false zero would close a line of investigation.
  */
 import { createRingBuffer, describeError, redact, redactUrl } from "../../runtime";
 import type { RedactOptions, RingBuffer } from "../../runtime";

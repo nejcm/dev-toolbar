@@ -4,9 +4,8 @@ export type SnapshotFormat = "markdown" | "json";
 export const SNAPSHOT_FORMATS: readonly SnapshotFormat[] = ["markdown", "json"];
 
 /**
- * Whether one `PerformanceObserver` entry type is observed, and if not, why. Counts are `number
- *
- * null` because "none occurred" and "can't tell" are opposite claims.
+ * Whether one `PerformanceObserver` entry type is observed, and if not, why. Counts are
+ * `number | null` because "none occurred" and "can't tell" are opposite claims.
  */
 export type SupportState =
   /** Being observed. The counts mean what they say. */

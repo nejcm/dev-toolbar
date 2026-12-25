@@ -113,7 +113,8 @@ export interface Collector {
    * Aggregates the raw buffers into a view, once per tick.
    *
    * Published by reference: return plain data, built fresh or never mutated again. A view mutated
-   * after publication compares equal to itself and never publishes.
+   * after publication compares equal to itself and never publishes. A class instance is compared by
+   * identity: retained, it never publishes; rebuilt each tick, it publishes every tick.
    */
   read(now: number): MetricView;
   /** History behind the sparkline. */

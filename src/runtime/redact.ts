@@ -257,6 +257,8 @@ const TEXT_JWT =
   /(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?![A-Za-z0-9_-])/g;
 // An absolute URL inside free text. The lookbehind keeps it linear on a long alphanumeric run.
 // Byte-identical to `URL_IN_TEXT` in `ext/metrics/collectors/network.ts`: keep the two in step.
+// `)`, `]` and punctuation are excluded only as the last character, or `?ids[]=1&token=…` would be
+// cut at the first `]`.
 const TEXT_URL = /(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s"'`<>]*[^\s"'`<>)\].,;:!?]/g;
 
 const TEXT_URL_TAIL = /[^\s"'`<>]*[^\s"'`<>)\].,;:!?]/y;
@@ -282,6 +284,7 @@ function urlEnd(text: string, start: number, end: number): number {
 }
 
 export interface RedactTextOptions extends RedactOptions {
+  /** Also treat the entire input as a URL, including relative references. */
   url?: boolean;
 }
 
@@ -317,6 +320,8 @@ export function redactText(text: string, options?: RedactTextOptions): string {
       spans.push({ start: jwt.index, end: jwt.index + jwt[0].length, replacement: resolved.mask });
     }
   }
+  // The embedded-URL scan below still runs: text with whitespace can parse as one URL and hide a
+  // second URL's credentials from `maskUrl`.
   let whole = false;
   if (options?.url === true) {
     const pass = maskUrl(text, resolved);

@@ -68,7 +68,8 @@ export { instrumentFetch, instrumentXhr } from "@nejcm/dev-toolbar/runtime";
 export type { NetworkSink, NetworkSinkResult } from "../../../runtime";
 
 // An absolute URL inside free text. The lookbehind keeps it linear on a long alphanumeric run.
-// Byte-identical to `TEXT_URL` in `src/runtime/redact.ts`: keep them in step.
+// Byte-identical to `TEXT_URL` in `src/runtime/redact.ts`: keep them in step, including
+// the reason for the final character class.
 //
 // Not `redactProse()`, which reads two URLs glued by a `,` as one and leaves the second's
 // credential in place.

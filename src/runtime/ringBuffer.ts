@@ -120,7 +120,7 @@ export interface NumericRingView {
   last(): number;
   /**
    * Fills `into` oldest to newest and returns how many values were written. When `into` is shorter
-   * than `size`, the newest are kept.
+   * than `size`, the newest are kept. Slots past the return value are left as the caller had them.
    */
   copyInto(into: Float64Array | number[]): number;
   /**
@@ -226,7 +226,9 @@ export interface TimeSeries {
   readonly values: NumericRingView;
   /** `at` must not decrease between pushes: `valueAt` and `countSince` scan assuming it. */
   push(at: number, value: number): void;
+  /** Newest value, or `NaN`. */
   last(): number;
+  /** Newest timestamp, or `NaN`. */
   lastAt(): number;
   /** Oldest retained sample at or after `since`, or `NaN` when there is none. */
   valueAt(since: number): number;
