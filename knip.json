@@ -6,11 +6,12 @@
     "src/kit/index.ts",
     "src/ext/*/index.tsx",
     "src/testing/index.ts",
-    "src/**/*.test.{ts,tsx}",
-    "docs/.vitepress/theme/*.test.ts",
     "scripts/*.mjs"
   ],
   "project": ["src/**/*.{ts,tsx}", "scripts/**/*.mjs"],
+  "vitest": {
+    "entry": ["src/**/*.test.{ts,tsx}", "docs/.vitepress/theme/*.test.ts"]
+  },
   "vitepress": {
     "entry": ["docs/.vitepress/config.ts", "docs/.vitepress/theme/index.ts"]
   }
