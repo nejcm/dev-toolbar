@@ -406,9 +406,9 @@ not write changelog entries by hand.
    tree and pack the previous version. The gate is `ci.yml` called as a
    reusable workflow, and it is the only CI the release commit gets. It runs
    all of CI, not a subset, even though a release commit changes only
-   `package.json`, `CHANGELOG.md` and `.release-please-manifest.json`: `main`
-   does not require `ci-ok`, so it accepts a direct push or a red PR, and the
-   gate is what stands between either of those and npm.
+   `package.json`, `CHANGELOG.md` and `.release-please-manifest.json`. `main`
+   requires `ci-ok`, but on the release PR that check passes without running
+   anything, so the gate is the only run that tests what goes to npm.
    `ci.yml` skips the release PR itself, by release-please's
    `release-please--*` branch prefix and only for a **same-repo** PR — otherwise
    any fork could opt out of CI by naming its branch.
