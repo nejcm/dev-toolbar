@@ -658,9 +658,9 @@ export function ThemePanel({
         edit the page is not honouring. Nothing here generates a palette from a base colour: this
         editor changes the tokens your design system already publishes, and a generated scale
         belongs in a <code>preset</code> your code computes. The Figma export is the W3C
-        design-tokens shape — the deterministic, versioned half of §3H's pipeline; no plugin ships
-        here. Names beginning <code>--dtb-</code> or <code>--dev-toolbar</code> are never written,
-        so an edit cannot restyle this toolbar; restyle the bar from your own stylesheet instead.
+        design-tokens shape; no Figma plugin ships here. Names beginning <code>--dtb-</code> or{" "}
+        <code>--dev-toolbar</code> are never written, so an edit cannot restyle this toolbar;
+        restyle the bar from your own stylesheet instead.
       </Note>
 
       <ResetLink themeParam={themeParam} overridden={snapshot.overriddenCount > 0} />
