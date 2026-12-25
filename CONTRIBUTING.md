@@ -247,6 +247,13 @@ change, belongs in the PR title and description — release-please reads them
 there. Putting either in a branch commit has no effect at all; the squash throws
 that subject and body away.
 
+### Merging
+
+`main` requires `ci-ok` and `lint title` on a branch that is up to date with it.
+You can turn on auto-merge for a PR, but GitHub does not update a stale branch for
+you: click **Update branch** after another PR lands, and the merge follows once the
+checks pass.
+
 ## The extension contract
 
 Most contributions are extensions, so this is the part worth reading carefully.
