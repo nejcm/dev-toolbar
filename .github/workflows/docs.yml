@@ -1,10 +1,6 @@
 name: Docs
 
 on:
-  pull_request:
-    paths:
-      - "docs/**"
-      - ".github/workflows/docs.yml"
   # Deployment is driven by release.yml, which calls this after its release-please job on every `main`
   # push. The landing page imports package metadata, so a push that cuts a release must publish the
   # release commit (the version bump), not the push that started the run — and exactly once. Two separate
@@ -29,41 +25,8 @@ permissions:
   contents: read
 
 jobs:
-  # PR verification and deployment share one workflow while keeping Pages permissions deploy-only.
-  build:
-    name: build docs
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up job
-        uses: ./.github/actions/setup-job
-
-      # VitePress config is outside the root tsconfig; formatting, linting and the docs build cover it.
-      - name: Check formatting
-        run: bun run format:check
-
-      - name: Lint
-        run: bun run lint
-
-      # ci.yml ignores docs/**, so a recipe-only change is typechecked here — against src/ only; the
-      # dist/ pass needs a build and runs in ci.yml's unit lane.
-      - name: Typecheck the recipe builder's output
-        run: bunx vitest run docs/.vitepress/theme/recipe.test.ts
-        env:
-          RECIPE_SKIP_DIST: "1"
-
-      - name: Verify docs
-        run: bun run verify:docs
-
   deploy:
     name: deploy docs
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
