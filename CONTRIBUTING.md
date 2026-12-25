@@ -139,7 +139,8 @@ destination and nests itself on every install.
 
 ## Docs site
 
-VitePress builds the published documentation directly from `docs/`.
+VitePress builds the published documentation directly from `docs/`. There is no separate
+site tree: it would duplicate the reference or need a sync step.
 
 ```sh
 bun run docs:dev
