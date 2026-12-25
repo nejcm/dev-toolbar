@@ -392,7 +392,7 @@ const hydration: DevToolbarExtension = {
   compact: () => <PlaceholderReadout label="hydr" value="NA" />,
 };
 
-/** Shadow DOM regression test: classes come from the Tailwind Play CDN in `document.head`, which only applies because the bar renders in the light DOM. */
+/** Shadow DOM regression test: Tailwind's classes live in `document.head`, so they only apply because the bar renders in the light DOM. */
 const tailwind: DevToolbarExtension = {
   id: "tw",
   label: "Tailwind",

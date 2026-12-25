@@ -1,4 +1,5 @@
 import react from "@vitejs/plugin-react";
+import tailwindcss from "tailwindcss";
 import { defineConfig } from "vite";
 import { devToolbarAgent } from "./plugins/devToolbarAgent.ts";
 import { statusRoutes } from "./plugins/statusRoutes.ts";
@@ -12,6 +13,11 @@ export default defineConfig({
   // `/__status/<code>` with that status, so the metrics fixture's failing
   // requests are real 4xx rather than Vite's SPA fallback serving a 200.
   plugins: [react(), devToolbarAgent(), statusRoutes()],
+  css: {
+    postcss: {
+      plugins: [tailwindcss({ content: ["./index.html", "./src/**/*.{ts,tsx}"] })],
+    },
+  },
   resolve: {
     // `@nejcm/dev-toolbar` is a `link:../..` link, so without deduping the linked
     // package would resolve React from the repo root's node_modules and the app

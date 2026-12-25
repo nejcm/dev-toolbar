@@ -1,0 +1,9 @@
+/*
+ * Tailwind 3 on purpose: its Preflight is unlayered, which is the reset
+ * playground.css repairs. Tailwind 4 layers it and would stop testing that.
+ * The utilities also prove the bar is light DOM: in a shadow root the `tw` chip
+ * loses every style.
+ */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;

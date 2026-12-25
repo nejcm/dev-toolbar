@@ -156,7 +156,7 @@ restated, because `revert-layer` re-runs the layered cascade per element and
 per state — so the remedy keeps tracking core if core's values change. No
 `!important`. `examples/playground/src/playground.css` carries exactly this
 block, which is why the playground shows the bar as core styles it despite
-loading the Play CDN.
+loading Tailwind 3.
 
 Recorded as [ADR-002](./adr/ADR-002-light-dom.md).
 
