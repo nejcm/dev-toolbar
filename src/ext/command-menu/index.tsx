@@ -1,34 +1,15 @@
 /**
- * `@nejcm/dev-toolbar/ext/command-menu`
+ * `@nejcm/dev-toolbar/ext/command-menu`: a command palette over core's command aggregation, opened
+ * with `Mod+K`. It contributes no commands of its own.
  *
- * A command palette over core's command aggregation. Written strictly as a
- * consumer of the public extension contract: only types are imported from
- * `src/core/*`, never a value.
+ * It re-enumerates on every open, runs commands by `id` through core, and stays open to show a
+ * failure. It lives in the `overlay` slot, which never collapses, so the shortcut works even when
+ * the chip is in `⋮`.
  *
  * ```tsx
- * import { commandMenu } from "@nejcm/dev-toolbar/ext/command-menu";
- *
- * // Build it ONCE, outside render.
- * const extensions = [commandMenu(), flags({ ... }), metrics()];
+ * // Build it once, outside render.
+ * const extensions = [commandMenu(), metrics()];
  * ```
- *
- * `Mod+K` opens it; type to filter; `↑`/`↓` to move, `↵` to run, `esc` to
- * dismiss. It contributes no commands of its own.
- *
- * - **Re-enumerates on every open**, since `commands` may be a function whose
- *   output can change after mount — it never renders a captured list.
- * - **Runs commands by `id`, through core** — a since-removed command reports
- *   *no longer available* rather than running a stale closure, and a `hidden`
- *   extension's commands stay unreachable here too.
- * - **A failing command keeps the palette open**; the throw is caught and
- *   shown in place rather than reaching the host app.
- * - **Lives in the `overlay` slot, not a panel** — a panel would evict
- *   whatever the palette was opened to act on, and the overlay is the one
- *   surface core never collapses into the `⋮` menu, so the shortcut always
- *   works even when the bar chip has collapsed.
- *
- * Swapping in your own `cmdk` is one line: drop this extension and build over
- * `useToolbarCommands()` / `useDevToolbar().getCommands()` instead.
  */
 import { createCommandMenuRuntime, isApplePlatform } from "./runtime";
 import { CommandMenuOverlay, CommandMenuTrigger } from "./ui";
@@ -38,18 +19,8 @@ import type { CommandMenuRuntimeOptions, CommandMenuSnapshot } from "./runtime";
 import type { DevToolbarExtension, ExtensionRuntimeApi, ToolbarAlign } from "../../core/contract";
 
 /**
- * The bar trigger's presentation: an icon, and an accessible name to go with
- * it. Two knobs, not four — this trigger has a symbol and a hotkey hint,
- * neither a value, so no preset member would mean anything an icon doesn't
- * already (`plans/bar-presentation-icons-v1.md`, group C).
- *
- * A `Pick` of the shared interface, not a lookalike, so `icon` and `name`
- * mean exactly what they mean on the other eight and widening later is
- * additive.
- *
- * `TView` is `CommandMenuSnapshot` — the same object the trigger already
- * renders from and `diagnostics()` returns, so `snapshot.open` is there to
- * branch an icon on.
+ * The bar trigger's `icon` and `name`. No `preset` or `render`: the trigger has a symbol and a
+ * hotkey hint, not a value (ADR-004).
  */
 export type CommandMenuPresentation = Pick<
   CompactPresentation<CommandMenuSnapshot>,
@@ -66,9 +37,8 @@ export interface CommandMenuOptions extends CommandMenuRuntimeOptions {
   /** Default `-100`, so it leads its region. */
   order?: number;
   /**
-   * Overflow collapse order. Default `90` — kept among the last things to
-   * collapse since it's the main way people discover the palette exists.
-   * Nothing is lost when it does collapse; see the overlay-slot note above.
+   * Overflow collapse order. Default `90`, among the last to collapse: it is how people discover
+   * the palette.
    */
   priority?: number;
   hidden?: boolean;
@@ -77,9 +47,8 @@ export interface CommandMenuOptions extends CommandMenuRuntimeOptions {
   /** Shown when nothing matches. */
   emptyMessage?: string;
   /**
-   * Inject this extension's stylesheet. Default `true`. Core's `injectStyles`
-   * prop isn't visible to extensions, so if you turned that off, turn this off
-   * too and ship `COMMAND_MENU_CSS` yourself.
+   * Inject this extension's stylesheet. Default `true`. If core's `injectStyles` is off, turn this
+   * off too and ship `COMMAND_MENU_CSS` yourself.
    */
   injectStyles?: boolean;
   /**
@@ -88,29 +57,13 @@ export interface CommandMenuOptions extends CommandMenuRuntimeOptions {
    */
   styleNonce?: string;
   /**
-   * Your own icon for the bar trigger, and the accessible name to go with it.
-   * Two knobs, not the four value-bearing extensions take; see
-   * {@link CommandMenuPresentation}.
-   *
-   * An icon replaces only the hardcoded `⌘` — the hotkey hint still follows
-   * it in the bar, and the label still follows it in the `⋮` menu, so the
-   * trigger is never wordless. It lands in a `data-dtb-part="cmd-icon"` span
-   * carrying kit's glyph kind, which clamps it (`cmd-glyph` keeps its own
-   * type-setting, since that part covers every modifier symbol this
-   * extension paints, palette rows included).
-   *
-   * `name` overrides `aria-label`; a whitespace-only return is ignored, so
-   * the trigger is never left unnamed. `title` is not overridable — it
-   * explains, not names, and still spells out the hotkey once the hint is
-   * replaced.
-   *
-   * The icon lives in this factory's closure and travels as a prop, like
-   * `label` and `injectStyles`.
+   * Your own icon for the bar trigger, and an accessible name. The icon replaces only the `⌘`; the
+   * hotkey hint or label still follows it.
    */
   presentation?: CommandMenuPresentation;
 }
 
-/** Builds the extension. Call once — the result owns the palette's state and, once started, the key binding. */
+/** Builds the extension. Call it once: the result owns the palette's state and the key binding. */
 export function commandMenu(options: CommandMenuOptions = {}): DevToolbarExtension {
   const {
     id = "command-menu",
@@ -129,11 +82,9 @@ export function commandMenu(options: CommandMenuOptions = {}): DevToolbarExtensi
     rememberRecent,
   } = options;
 
-  // Resolved once here — the closure where an icon and a name callback live,
-  // like `label` and `injectStyles`.
   const presentation = resolvePresentation<CommandMenuSnapshot>(presentationOption);
 
-  // Built here, not in start(api): slot functions run on first render, before any effect fires.
+  // Not in start(api): slot functions run before any effect fires.
   const runtime = createCommandMenuRuntime({
     ...(shortcut === undefined ? {} : { shortcut }),
     apple,
@@ -153,10 +104,7 @@ export function commandMenu(options: CommandMenuOptions = {}): DevToolbarExtensi
       return runtime.start(api);
     },
 
-    /**
-     * Whether the palette is open, and the current query.
-     * `plans/agent-readable-toolbar.md` § Phase 1.
-     */
+    /** Whether the palette is open, and the current query. */
     diagnostics: () => runtime.diagnostics(),
 
     compact: ({ isOverflowed, styleNonce }) => (

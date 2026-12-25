@@ -26,50 +26,22 @@ import type { EnvironmentFieldView, EnvironmentGroup, EnvironmentSnapshot } from
 import type { EnvironmentRuntime } from "./runtime";
 
 /**
- * The rendered surface. [dev-toolbar/ext/environment]
- *
- * Everything rendered comes from the snapshot, which is already redacted —
- * these components have no access to the raw context.
- *
- * `presentation` arrives already resolved and is read through `/kit`'s
- * `resolveCompactControl` and `renderCompact`. A consumer's `render` supplies
- * only the chip's children; `Chip` still owns the dot and the state
- * attributes. The `impersonating` marker renders after those children under
- * every preset and under `render` alike — it is state, not presentation
- * (`plans/bar-presentation-icons-v1.md`, invariant 2).
+ * The `impersonating` marker is state, not presentation, so it renders under every preset and under
+ * `render`.
  */
 
-/**
- * The short bar word. Presets operate on this; `label` stays the
- * accessible-name identity (`plans/bar-presentation-icons-v1.md`,
- * "Which text").
- */
 const SHORT_LABEL = "env";
 
 /**
- * Today's tree, expressed as parts — what `resolveCompactControl` falls back
- * to under `"default"`. Environment is the one Group A chip whose overflow
- * row isn't a different tree: it has always painted `"env"` in both places,
- * so `overflow.text` is `"short"` here where the other four say `"full"`. A
- * preset still forces `"full"` in the menu; only `"default"` is pinned to
- * what shipped. The `impersonating` child is not in here: it's state the
- * extension paints after the parts under every preset.
+ * `"short"` in the overflow row too, unlike the other extensions: this row has always painted
+ * `"env"`.
  */
 const DEFAULTS: CompactDefaults = {
   bar: { icon: false, text: "short", value: true },
   overflow: { icon: false, text: "short", value: true },
 };
 
-/**
- * The icon and text as the chip's children, not `Chip`'s `icon`/`label`/
- * `value` slots (`docs/adr/ADR-004-per-extension-bar-presentation.md`).
- *
- * Unlike the other chips, this text span also carries `data-dtb-kind="label"`
- * — environment already passed `labelProps` before this feature, so it's
- * today's bytes. That attribute is what the kit sheet's
- * `[data-dtb-kind="label"]` rule tints; dropping it here would be a
- * regression, and adding it to the others would recolour them.
- */
+/** Unlike the other chips, this text also carries `data-dtb-kind="label"`, which tints it. */
 function iconAndText(label: string, parts: CompactParts, icon: ReactNode): ReactNode {
   return renderCompactParts({
     parts,
@@ -84,7 +56,6 @@ function iconAndText(label: string, parts: CompactParts, icon: ReactNode): React
 export interface ChipProps {
   runtime: EnvironmentRuntime;
   label: string;
-  /** Already through `resolvePresentation`, in the factory closure. */
   presentation: ResolvedCompactPresentation<EnvironmentSnapshot>;
   isOverflowed: boolean;
   isPanelOpen: boolean;
@@ -93,12 +64,7 @@ export interface ChipProps {
   onToggle(): void;
 }
 
-/**
- * The one Group A chip with two button wrappers. The `⋮` row is a different
- * element (`data-dtb-part="env-overflow"`, no `aria-expanded`) but shares the
- * same children, `aria-label` and `title` — the fork is about the element,
- * never the presentation, so `inner` is built once above it.
- */
+/** Two wrappers, bar and `⋮` row, around the same children and name. */
 export function EnvironmentChip({
   runtime,
   label,
@@ -119,12 +85,10 @@ export function EnvironmentChip({
   const title = snapshot.supplied
     ? `${label}: ${kind} — click for the full context`
     : `${label}: unknown — no context supplied to environment()`;
-  // The chip paints "env" plus the kind, so without a name of its own the
-  // button is announced as its own readout. `title` explains; it does not name.
+  // Without its own name the button is announced as "env" plus the kind.
   const accessibleLabel = [label, kind, snapshot.impersonating ? "impersonating" : null]
     .filter((part) => part !== null)
     .join(", ");
-  // `presentation.name` overrides it; a whitespace-only override is ignored.
   const accessibleName = resolveAccessibleName(presentation.name, snapshot, accessibleLabel);
 
   const control = resolveCompactControl(presentation, snapshot, {
@@ -160,9 +124,6 @@ export function EnvironmentChip({
         { icon: control.icon, isOverflowed, isPanelOpen },
         fallback,
       )}
-      {/* Invariant 2: acting as somebody else is state, not presentation — it
-          sits outside both the preset and `render`, after the contents, under
-          every preset. */}
       {snapshot.impersonating ? <span data-dtb-part="env-alert">impersonating</span> : null}
     </Chip>
   );

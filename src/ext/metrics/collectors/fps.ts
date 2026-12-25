@@ -1,4 +1,4 @@
-/** Frames per second of active time, graded by shortfall. [dev-toolbar/ext/metrics] */
+/** Frames per second of active time, graded by shortfall. */
 import { createTimeSeries } from "../../../runtime";
 import { clampCapacity } from "../../../runtime/ringBuffer";
 import { NOT_AVAILABLE } from "../format";
@@ -26,7 +26,7 @@ export function createFpsCollector(options: FpsCollectorOptions = {}): Collector
   return createFpsReader(createFrameSource(), options);
 }
 
-/** FPS over a frame source another reader may share. */
+/** Over a frame source another reader may share. */
 export function createFpsReader(source: FrameSource, options: FpsCollectorOptions = {}): Collector {
   const { windowMs = 5000, thresholds = { warn: 0.1, bad: 0.25 } } = options;
   const historySize = source.retain(windowMs, options.historySize);
@@ -43,7 +43,7 @@ export function createFpsReader(source: FrameSource, options: FpsCollectorOption
     let count = 0;
     let activeMs = 0;
     const { frames } = source;
-    // The shared ring may hold more than this reader's own history; scan only that.
+    // The shared ring may hold more than this reader's own history.
     for (let index = Math.max(0, frames.size - slots); index < frames.size; index += 1) {
       const frame = frames.at(index);
       if (frame === undefined || frame.at < since) continue;
@@ -80,7 +80,7 @@ export function createFpsReader(source: FrameSource, options: FpsCollectorOption
       let sinceSample = 0;
       source.start(context, () => {
         sinceSample += 1;
-        // One sparkline point per ~500 ms of frames, not one per frame.
+        // One sparkline point per ~500 ms of frames.
         if (sinceSample >= 30) {
           sinceSample = 0;
           series.push(context.now(), summarise(context.now()).fps);

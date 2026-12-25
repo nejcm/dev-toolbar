@@ -1,13 +1,4 @@
-/**
- * Everything `/ext/environment` owns that is not React.
- * [dev-toolbar/ext/environment]
- *
- * Built by `environment()`, not `start(api)`: slot functions run before any
- * effect fires, so the store a chip reads must exist when the factory returns.
- *
- * Every value goes through `redact()` once, on the way in — the panel and
- * clipboard read the same redacted snapshot, and the raw bag is never stored.
- */
+/** Every value is redacted once, on the way in. The raw bag is never stored. */
 import { createDerivedStore, redact, redactUrl } from "../../runtime";
 import { createPoller, isReadable, readInput } from "@nejcm/dev-toolbar/kit";
 import type { Input } from "@nejcm/dev-toolbar/kit";
@@ -23,27 +14,24 @@ import type {
 } from "./types";
 
 /**
- * The context as an object, a getter (re-read every `pollMs`), or a `Readable`
- * / `{ getState, subscribe }` store (re-read when it notifies). See
- * `createSource` and `useSource` in `@nejcm/dev-toolbar/kit`.
+ * The context as an object, a getter (re-read every `pollMs`), or a store (re-read when it
+ * notifies).
  */
 export type EnvironmentContextInput = Input<EnvironmentContext>;
 
 export interface EnvironmentRuntimeOptions {
   context?: EnvironmentContextInput;
   /**
-   * Re-read a function `context` this often, in ms. Default `4000`. A
-   * `Readable` context is not polled for its own sake — it notifies — but the
-   * same timer still runs while `detect` is on, for the route.
+   * Re-read a function `context` this often, in ms. Default `4000`. The timer also runs for a store
+   * while `detect` is on, for the route.
    */
   pollMs?: number;
   /**
-   * Restrict the panel to these fields (allowlist) — everything else is
-   * dropped outright, never rendered or copied. `extra` entries are named
-   * `extra:<key>` and follow the same allowlist. `kind`, `severity` and
-   * `impersonating` derive only from kept fields: drop `environment` and the
-   * chip reads `unknown` with no production colour; drop `impersonation` and
-   * the impersonation marker, banner and its danger colour go.
+   * Restrict the panel to these fields; everything else is dropped, never rendered or copied. An
+   * `extra` entry is named `extra:<key>`.
+   *
+   * `kind`, `severity` and `impersonating` derive only from kept fields: drop `impersonation` and
+   * its marker goes too.
    */
   fields?: readonly (EnvironmentFieldId | `extra:${string}`)[];
   /** Read route/viewport/connection from the browser. Default `true`. */
@@ -59,19 +47,15 @@ export interface EnvironmentRuntime {
   /**
    * `null` until `start(api)` runs.
    *
-   * @deprecated Nothing in the package reads it any more: every persisted
-   * preference goes through `readPreference`/`writePreference` from
-   * `@nejcm/dev-toolbar/kit`, which guard the adapter for you. Use those with
-   * `api.storage` instead. Removal is a published-API change and waits for the
-   * next major.
+   * @deprecated Use `readPreference`/`writePreference` from `@nejcm/dev-toolbar/kit` with
+   * `api.storage`. Removed in the next major.
    */
   storage(): ToolbarStorage | null;
   start(api: ExtensionRuntimeApi): () => void;
   /** Re-read the context and publish. */
   refresh(): void;
-  /** §3B's copyable block, built from the redacted snapshot. */
+  /** The copyable text block, built from the redacted snapshot. */
   snapshotText(): string;
-  /** JSON-safe, redacted. Same source as the text form. */
   diagnostics(): unknown;
 }
 
@@ -80,7 +64,7 @@ const now = (): number =>
     ? performance.now()
     : Date.now();
 
-// Detection — the browser's own answers, never the deployment's.
+// The browser's own answers, never the deployment's.
 
 interface ConnectionLike {
   effectiveType?: string;
@@ -89,14 +73,8 @@ interface ConnectionLike {
 }
 
 /**
- * The route, query included — an OAuth implicit callback puts `access_token=…`
- * in the address bar, and this row is headed for a clipboard.
- *
- * This is a relative reference, so `redact()`'s own URL pass (absolute URLs
- * only) never sees it; the `url: true` fields get an explicit `redactUrl()`
- * pass instead, in `redactValues`. The raw value is kept here deliberately —
- * `masked` is derived by diffing raw against redacted, so pre-redacting would
- * close the leak while reporting `masked: false`.
+ * Raw, query included: `masked` is found by comparing raw with redacted, so redacting here would
+ * hide it. `redactValues` does the `redactUrl()` pass.
  */
 function detectRoute(): string | undefined {
   if (typeof location === "undefined") return undefined;
@@ -127,25 +105,12 @@ function detectConnection(): string | undefined {
   return parts.join(" · ");
 }
 
-// Redaction
-
 /**
- * Loose on the local part, strict on the domain: over-masking is recoverable,
- * leaking an address is not.
+ * Loose on the local part, because over-masking is recoverable. `%40` too: `redactUrl()`
+ * form-encodes `@`.
  *
- * `%40` is accepted alongside `@` because this runs after `redactUrl()`,
- * which re-serialises the whole query when it masks anything — form-encoding
- * every other parameter's `@` as `%40`. Whichever separator matched is
- * preserved rather than normalised, so the output still reflects what the URL
- * pass produced. (A side effect: an address-shaped parameter *key* gets
- * masked too once the URL pass re-encodes it — cosmetic, since the value it
- * guards is already `[redacted]`.)
- *
- * Every quantifier is bounded (local part ≤128, ≤63 labels) rather than one
- * unbounded run: the unbounded form was quadratic on a long separator-less
- * string, and `detectRoute()` feeds this an unbounded URL fragment on every
- * snapshot — a shared link could stall the main thread. The bounds are looser
- * than RFC 5321, so every address the unbounded pattern matched still matches.
+ * Every quantifier is bounded: the unbounded form was quadratic, and `detectRoute()` feeds this a
+ * URL a shared link controls.
  */
 const EMAIL =
   /([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{0,127}(@|%40)((?:[A-Za-z0-9-]{0,63}\.){1,63}[A-Za-z]{2,24})/g;
@@ -157,14 +122,11 @@ export function maskEmails(value: string): string {
   );
 }
 
-/**
- * Renders one value as the single line a row shows. Structured values become
- * JSON — but only *after* `redact()` has walked them, never before.
- */
+/** Structured values become JSON only after `redact()` has walked them. */
 function stringify(value: unknown): string {
   if (value === null || value === undefined) return "";
-  // Matches `redact()`'s Date rendering so both sides of the `masked`
-  // comparison stay comparable; guards `toISOString()` throwing on an invalid Date.
+  // Matches `redact()`'s Date rendering, for the `masked` comparison. `toISOString()` throws on an
+  // invalid Date.
   if (value instanceof Date) {
     return Number.isNaN(value.getTime()) ? "[invalid date]" : value.toISOString();
   }
@@ -178,14 +140,13 @@ function stringify(value: unknown): string {
   return String(value);
 }
 
-/** The declared fields `FIELD_SPECS` marks as holding a URL reference. */
 const URL_FIELDS: ReadonlySet<string> = new Set(
   FIELD_SPECS.filter((spec) => spec.url).map((spec) => spec.id),
 );
 
-/** Fields held structured in `raw` so `redact()` sees each part before it is joined for display. */
+/** Kept structured in `raw`, so `redact()` sees each part before it is joined. */
 const DISPLAY: Readonly<Record<string, (value: unknown) => string | undefined>> = {
-  // A string here is `redact()`'s replacement for the whole value, not a status to format.
+  // A string here is `redact()`'s replacement for the whole value.
   impersonation: (value) =>
     typeof value === "string"
       ? value
@@ -194,39 +155,17 @@ const DISPLAY: Readonly<Record<string, (value: unknown) => string | undefined>> 
 };
 
 /**
- * One pass over the whole bag: `redact()` does key/value matching, an explicit
- * `redactUrl()` pass then covers URL *references* `redact()`'s value pass
- * can't see (relative URLs), and `maskEmails()` finally masks addresses.
+ * The order matters. `redact()` first, on the raw object, or stringifying `extra` would hide its
+ * keys. `redactUrl()` before `maskEmails()`, or masking an address inside a key
+ * (`?token@x.co=secret`) would hide the key from matching. `raw` stays untouched, because `masked`
+ * compares against it.
  *
- * Order matters and getting it wrong is silent:
- * 1. `redact()` runs on the raw object, not a stringified one — stringifying
- *    `extra` first would hide its inner keys from key matching.
- * 2. `redactUrl()` runs before `maskEmails()`: `EMAIL` can match a *key*
- *    containing an address (`?token@x.co=secret`), and masking it first would
- *    leave nothing for `redact()`'s key matching to recognise, leaking the
- *    secret. Consequence: `maskEmails()` must tolerate `%40`, since masking
- *    any URL parameter re-serialises the query and form-encodes every other
- *    `@`. The two orders don't converge — each leaks something the other
- *    catches.
- * 3. Only the *after* side is URL-redacted; `raw` stays untouched, because
- *    `masked` is derived by diffing raw against redacted — redacting both
- *    sides would make them equal and report `masked: false` on a row that was
- *    actually rewritten.
- *
- * Known gaps, deliberately not closed: a hash-router fragment with no `?`
- * over-masks the whole fragment (safe, ugly); a credential in a path segment
- * has no key for either pass to match and survives; a URL nested inside an
- * object-valued `extra` entry isn't covered by `redactUrl()` at all.
+ * Known gaps: a credential in a path segment, and a URL nested in an object-valued `extra`.
  */
 function redactValues(
   raw: Record<string, unknown>,
   options: EnvironmentRuntimeOptions,
-  /**
-   * `"fields"` URL-redacts only `FIELD_SPECS` entries marked `url: true`.
-   * `"extras"` URL-redacts every string-valued entry — free coverage for
-   * consumer keys like `callbackUrl` this module can't enumerate, since
-   * `redactUrl()` returns a non-URL string unchanged.
-   */
+  /** `"extras"` URL-redacts every string, because it can't know which consumer keys hold a URL. */
   scope: "fields" | "extras",
 ): { values: Record<string, string>; masked: Set<string> } {
   const redacted = redact(raw, options.redactOptions) as Record<string, unknown>;
@@ -235,7 +174,6 @@ function redactValues(
 
   for (const [key, original] of Object.entries(raw)) {
     if (original === undefined || original === null) continue;
-    // `before` stays raw on purpose — see (3) above.
     const display = (scope === "fields" ? DISPLAY[key] : undefined) ?? stringify;
     const before = display(original) ?? "";
     let after = display(redacted[key]) ?? "";
@@ -247,8 +185,6 @@ function redactValues(
   }
   return { values, masked };
 }
-
-// Snapshot
 
 function formatBuiltAt(value: string | number | Date | undefined): string | undefined {
   if (value === undefined) return undefined;
@@ -285,10 +221,7 @@ export function createEnvironmentRuntime(
     try {
       return readInput(context) ?? {};
     } catch (error) {
-      // A consumer's getter (or `read()`) throwing must not take down the bar:
-      // the slot is inside an error boundary, but start()'s interval and a
-      // store's notification are not.
-      // eslint-disable-next-line no-console
+      // The slot has an error boundary; the interval and a store's notification do not.
       console.error("[dev-toolbar/ext/environment] the supplied context getter threw.", error);
       return {};
     }
@@ -312,13 +245,12 @@ export function createEnvironmentRuntime(
       impersonation: ctx.impersonating,
       roles: ctx.roles,
       sync: ctx.syncStatus,
-      // Checked here, not only when the row is built, so an excluded route is
-      // never collected at all (a shared link controls this value).
+      // Checked here too, so an excluded route is never collected.
       route: detect && (!allowed || allowed.has("route")) ? detectRoute() : undefined,
       viewport: detect ? detectViewport() : undefined,
       connection: detect ? detectConnection() : undefined,
     };
-    // Before anything derives from `raw`, so the snapshot metadata honours the allowlist too.
+    // Before anything derives from `raw`, so the metadata honours the allowlist.
     if (allowed) {
       for (const id of Object.keys(raw)) if (!allowed.has(id)) delete raw[id];
     }
@@ -326,10 +258,10 @@ export function createEnvironmentRuntime(
       raw["impersonation"] as boolean | ImpersonationContext | undefined,
     ).active;
 
-    // Kept out of `raw` so an extra called `region` can't shadow the real field.
+    // Kept out of `raw`, so an extra called `region` can't shadow the real field.
     const rawExtra: Record<string, unknown> = {};
     const suppliedExtra = ctx.extra ?? {};
-    // `Object.keys`, not `entries`: a getter on a dropped key must never run.
+    // Not `entries`: a getter on a dropped key must never run.
     for (const key of Object.keys(suppliedExtra)) {
       if (allowed && !allowed.has(`extra:${key}`)) continue;
       const value = suppliedExtra[key];
@@ -341,8 +273,7 @@ export function createEnvironmentRuntime(
     const extra = redactValues(rawExtra, options, "extras");
     const detected = new Set(["route", "viewport", "connection"]);
 
-    // The redacted string, not `ctx.environment` — multiple call sites read
-    // this one value, so it can't be masked in one place and raw in another.
+    // The redacted string, not `ctx.environment`.
     const kind = values["environment"] ?? "unknown";
     const isProduction = normaliseKind(String(kind)) === "production";
 
@@ -368,7 +299,7 @@ export function createEnvironmentRuntime(
     const nextSuffix = new Map<string, number>();
     for (const key of Object.keys(rawExtra)) {
       const label = options.maskPii === false ? key : maskEmails(key);
-      // Masking can map two keys to one label; suffix only on collision so ids stay stable otherwise.
+      // Masking can map two keys to one label.
       const base = `extra:${label}`;
       let id = base;
       if (extraIds.has(id)) {
@@ -401,17 +332,13 @@ export function createEnvironmentRuntime(
   };
 
   /**
-   * Guards the direct reads above against a throwing getter — those happen
-   * before `redact()` runs, which only tags getters *inside* a walked value.
-   * Nothing here may propagate: the first call runs at factory time, before
-   * core has mounted anything, and later calls run inside a `setInterval`
-   * where a throw is uncatchable by anybody.
+   * Nothing may propagate: this runs at factory time, before core has mounted, and later inside a
+   * `setInterval`.
    */
   const build = (revision: number): EnvironmentSnapshot => {
     try {
       return buildSnapshot(revision);
     } catch (error) {
-      // eslint-disable-next-line no-console
       console.error(
         "[dev-toolbar/ext/environment] reading the supplied context threw. " +
           "Showing an empty snapshot; a getter on the context object or inside " +
@@ -422,7 +349,6 @@ export function createEnvironmentRuntime(
     }
   };
 
-  /** What the panel shows when the context could not be read at all. */
   const failedSnapshot = (revision: number): EnvironmentSnapshot => {
     return {
       revision,
@@ -433,7 +359,6 @@ export function createEnvironmentRuntime(
       supplied: true,
       maskedCount: 0,
       fields: [
-        // Not consumer data, so the `fields` allowlist doesn't apply here.
         {
           id: "contextError",
           label: "Context",
@@ -457,7 +382,7 @@ export function createEnvironmentRuntime(
 
   const store = createDerivedStore<EnvironmentSnapshot>(build, {
     intervalMs: 250,
-    // Per-build counters; nothing renders them.
+    // Nothing renders these.
     ignorePaths: [["revision"], ["at"]],
   });
 
@@ -471,9 +396,7 @@ export function createEnvironmentRuntime(
     start(api: ExtensionRuntimeApi) {
       storage = api.storage;
 
-      // The route matters most: SPA routers navigate via `history.pushState`,
-      // which fires no listenable event, so without this timer the Route row
-      // could be wrong indefinitely. A `Readable` context needs no timer of its own.
+      // `history.pushState` fires no event, so only this timer keeps the Route row right.
       const live = isReadable(context);
       const stopListening = live ? context.subscribe(() => publish()) : () => {};
       const stopPolling =
@@ -496,11 +419,11 @@ export function createEnvironmentRuntime(
       const stopWatching = api.subscribeVisibility(() => publish());
       publish();
 
-      // The store outlives one start/stop cycle: destroying it on React
-      // StrictMode's first cleanup would drop the subscription and freeze the panel.
+      // The store must outlive one start/stop cycle: StrictMode's first cleanup would otherwise
+      // freeze the panel.
       let disposed = false;
       const dispose = () => {
-        // Idempotent: core aborts the signal and then calls the returned cleanup.
+        // Core aborts the signal and then calls the returned cleanup.
         if (disposed) return;
         disposed = true;
         stopPolling();
@@ -513,7 +436,6 @@ export function createEnvironmentRuntime(
         try {
           stopListening();
         } catch (error) {
-          // eslint-disable-next-line no-console
           console.error(
             "[dev-toolbar/ext/environment] the supplied context's unsubscribe threw.",
             error,
@@ -567,7 +489,7 @@ export function createEnvironmentRuntime(
             value: field.value,
           })),
       };
-      // Second pass: protects fields added here without a matching redaction above.
+      // A second pass, for a field added here without its own redaction.
       return redact(payload, options.redactOptions);
     },
   };

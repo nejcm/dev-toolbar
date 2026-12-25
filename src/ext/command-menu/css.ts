@@ -1,10 +1,6 @@
 /**
- * `/ext/command-menu` styles. [dev-toolbar/ext/command-menu]
- *
- * Same rules as core: inside the `dev-toolbar` cascade layer, selectors scoped
- * by `[data-dev-toolbar]`, colours from `--dtb-*` tokens, parts namespaced
- * `cmd-*`. The overlay is `position: fixed` inside the toolbar root (which sets
- * no containing block), so it covers the viewport, not the 30px bar.
+ * Styles for `/ext/command-menu`. The overlay is `position: fixed` inside the toolbar root,
+ * which sets no containing block, so it covers the viewport.
  */
 import { KIT_CSS, createStyleInjector, ensureKitStyles } from "@nejcm/dev-toolbar/kit";
 
@@ -13,16 +9,15 @@ const COMMAND_MENU_EXTENSION_CSS = String.raw`@layer dev-toolbar {
     font-family: var(--dtb-font-mono);
   }
 
-  /* ⌘⌃⌥⇧ aren't in the monospace faces; the UI face draws them at letter
-     height, sized up slightly since they sit lower than a capital's cap height. */
+  /* The monospace faces lack ⌘⌃⌥⇧; the UI face draws them slightly low, so they are sized
+     up. */
   [data-dev-toolbar] [data-dtb-part="cmd-glyph"] {
     font-family: var(--dtb-font-family);
     font-size: 1.18em;
     line-height: 1;
   }
 
-  /* The palette is modal, so it sits above everything else the toolbar root
-     paints — including the ⋮ popup, which claims 1. */
+  /* Modal, so above everything the toolbar root paints, including the ⋮ popup at 1. */
   [data-dev-toolbar] [data-dtb-part="cmd-scrim"] {
     position: fixed;
     inset: 0;
@@ -34,7 +29,7 @@ const COMMAND_MENU_EXTENSION_CSS = String.raw`@layer dev-toolbar {
     position: fixed;
     z-index: 3;
     top: 12vh;
-    /* Deliberately physical left: inset-inline-start: 50% is not equivalent under rtl. */
+    /* Physical on purpose: inset-inline-start: 50% is not equivalent under rtl. */
     left: 50%;
     transform: translateX(-50%);
     width: min(560px, calc(100vw - 32px));
@@ -51,9 +46,7 @@ const COMMAND_MENU_EXTENSION_CSS = String.raw`@layer dev-toolbar {
     overflow: hidden;
   }
 
-  /* The query line, not a form field: its own padding/size instead of core's
-     row-sized field geometry. Border/background/outline are off — the rule
-     under it and the dialog's frame do that work instead. */
+  /* A surface, not a form field, so it opts out of core's field geometry. */
   [data-dev-toolbar] [data-dtb-part="cmd-input"] {
     flex: 0 0 auto;
     width: 100%;
@@ -70,10 +63,8 @@ const COMMAND_MENU_EXTENSION_CSS = String.raw`@layer dev-toolbar {
     outline: none;
   }
 
-  /* Keyboard focus still needs a visible ring; inset because the field is
-     flush with the dialog's frame. Stated here rather than left to core's
-     field rule, which this part ties on specificity and would beat by
-     injection order. */
+  /* Stated here because this part ties core's focus rule and would beat it by injection
+     order. */
   [data-dev-toolbar] [data-dtb-part="cmd-input"]:focus-visible {
     outline: 2px solid var(--dtb-accent);
     outline-offset: -2px;
@@ -85,8 +76,6 @@ const COMMAND_MENU_EXTENSION_CSS = String.raw`@layer dev-toolbar {
     padding: var(--dtb-space-2);
   }
 
-  /* A group's name sits above its first option with enough air that it binds
-     to the options below it rather than to the group above. */
   [data-dev-toolbar] [data-dtb-part="cmd-section"] {
     padding: var(--dtb-space-3) var(--dtb-space-3) var(--dtb-space-1);
     color: var(--dtb-muted);
@@ -165,7 +154,7 @@ const COMMAND_MENU_EXTENSION_CSS = String.raw`@layer dev-toolbar {
 }
 `;
 
-// Self-contained manual CSS deliberately repeats KIT_CSS; automatic injection deduplicates it.
+// Repeats KIT_CSS so the export stands alone; automatic injection deduplicates it.
 export const COMMAND_MENU_CSS = `${KIT_CSS}\n${COMMAND_MENU_EXTENSION_CSS}`;
 
 const injectCommandMenuStyles = createStyleInjector("ext-command-menu", COMMAND_MENU_EXTENSION_CSS);

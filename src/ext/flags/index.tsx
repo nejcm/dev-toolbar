@@ -1,29 +1,16 @@
 /**
- * `@nejcm/dev-toolbar/ext/flags`
+ * `@nejcm/dev-toolbar/ext/flags`: feature-flag controls, including flags pinned in the bar.
  *
- * Feature-flag controls, including a promoted flag pinned in the bar. Written
- * strictly as a consumer of the public extension contract: nothing here
- * imports a *value* from `src/core/*`, only types, which erase at build time.
- *
- * **Flags are yours.** This extension owns no flag store, integrates no
- * provider and reaches for no global — same rule `/ext/environment` follows.
- * You hand it what your application resolved and, optionally, a typed adapter
- * it calls when somebody asks for a local override.
+ * You own the flags: hand it what your application resolved, plus an adapter it calls when somebody
+ * sets a local override. Without an adapter the panel is read-only.
  *
  * ```tsx
- * import { flags } from "@nejcm/dev-toolbar/ext/flags";
- *
- * // Build it ONCE, outside render.
+ * // Build it once, outside render.
  * const extensions = [
  *   flags({
- *     flags: () =>
- *       catalogue.map((definition) => ({
- *         ...definition,
- *         value: base[definition.key],   // BEFORE local overrides
- *         source: "server-rule",
- *       })),
+ *     // `value` is taken before local overrides.
+ *     flags: () => catalogue.map((d) => ({ ...d, value: base[d.key] })),
  *     onOverride: (key, value) => {
- *       // `value === undefined` means "no local override any more".
  *       if (value === undefined) overrideStore.clear(key);
  *       else overrideStore.set(key, value);
  *     },
@@ -32,27 +19,8 @@
  * ];
  * ```
  *
- * Omit `onOverride` (and `onOverridesChange`, which hands you the whole vetted
- * map after every change instead) and the panel is read-only — it lists,
- * searches and copies and changes nothing. That's the honest degradation, not
- * a reason to invent a store.
- *
- * This is the first extension that **mutates the application** rather than
- * observing it, which is why:
- *
- * - **Overrides outlive the tab.** Persisted under
- *   `dtb:v1:<instanceId>:ext:<id>:overrides` and re-applied through your
- *   adapter on the next mount. The app boots with its own values first; call
- *   `readStoredOverrides()` before you render if you need them earlier.
- * - **There is a kill switch.** `?dtb-flags=reset` drops every stored override
- *   before it's applied — the override that breaks the app is the one you
- *   can't reach the panel to remove. The param is then removed from the URL.
- * - **An override is never quiet.** The bar counts them, every overridden row
- *   is marked, and the app's own value stays on screen next to the override.
- *
- * Flag keys and values reach a clipboard, so every value goes through
- * `redact()` once on the way in. The panel and the copy commands read the
- * same redacted snapshot; there's no unmasked path.
+ * Overrides are persisted and re-applied on the next mount, and `?dtb-flags=reset` drops them all
+ * before they are applied. Call `readStoredOverrides()` before you render if you need them earlier.
  */
 import {
   createFlagsRuntime,
@@ -102,18 +70,14 @@ export interface FlagsOptions extends Pick<
   label?: string;
   align?: ToolbarAlign;
   order?: number;
-  /**
-   * Overflow collapse order. Default `60` — higher than the metrics chips, so
-   * a promoted flag survives a narrowing window longer than a memory readout.
-   */
+  /** Overflow collapse order. Default `60`, so a promoted flag outlasts the metrics chips. */
   priority?: number;
   hidden?: boolean;
   /** Keep the panel mounted after it closes, preserving the search box. Default `true`. */
   keepMounted?: boolean;
   /**
-   * Inject this extension's stylesheet. Default `true`. Core's own
-   * `injectStyles` prop is not visible to extensions, so if you turned that off
-   * turn this off too and ship `FLAGS_CSS` yourself.
+   * Inject this extension's stylesheet. Default `true`. If core's `injectStyles` is off, turn this
+   * off too and ship `FLAGS_CSS` yourself.
    */
   injectStyles?: boolean;
   /**
@@ -122,27 +86,13 @@ export interface FlagsOptions extends Pick<
    */
   styleNonce?: string;
   /**
-   * How the **flags chip** presents itself: a preset, your own icon, a render
-   * callback and an accessible-name override. A bare preset is the shorthand —
-   * `presentation: "icon-value"`.
-   *
-   * This is the chip alone; a promoted flag configures its own on
-   * {@link PromotedFlag.presentation}, next to that control.
-   *
-   * `render` supplies the children of the span carrying `data-dtb-overridden` —
-   * state attributes, `aria-expanded`, `onClick` and `title` stay the
-   * extension's; returning `undefined` falls through to the preset. `name`
-   * overrides the trigger's `aria-label` (a whitespace-only return is ignored).
-   *
-   * `docs/adr/ADR-004-per-extension-bar-presentation.md`.
+   * How the flags chip presents itself: a preset, your own icon, a render callback and an
+   * accessible-name override. A promoted flag has its own {@link PromotedFlag.presentation}.
    */
   presentation?: CompactPresentationInput<FlagsSnapshot>;
 }
 
-/**
- * Builds the extension. Call it once — the returned object owns the store,
- * the override map and, once started, the timer.
- */
+/** Builds the extension. Call it once: the returned object owns the store and the override map. */
 export function flags(options: FlagsOptions = {}): DevToolbarExtension {
   const {
     id = "flags",
@@ -159,27 +109,19 @@ export function flags(options: FlagsOptions = {}): DevToolbarExtension {
     ...runtimeOptions
   } = options;
 
-  // Resolved once, here, in the factory closure — the only place icons and
-  // callbacks can live, since a `ReactNode` can't cross into this extension's
-  // structurally compared store (see PromotedFlag.icon). Both resolved maps
-  // travel to `ui.tsx` as props.
+  // In the closure, because a `ReactNode` can't cross into the structurally compared store.
   const presentation = resolvePresentation(presentationOption);
-  // Keyed by position in `promoted`, matching FlagView.promotedIndex — two
-  // entries can name the same key, only the runtime knows which is live.
+  // By position in `promoted`: two entries can name the same key.
   const promotedPresentations = new Map<number, ResolvedCompactPresentation<FlagView>>();
   promotionsOf(runtimeOptions.promoted).forEach((promotion, index) => {
     promotedPresentations.set(index, resolvePresentation(promotion.presentation));
   });
 
-  // Built here, not in start(api): slot functions run during the toolbar's
-  // first render, which is before any effect fires.
+  // Not in start(api): slot functions run before any effect fires.
   const runtime = createFlagsRuntime({ ...runtimeOptions, resetParam });
 
-  // Rebuilt on every aggregation pass so a flag the catalogue grows after
-  // mount gets a toggle command immediately; command identity is `id`, so
-  // rebuilding costs nothing. Uses `peek()`, not `getSnapshot()` (the store
-  // coalesces publishes at 4 Hz, and a lagging command list would desync from
-  // the panel). Orphans get a row to clear but no toggle command.
+  // Rebuilt on every aggregation, so a flag added after mount gets a command. `peek()`, because the
+  // store coalesces publishes and a lagging list would disagree with the panel.
   const setInput: CommandInputSchema = {
     fields: {
       key: {
@@ -188,10 +130,7 @@ export function flags(options: FlagsOptions = {}): DevToolbarExtension {
         description: "The flag's key, exactly as the catalogue spells it.",
       },
       value: {
-        // `null` is deliberately absent: `applyOverride` refuses it for every
-        // boolean/string/number flag (only a variant whose `variants` include
-        // `null` accepts one), so the schema doesn't advertise a value that
-        // always throws.
+        // No `null`: `applyOverride` refuses it for all but some variants.
         type: ["boolean", "string", "number"],
         description:
           "The value to force. Must match the flag's own type. `null` is refused " +
@@ -202,13 +141,8 @@ export function flags(options: FlagsOptions = {}): DevToolbarExtension {
   };
 
   /**
-   * The one call an agent needs: `runCommand("flags.set", { key, value })`.
-   *
-   * Does not replace the per-flag enumeration below: `flags.toggle.<key>` is
-   * what a human finds by typing a flag's name into `⌘K`, and
-   * `/ext/command-menu` skips every command that carries `input` (contract
-   * v2), so shipping only this one would leave the palette with no flag
-   * actions at all.
+   * For an agent. The per-flag `flags.toggle.<key>` commands stay, because `/ext/command-menu`
+   * skips commands that carry `input`.
    */
   const setCommand: ToolbarCommand<{ key: string; value?: FlagValue }> = {
     id: `${id}.set`,
@@ -280,7 +214,6 @@ export function flags(options: FlagsOptions = {}): DevToolbarExtension {
       />
     ),
 
-    /** The redacted override list, for `/ext/diagnostics`. Display strings only, never raw values. */
     diagnostics: () => runtime.diagnostics(),
 
     panel: ({ styleNonce }) => (
@@ -308,9 +241,7 @@ export function flags(options: FlagsOptions = {}): DevToolbarExtension {
         label: "Copy flag override recipe",
         group: "Flags",
         keywords: ["clipboard", "share", "override"],
-        // Same redacted snapshot the panel renders — a command must not be a
-        // way around the UI's masks. `writeClipboardTextOrThrow` throws on
-        // failure so the palette can report it.
+        // The redacted snapshot the panel renders, so this can't bypass masking.
         run: async () => {
           await writeClipboardTextOrThrow(runtime.recipeText());
         },
@@ -344,23 +275,13 @@ export interface ReadStoredOverridesOptions {
   storage?: ToolbarStorage;
   /** Reset query parameter, matching what you passed to `flags()`. `null` disables it. */
   resetParam?: string | null;
-  /**
-   * The catalogue, in any shape `flags()` accepts. When given, the map is
-   * vetted the way `start()` vets it. Omit it and the map is returned as parsed.
-   */
+  /** The catalogue, to vet the map as `start()` does. Omit it and the map is returned as parsed. */
   flags?: FlagsInput;
 }
 
 /**
- * Reads the persisted override map **without mounting anything**.
- *
- * On a reload the app boots with its own flag values, and the toolbar only
- * re-applies overrides once `start()` runs in an effect. Call this at the top
- * of your entry point and seed your own override store from it so first paint
- * agrees with the panel.
- *
- * Honours `?dtb-flags=reset`, same as `start()`: while the param is in the URL
- * this returns `{}`. `start()` removes the param after applying the reset.
+ * Reads the persisted override map without mounting anything, so your first paint can agree with
+ * the panel. Returns `{}` while `?dtb-flags=reset` is in the URL.
  */
 export function readStoredOverrides(
   options: ReadStoredOverridesOptions = {},
@@ -372,24 +293,21 @@ export function readStoredOverrides(
     resetParam = DEFAULT_RESET_PARAM,
     flags,
   } = options;
-  // The kit owns the key template, the kill switch and the plain-object copy;
-  // `isFlagValue` is the same entry guard `start()` parses the map with.
   const parsed = readStoredRecord(
     { instanceId, extensionId: id, key: OVERRIDES_KEY, storage, resetParam },
     isFlagValue,
   );
   if (flags === undefined) return parsed;
-  // `vetOverrides` builds a null-prototype map; copied back before it crosses the public API.
+  // `vetOverrides` returns a null-prototype map, which must not cross the public API.
   return { ...vetOverrides(parsed, readCatalogue(flags)) };
 }
 
-// Mirrors the runtime's `readFlags()`: a throwing or non-array catalogue vets nothing out.
+// Like the runtime's `readFlags()`, a throwing or non-array catalogue vets nothing out.
 function readCatalogue(flags: FlagsInput): readonly FlagReading[] {
   try {
     const value = readInput(flags);
     return Array.isArray(value) ? (value as readonly FlagReading[]) : [];
   } catch (error) {
-    // eslint-disable-next-line no-console
     console.error(
       "[dev-toolbar/ext/flags] the flags getter passed to readStoredOverrides() threw. " +
         "Returning the stored map unvetted.",

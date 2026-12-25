@@ -110,19 +110,17 @@ function EmbedFrame({ render, slot, style }: EmbedFrameProps): ReactNode {
  * Builds an extension that hosts a third-party panel. Call it once, at module scope.
  *
  * ```tsx
+ * import { embed } from "@nejcm/dev-toolbar/kit";
+ * import { ReactQueryDevtoolsPanel } from "@tanstack/react-query-devtools";
  *
  * const queryDevtools = embed({
- *
- * id: "tanstack-query",
- *
- * label: "Query",
- *
- * keepMounted: true,
- *
- * render: ({ close }) => <ReactQueryDevtoolsPanel client={queryClient} onClose={close} />,
- *
+ *   id: "tanstack-query",
+ *   label: "Query",
+ *   keepMounted: true,
+ *   render: ({ close }) => (
+ *     <ReactQueryDevtoolsPanel client={queryClient} style={{ height: "100%" }} onClose={close} />
+ *   ),
  * });
- *
  * ```
  */
 export function embed(options: EmbedOptions): DevToolbarExtension {

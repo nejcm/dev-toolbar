@@ -1,18 +1,9 @@
 /**
- * `@nejcm/dev-toolbar/ext/metrics`
- *
- * Memory, fps, delay, jank and network, per `plans/dev-bar.md` §3D. Imports only
- * types from `src/core/*` (no runtime values), keeping this a genuinely
- * external consumer of the public extension contract.
+ * `@nejcm/dev-toolbar/ext/metrics`: memory, fps, delay, jank and network.
  *
  * ```tsx
- * import { metrics } from "@nejcm/dev-toolbar/ext/metrics";
- *
- * // Build it ONCE, outside render — rebuilding it every render throws away
- * // every sample.
+ * // Build it once, outside render: a rebuild throws away every sample.
  * const extensions = [metrics()];
- *
- * <DevToolbar extensions={extensions}><App /></DevToolbar>
  * ```
  */
 import { createMemoryCollector } from "./collectors/memory";
@@ -52,10 +43,7 @@ import type { NetworkEntryView, NetworkExport } from "./types";
 export interface MetricsOptions {
   /** Extension id. Change it to mount two independent metric groups. Default `"metrics"`. */
   id?: string;
-  /**
-   * Bar label, used by the error chip, the bar trigger's accessible name and
-   * the panel's accessible name. Default `"Metrics"`.
-   */
+  /** Bar label, used by the error chip and the accessible names. Default `"Metrics"`. */
   label?: string;
   align?: ToolbarAlign;
   order?: number;
@@ -65,11 +53,10 @@ export interface MetricsOptions {
   only?: readonly CollectorId[];
   /** Consumer-owned collectors, appended in registration order unless `only` is set. */
   collectors?: readonly Collector[];
-  /** Aggregation rate. Default `2` Hz; §5 caps compact updates at 4. */
+  /** Aggregations per second. Default `2`; keep it at 4 or below. */
   updateHz?: number;
   /**
-   * Inject this extension's stylesheet. Default `true`. Core's `injectStyles`
-   * prop isn't visible to extensions, so if you turned that off, turn this
+   * Inject this extension's stylesheet. Default `true`. If core's `injectStyles` is off, turn this
    * off too and ship `METRICS_CSS` yourself.
    */
   injectStyles?: boolean;
@@ -79,20 +66,11 @@ export interface MetricsOptions {
    */
   styleNonce?: string;
   /**
-   * How the bar control presents itself: a preset, your own icon, a render
-   * callback and an accessible-name override. Bare-preset shorthand:
-   * `presentation: "icon-value"`.
+   * How the bar control presents itself: a preset, your own icon, a render callback and an
+   * accessible-name override.
    *
-   * Unlike the other extensions, the callback knobs run once per metric per
-   * render — the `MetricView` passed in says which one, so
-   * `icon: (m) => ICONS[m.id]` needs no separate map. `render` supplies only
-   * the children of that metric's element; `name` is invoked with the first
-   * metric in bar order, since one trigger names the whole readout.
-   *
-   * Icon and callbacks are held in this closure and passed as props — a React
-   * element is not the plain data this store compares and serialises.
-   *
-   * `docs/adr/ADR-004-per-extension-bar-presentation.md`.
+   * The callbacks run once per metric, as in `icon: (m) => ICONS[m.id]`, except `name`, which gets
+   * the first metric: one trigger names the whole readout.
    */
   presentation?: CompactPresentationInput<MetricView>;
   /** `false` switches a metric off entirely; an object configures it. */
@@ -116,8 +94,7 @@ interface JankMetricOptions extends Omit<JankCollectorOptions, keyof FrameOption
 
 const FRAME_OPTION_KEYS = ["frameMs", "idleGapMs", "stallCeilingMs"] as const;
 
-// Matches `redact()`'s own array cutoff (docs/ext/metrics.md), so an unbounded
-// export doesn't reach an agent truncated with a `count` that disagrees with it.
+// Matches `redact()`'s array cutoff, so an export's `count` can't disagree with a truncated list.
 const EXPORT_MAX_REQUESTS = 200;
 
 function optionsFor<T extends object>(value: boolean | T | undefined): T | null {
@@ -126,7 +103,7 @@ function optionsFor<T extends object>(value: boolean | T | undefined): T | null 
   return value;
 }
 
-/** Builds the extension. Call it once — the returned object owns the collectors, ring buffers and store. */
+/** Builds the extension. Call it once: the returned object owns the collectors and the store. */
 export function metrics(options: MetricsOptions = {}): DevToolbarExtension {
   const {
     id = "metrics",
@@ -142,7 +119,6 @@ export function metrics(options: MetricsOptions = {}): DevToolbarExtension {
     styleNonce: optionNonce,
   } = options;
 
-  // Resolved once, in the closure the icon and callbacks live in.
   const presentation = resolvePresentation(options.presentation);
 
   const custom = new Map<CollectorId, Collector>();
@@ -186,8 +162,7 @@ export function metrics(options: MetricsOptions = {}): DevToolbarExtension {
     network: () => {
       const config = optionsFor(options.network);
       if (config === null) return null;
-      // Kept so the `network.*` commands below can reach the one collector
-      // that owns the request tail.
+      // The `network.*` commands need the collector that owns the requests.
       networkCollector = createNetworkCollector(config);
       return networkCollector;
     },
@@ -203,11 +178,10 @@ export function metrics(options: MetricsOptions = {}): DevToolbarExtension {
     if (collector) collectors.push(collector);
   }
 
-  // Built here, not in start(api): slot functions run before any effect fires.
+  // Not in start(api): slot functions run before any effect fires.
   const runtime = createMetricsRuntime({ collectors, updateHz });
 
-  // Contributed only while the network collector is running: an always-listed
-  // command that always throws is worse than an absent one.
+  // Only while the network collector runs: an absent command is better than one that always throws.
   const networkCommands = (network: NetworkCollector): AnyToolbarCommand[] => {
     const requestFor = (requestId: string | undefined): NetworkEntryView => {
       const { requests } = runtime.exportRequests();
@@ -396,7 +370,6 @@ export function metrics(options: MetricsOptions = {}): DevToolbarExtension {
       />
     ),
 
-    /** The redacted collector dump, for `/ext/diagnostics`. Same builder `metrics.copy` uses. */
     diagnostics: () => runtime.diagnostics(),
 
     panel: ({ styleNonce }) => (
@@ -420,7 +393,6 @@ export function metrics(options: MetricsOptions = {}): DevToolbarExtension {
         label: "Copy performance diagnostics",
         group: "Metrics",
         keywords: ["diagnostics", "clipboard", "report"],
-        // Throws when the write fails, so the palette can report it.
         run: async () => {
           await writeClipboardTextOrThrow(JSON.stringify(runtime.diagnostics(), null, 2));
         },

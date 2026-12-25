@@ -1,16 +1,6 @@
 /**
- * Everything the metrics extension owns that is not React.
- * [dev-toolbar/ext/metrics]
- *
- * Collectors write raw samples into ring buffers as fast as the platform hands
- * them over. A ticker aggregates on a slow interval and writes a snapshot into
- * a `createThrottledStore`, which the bar subscribes to — so a 60 Hz rAF loop
- * moves a chip at most `updateHz` times a second, per the §5 budget.
- *
- * Constructed by `metrics()`, not by `start(api)`: slot functions run during
- * the toolbar's first render, before any effect (and therefore before
- * `start(api)`), so anything a chip reads must exist by the time the factory
- * returns.
+ * Collectors write raw samples as fast as they arrive. A ticker aggregates them into a throttled
+ * store, so a 60 Hz loop moves a chip at most `updateHz` times a second.
  */
 import { createThrottledStore, redact, redactUrl, snapshotEquals } from "../../runtime";
 import { readPreference, writePreference } from "@nejcm/dev-toolbar/kit";
@@ -22,7 +12,7 @@ import type { Collector, CollectorId, MetricView, MetricsSnapshot, NetworkExport
 
 export interface MetricsRuntimeOptions {
   collectors: readonly Collector[];
-  /** Aggregation ticks per second. Default `2`; §5 caps compact updates at 4. */
+  /** Aggregations per second. Default `2`; keep it at 4 or below. */
   updateHz?: number;
 }
 
@@ -33,31 +23,23 @@ export interface MetricsRuntime {
   /**
    * `null` until `start(api)` runs.
    *
-   * @deprecated Nothing in the package reads it any more: every persisted
-   * preference goes through `readPreference`/`writePreference` from
-   * `@nejcm/dev-toolbar/kit`, which guard the adapter for you. Use those with
-   * `api.storage` instead. Removal is a published-API change and waits for the
-   * next major.
+   * @deprecated Use `readPreference`/`writePreference` from `@nejcm/dev-toolbar/kit` with
+   * `api.storage`. Removed in the next major.
    */
   storage(): ToolbarStorage | null;
-  /**
-   * The persisted panel tab, fail-safe: `null` when nothing valid is stored or
-   * the adapter throws. Only an id in `order` is returned.
-   */
+  /** The persisted panel tab, or `null` when nothing valid is stored. */
   readTab(): CollectorId | null;
-  /** Persists the panel tab; a throwing adapter costs the preference, not the panel. */
+  /** Persists the panel tab. Never throws. */
   writeTab(id: CollectorId): void;
   start(api: ExtensionRuntimeApi): () => void;
   reset(): void;
   diagnostics(): unknown;
   /**
-   * The redacted request tail, for `network.export` and for a bug report.
-   * Returns the same `requests` array `store.getSnapshot()` holds, not a
-   * second mapping, so an agent and the panel can never disagree about
-   * redaction, ordering or shape.
+   * The redacted requests, for `network.export`. The same `requests` array the store holds, so an
+   * export and the panel agree.
    */
   exportRequests(limit?: number): NetworkExport;
-  /** Rebuilds and publishes now. Used by tests and by the panel's Reset. */
+  /** Rebuilds and publishes now. */
   flush(): void;
 }
 
@@ -117,13 +99,13 @@ export function createMetricsRuntime(options: MetricsRuntimeOptions): MetricsRun
 
   const store = createThrottledStore<MetricsSnapshot>(build(), {
     intervalMs: tickMs,
-    // Per-build counters; nothing renders them. Anchored: a collector may be called `revision`.
+    // Anchored paths: a collector may be called `revision`.
     equals: snapshotEquals({ ignorePaths: [["revision"], ["at"]] }),
   });
 
   const publish = () => store.set(build());
 
-  /** Folds bursty collector calls into one microtask; the store throttles on top of that. */
+  /** Folds bursty collector calls into one microtask. */
   const invalidate = () => {
     if (dirty) return;
     dirty = true;
@@ -133,8 +115,7 @@ export function createMetricsRuntime(options: MetricsRuntimeOptions): MetricsRun
     });
   };
 
-  // The stored value is the raw id, not JSON: a consumer's persisted tab from
-  // before this moved behind the runtime must still read back.
+  // The raw id, not JSON, so a tab persisted by an older version still reads back.
   const tab: Preference<CollectorId | null> = {
     key: TAB_KEY,
     encoding: "string",
@@ -161,7 +142,6 @@ export function createMetricsRuntime(options: MetricsRuntimeOptions): MetricsRun
           collector.start(context);
         } catch (error) {
           // A failing collector must not take the others, or start(api), down.
-          // eslint-disable-next-line no-console
           console.error(
             `[dev-toolbar/ext/metrics] the "${collector.id}" collector threw from start().`,
             error,
@@ -172,14 +152,13 @@ export function createMetricsRuntime(options: MetricsRuntimeOptions): MetricsRun
       const timer = setInterval(publish, tickMs);
       publish();
 
-      // Core reports visibility but never pauses us; only aggregation stops here.
+      // Collectors keep running; only aggregation stops.
       const stopWatching = api.subscribeVisibility(() => {
         publish();
       });
 
-      // The store outlives one start/stop cycle, deliberately not destroyed
-      // here — StrictMode's mount → cleanup → mount would otherwise drop
-      // React's subscription and freeze the chips.
+      // The store must outlive one start/stop cycle: StrictMode's first cleanup would otherwise
+      // freeze the chips.
       const dispose = () => {
         clearInterval(timer);
         stopWatching();
@@ -193,19 +172,17 @@ export function createMetricsRuntime(options: MetricsRuntimeOptions): MetricsRun
       store.flush();
     },
     exportRequests(limit?: number) {
-      // Not `peek()` alone: a request that landed since the last tick would be
-      // missing, and this call wants the tail as it is *now*.
+      // Not `peek()` alone, which would miss a request that landed since the last tick.
       publish();
       store.flush();
       const snapshot = store.getSnapshot();
       const keep = limit === undefined ? Infinity : Math.max(0, Math.floor(limit));
-      // Slice only when the limit bites, so the identity below holds otherwise.
+      // Only when the limit bites, so the array identity holds otherwise.
       const requests =
         keep >= snapshot.requests.length ? snapshot.requests : snapshot.requests.slice(0, keep);
       return {
         generatedAt: new Date().toISOString(),
-        // The page URL is the likeliest credential carrier here, and this is
-        // headed for a clipboard or an agent.
+        // The page URL is the likeliest credential carrier here.
         url: typeof location === "undefined" ? null : redactUrl(location.href),
         count: requests.length,
         retained: snapshot.requests.length,
@@ -219,18 +196,15 @@ export function createMetricsRuntime(options: MetricsRuntimeOptions): MetricsRun
       const payload: Record<string, unknown> = {
         generatedAt: new Date().toISOString(),
         userAgent: typeof navigator === "undefined" ? null : navigator.userAgent,
-        // Explicit redactUrl, not left to `redact()`: the page URL is the most
-        // likely credential carrier here (e.g. an OAuth callback).
         url: typeof location === "undefined" ? null : redactUrl(location.href),
-        // Numeric values, not formatted chip text — read from the last
-        // published snapshot since diagnostics runs on every roster read.
+        // From the last published snapshot: diagnostics runs on every roster read.
         metrics: latest.order.map((id) => {
           const view = metricView(latest, id);
           return {
             id,
             status: view.status,
             severity: view.severity,
-            // Keep the in-memory and JSON shapes aligned.
+            // `NaN` would become `null` in JSON anyway; keep both shapes the same.
             value: Number.isFinite(view.value) ? view.value : null,
             unit: view.unit,
           };
@@ -242,7 +216,7 @@ export function createMetricsRuntime(options: MetricsRuntimeOptions): MetricsRun
         else custom[collector.id] = collector.diagnostics(at);
       }
       if (Object.keys(custom).length > 0) payload.custom = custom;
-      // Catch credential-shaped values added to the payload above.
+      // A second pass, for a value added above.
       return redact(payload);
     },
     flush() {

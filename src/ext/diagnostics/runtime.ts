@@ -1,16 +1,7 @@
 /**
- * Everything `/ext/diagnostics` owns that is not React.
- * [dev-toolbar/ext/diagnostics]
- *
- * This extension's entire output is a document that leaves the machine, so
- * §11.3's rules apply: redact every foreign value on the way in, before it
- * enters the snapshot, so panel/clipboard/download/commands all read the same
- * already-redacted object; never serialise before redacting (`redact()` walks
- * an object graph — a pre-stringified value's keys are just characters to it,
- * the bug that hit `/ext/environment`'s first cut); make masking visible
- * (`maskedCount` next to the copy buttons); and make omission visible — every
- * present extension gets a status, and anything not `"ok"` is repeated in
- * top-level `omissions` and in a Markdown banner.
+ * Everything is redacted once, on the way in, and never serialised first: `redact()` can't see the
+ * keys of a string. Panel, clipboard, download and commands all read that one object. Masking and
+ * omissions are both made visible.
  */
 import {
   REDACTED,
@@ -49,7 +40,7 @@ import type {
   SnapshotFormat,
 } from "./types";
 
-/** Kept in sync with core by hand: this file imports no *value* from core. */
+/** Kept in sync with core by hand: this file imports no value from core. */
 export const TARGET_CONTRACT_VERSION = 2;
 
 export const FORMAT_KEY = "format";
@@ -57,28 +48,22 @@ export const FORMAT_KEY = "format";
 export type AppContextInput = unknown | (() => unknown);
 
 export interface DiagnosticsRuntimeOptions extends ResponsivenessOptions {
-  /** This extension's id, so the snapshot can name what captured it. */
   id?: string;
   /**
-   * §3J's `app`/`session` blocks. An object, or a function read at capture
-   * time. Redacted like everything else; a throwing getter degrades to a
-   * visible omission rather than an exception out of a click handler.
+   * The `app` and `session` blocks: an object, or a function read at capture time. Redacted. A
+   * throwing getter becomes a visible omission.
    */
   app?: AppContextInput;
   /**
-   * Extra named sections for the ticket (router state, last actions, etc).
-   * Treated like an extension contribution: fail-closed, status-tracked,
-   * visible in `omissions` when unreadable.
+   * Extra named sections for the ticket, such as router state. One that can't be read is listed in
+   * `omissions`.
    */
   sources?: readonly DiagnosticSource[];
   /** Merged into every `redact()` call. `extraKeys` is the usual reason. */
   redactOptions?: RedactOptions;
   /** Long tasks listed per snapshot. Default `5`. */
   recentSize?: number;
-  /**
-   * The console and error tail (`plans/ecosystem-extensions.md` § 1B). On by
-   * default; `false` opts out entirely — see `src/ext/diagnostics/console.ts`.
-   */
+  /** The console and error tail. On by default; `false` turns it off. */
   console?: ConsoleTailOptions | false;
 }
 
@@ -87,11 +72,8 @@ export interface DiagnosticsRuntime {
   /**
    * `null` until `start(api)` runs.
    *
-   * @deprecated Nothing in the package reads it any more: every persisted
-   * preference goes through `readPreference`/`writePreference` from
-   * `@nejcm/dev-toolbar/kit`, which guard the adapter for you. Use those with
-   * `api.storage` instead. Removal is a published-API change and waits for the
-   * next major.
+   * @deprecated Use `readPreference`/`writePreference` from `@nejcm/dev-toolbar/kit` with
+   * `api.storage`. Removed in the next major.
    */
   storage(): ToolbarStorage | null;
   start(api: ExtensionRuntimeApi): () => void;
@@ -103,33 +85,23 @@ export interface DiagnosticsRuntime {
   ensure(): DiagnosticSnapshot;
   /** Renders an already-captured snapshot. Captures first if there is none. */
   render(format: SnapshotFormat): string;
-  /**
-   * How many values the mask replaced. One number for both formats — see
-   * `countMasked`; it is deliberately not derived from the rendered text.
-   */
+  /** How many values the mask replaced. One number for both formats. */
   maskedCount(): number;
   /** Predictable and derived from `generatedAt`. */
   filename(format: SnapshotFormat): string;
   copy(format: SnapshotFormat): Promise<boolean>;
   /**
-   * Copy for a *command* rather than for a button: throws when the write did
-   * not happen, because a `ToolbarCommand` returns `void` and the palette
-   * reports a throw while closing over a resolve (§13.4).
+   * For commands: throws when the write did not happen, because the palette treats a resolve as
+   * success.
    */
   copyOrThrow(format: SnapshotFormat): Promise<void>;
   /** `true` only when a download was actually started. */
   download(format: SnapshotFormat): boolean;
-  /**
-   * A **summary** of the last capture, never the snapshot itself. Publishing
-   * the snapshot would nest it in the roster because core builds that roster
-   * from `api.getDiagnostics()` (`plans/agent-readable-toolbar.md` § Phase 1).
-   * The full object remains available through this extension's commands.
-   */
+  /** A summary of the last capture, never the snapshot itself. */
   summary(): unknown;
   /**
-   * The console/error tail as it stands now, newest first — the same object
-   * the snapshot carries, so a reader never gets a second, less-redacted view
-   * of it. `limit` keeps the newest N grouped entries.
+   * The console and error tail as it stands now, already redacted, newest first. `limit` keeps the
+   * newest N grouped entries.
    */
   tail(limit?: number): ConsoleTailReport;
   /** Drops every captured entry and zeroes the counters. Keeps capturing. */
@@ -139,11 +111,7 @@ export interface DiagnosticsRuntime {
   writeFormat(format: SnapshotFormat): void;
 }
 
-/**
- * A monotonic-ish timestamp that cannot throw (same rule as `nowIso` below).
- * `capture()` reads this outside the build's guard to stamp the store, so a
- * hostile `performance.now` must not throw out of a click handler.
- */
+/** Can't throw: `capture()` reads it outside the build's guard. */
 const now = (): number => {
   try {
     if (typeof performance !== "undefined" && typeof performance.now === "function") {
@@ -159,11 +127,7 @@ const now = (): number => {
   }
 };
 
-/**
- * A wall-clock timestamp that cannot throw. Matters on the failure path:
- * `failedSnapshot` exists so a broken capture still produces a usable
- * snapshot, and a monkey-patched `Date` must not turn that into a throw too.
- */
+/** Can't throw, or a patched `Date` would break the failure path too. */
 const nowIso = (): string => {
   try {
     return new Date().toISOString();
@@ -171,10 +135,6 @@ const nowIso = (): string => {
     return "unknown";
   }
 };
-
-/* -------------------------------------------------------------------------- */
-/* The page                                                                    */
-/* -------------------------------------------------------------------------- */
 
 interface NavigatorLike {
   userAgent?: string;
@@ -212,9 +172,8 @@ function readNavigation(): NavigationReport | null {
 }
 
 /**
- * The browser's own answers. `null` means "not answered", never a stand-in
- * zero/empty-string. `url` and `referrer` get `redactUrl` explicitly, since
- * an OAuth implicit-callback address bar (`?access_token=…`) is going into a ticket.
+ * `null` means "not answered". `url` and `referrer` get `redactUrl`, because an OAuth callback can
+ * carry `?access_token=`.
  */
 function readPage(options: RedactOptions | undefined): PageReport {
   const nav = (globalThis as { navigator?: NavigatorLike }).navigator;
@@ -276,17 +235,12 @@ function readPage(options: RedactOptions | undefined): PageReport {
   };
 }
 
-/* -------------------------------------------------------------------------- */
-/* Runtime                                                                     */
-/* -------------------------------------------------------------------------- */
-
 /**
- * True while any runtime's publish — or its store's report of a failed publish
- * — is running. Module-level so two runtimes cannot feed each other's logs back.
+ * True while any runtime publishes. Module-level, so two runtimes can't feed each other's logs
+ * back.
  */
 let publishing = false;
 
-/** Raises the guard for one call, and puts it back where it was. */
 const whilePublishing = (body: () => void): void => {
   const outer = publishing;
   publishing = true;
@@ -304,8 +258,7 @@ export function createDiagnosticsRuntime(
   const mask = redactOptions?.mask ?? REDACTED;
 
   const monitor = createResponsivenessMonitor(options);
-  // Built here, not in `start(api)`: `report()` must answer "pending" for a
-  // snapshot captured before the extension was ever started.
+  // Not in `start()`: `report()` must answer "pending" before then.
   const tail = createConsoleTail(options.console, {
     redactOptions,
     now: options.now ?? now,
@@ -317,19 +270,13 @@ export function createDiagnosticsRuntime(
   let revocations: Revoker[] = [];
 
   /**
-   * A foreign string on its way into a ticket: `/runtime`'s `redactProse()` —
-   * the whole-value pass plus every `scheme://…` run, never a throw, never a
-   * non-string (callers pass a *declared* string that may be foreign data).
-   * Corollary still holds: **never assemble a sentence from foreign parts and
-   * then redact the sentence** — mask the parts first. See
-   * `describeAttribution` in `responsiveness.ts`.
+   * Never assemble a sentence from foreign parts and then redact the sentence: mask the parts
+   * first.
    */
   const maskProse = (value: string): string => redactProse(value, redactOptions);
 
-  /** A thrown value for the snapshot: `formatError()` masks the halves, then joins. */
   const describeSafely = (error: unknown): string => formatError(error, redactOptions);
 
-  /** The one place a consumer's raw value is touched; `redactForExport` redacts before it serialises. */
   const takeData = (
     entry: { id: string; label: string },
     read: () => unknown,
@@ -351,15 +298,13 @@ export function createDiagnosticsRuntime(
       : { id: entry.id, label: entry.label, ...exported };
   };
 
-  /** Extension contributions, via core's roster, which the kit reads and masks. */
   const gather = (): {
     contributions: DiagnosticContribution[];
     gathered: boolean;
   } => {
     const read = readDiagnosticsRoster(api, redactOptions);
     if (!read.gathered) {
-      // A throw is unreachable today (core already contains per-extension throws), but
-      // a reader that lets this escape takes the toolbar down with it (§13.4).
+      // Unreachable today, but kept at the boundary that matters.
       const contributions: DiagnosticContribution[] =
         read.error === undefined
           ? []
@@ -375,10 +320,9 @@ export function createDiagnosticsRuntime(
     }
     const contributions: DiagnosticContribution[] = [];
     for (const entry of read.entries) {
-      // Reader, not a contributor: declaring diagnostics() here would recurse.
+      // Its own summary would describe the previous capture.
       if (entry.id === id) continue;
       if (entry.status === "failed") {
-        // The kit masked each half; joining after masking is the order that does not leak.
         const { errorName, ...rest } = entry;
         contributions.push(
           errorName === undefined ? rest : { ...rest, error: `${errorName}: ${entry.error}` },
@@ -426,7 +370,7 @@ export function createDiagnosticsRuntime(
     return omissions;
   };
 
-  /** Responsiveness, with attribution strings redacted — the only foreign data in the report; everything else is a number this extension computed. */
+  /** Attribution strings are the only foreign data here. */
   const readResponsiveness = (): ResponsivenessReport => {
     const report = monitor.report();
     const clean = (sample: LongTaskSample): LongTaskSample => ({
@@ -479,9 +423,7 @@ export function createDiagnosticsRuntime(
       },
       page: readPage(redactOptions),
       responsiveness: readResponsiveness(),
-      // Already redacted, entry by entry, on the way into the ring — it does
-      // not go through `redactForExport` for the same reason `responsiveness` does
-      // not: this extension built it, so there is no foreign value left in it.
+      // Already redacted, entry by entry, on the way into the ring.
       console: safeTail(),
       app: appContribution?.status === "ok" ? appContribution.data : null,
       contributions,
@@ -489,12 +431,11 @@ export function createDiagnosticsRuntime(
     };
   };
 
-  /** Nothing in a capture may propagate — a throw anywhere becomes a snapshot that says the capture failed, still a usable bug report. */
+  /** A throw anywhere becomes a snapshot that says the capture failed. */
   const build = (): DiagnosticSnapshot => {
     try {
       return buildSnapshot();
     } catch (error) {
-      // eslint-disable-next-line no-console
       console.error(
         "[dev-toolbar/ext/diagnostics] building the snapshot threw. Reporting " +
           "a snapshot that says so; a getter on the app context or in a " +
@@ -505,7 +446,6 @@ export function createDiagnosticsRuntime(
     }
   };
 
-  /** Same rule as `nowIso`: the failure path may not itself fail. */
   const safeReport = (): ResponsivenessReport => {
     try {
       return monitor.report();
@@ -542,7 +482,6 @@ export function createDiagnosticsRuntime(
     }
   };
 
-  /** Same rule as `safeReport`: the failure path may not itself fail. */
   const safeTail = (limit?: number): ConsoleTailReport => {
     try {
       return tail.report(limit);
@@ -590,8 +529,7 @@ export function createDiagnosticsRuntime(
       {
         id: "*",
         label: "The whole snapshot",
-        // Redacted like every other foreign string — this is the omissions
-        // banner itself, the worst place to leak.
+        // The omissions banner is the worst place to leak.
         reason: `building it threw — ${describeSafely(error)}. Nothing below is complete.`,
       },
     ],
@@ -599,17 +537,14 @@ export function createDiagnosticsRuntime(
 
   const store = createThrottledStore<DiagnosticsSnapshotState>(NO_SNAPSHOT, {
     intervalMs: 100,
-    // The store's default clock is unguarded performance.now(); handing it
-    // the guarded `now` keeps a failed capture's publish step fail-closed too.
+    // The store's default clock is unguarded.
     now,
-    // Regression: guarding `store.set()` alone missed the throttle's trailing
-    // edge, which notifies from a timer after that guard is down — measured
-    // at five notifications and seven captured errors from two logs.
+    // Guarding `store.set()` alone misses the throttle's trailing edge, which notifies from a timer
+    // after that guard is down.
     onError: (error) => {
       whilePublishing(() => {
-        // A throwing host console must not escape `flush()`, which `capture()` and `dispose` call.
+        // A throwing host console must not escape `flush()`.
         try {
-          // eslint-disable-next-line no-console
           console.error("[dev-toolbar/diagnostics] a store listener threw.", error);
         } catch {
           /* nothing left to report it to */
@@ -618,20 +553,17 @@ export function createDiagnosticsRuntime(
     },
   });
 
-  // Published off the current task: React reports its own dev warnings
-  // through `console.error` during render, and a synchronous `store.set()`
-  // here would trigger React's "update while rendering" warning right back.
+  // Off the current task: React logs its dev warnings during render, and a synchronous
+  // `store.set()` there would trigger another.
   let countsPending = false;
-  /** False before `start()` and after disposal — see the `write` guard. */
+  /** False before `start()` and after disposal. */
   let live = false;
   const publishCounts = (): void => {
     if (countsPending || publishing) return;
     countsPending = true;
     const write = () => {
       countsPending = false;
-      // Scheduled while running, arriving after teardown: a disposed extension
-      // may not publish. (Measured: `stop()` then a microtask still wrote one
-      // notification.)
+      // Scheduled while running, arriving after teardown.
       if (!live) return;
       whilePublishing(() => {
         const { errors, warnings } = tail.counts();
@@ -647,8 +579,7 @@ export function createDiagnosticsRuntime(
       }
       setTimeout(write, 0);
     } catch {
-      // No scheduler at all: write now rather than lose the count. The
-      // mid-render hazard above is a React warning, not a lost update.
+      // No scheduler at all: write now rather than lose the count.
       write();
     }
   };
@@ -673,11 +604,7 @@ export function createDiagnosticsRuntime(
   const render = (format: SnapshotFormat): string =>
     format === "json" ? renderJson(ensure()) : renderMarkdown(ensure(), mask);
 
-  /**
-   * The persisted panel format, fail-safe: `storage` may throw (a browser with
-   * site data blocked), and neither the panel nor `summary()` may fail over a
-   * preference. The kit's preference module owns that guard.
-   */
+  /** `storage` may throw, for example when site data is blocked. */
   const formatPreference: Preference<SnapshotFormat> = {
     key: FORMAT_KEY,
     encoding: "string",
@@ -687,8 +614,7 @@ export function createDiagnosticsRuntime(
   const readFormat = (): SnapshotFormat => readPreference(storage, formatPreference);
 
   const filename = (format: SnapshotFormat): string => {
-    // `:`/`.` are illegal or awkward in a filename; the failure path's literal
-    // "unknown" stamp works fine through the same replace.
+    // `:` and `.` are awkward in a filename.
     const stamp = ensure().generatedAt.replace(/[:.]/g, "-");
     return `dev-toolbar-diagnostics-${stamp}.${format === "json" ? "json" : "md"}`;
   };
@@ -712,20 +638,15 @@ export function createDiagnosticsRuntime(
       return {
         captured: snapshot !== null,
         revision: state.revision,
-        // `performance.now()` at the capture, i.e. milliseconds since the
-        // document loaded. `generatedAt` below is the wall clock.
+        // Milliseconds since the document loaded, unlike `generatedAt`.
         capturedAt: state.capturedAt,
         generatedAt: snapshot?.generatedAt ?? null,
-        // False when the roster could not be read at all — the difference
-        // between an empty snapshot and a complete one.
+        // False when the roster could not be read at all.
         gathered: snapshot?.toolbar.gathered ?? null,
         contributionCount: snapshot?.contributions.length ?? 0,
         omissionCount: snapshot?.omissions.length ?? 0,
-        // The ids alone. `reason` is a sentence per omission and belongs in
-        // the snapshot the commands hand over, not in every roster read.
+        // The ids alone: the reasons belong in the snapshot.
         omissions: (snapshot?.omissions ?? []).map((omission) => omission.id),
-        // Counts only, same as the chip — messages stay in the snapshot and
-        // `<id>.console.export`; a roster read is not for redacted foreign text.
         console: (() => {
           const report = safeTail(0);
           return {
@@ -757,9 +678,7 @@ export function createDiagnosticsRuntime(
         format === "json" ? "application/json;charset=utf-8" : "text/markdown;charset=utf-8";
       const revoke = startDownload(text, filename(format), mime);
       if (revoke === null) return false;
-      // Bounded, but never by revoking early — that could cancel an in-flight
-      // download. Each revoker self-clears on its own timer; only the list of
-      // already-spent closures needs trimming.
+      // Trims only spent revokers: revoking early could cancel a download in flight.
       revocations.push(revoke);
       revocations = revocations.filter((entry) => !entry.spent());
       return true;
@@ -783,21 +702,19 @@ export function createDiagnosticsRuntime(
       api = runtimeApi;
       storage = runtimeApi.storage;
 
-      // Keeps observing while the bar is hidden (§2: core never pauses
-      // anybody) — the long task you want in the report happens while using
-      // the app, not while reading the toolbar.
+      // Keeps observing while the bar is hidden: the long task you want happens while using the
+      // app.
       monitor.start();
-      // Same reason, and the same rule in reverse: `dispose` below restores
-      // `console.error`/`console.warn` by identity.
+      // Also while hidden.
       tail.start();
       live = true;
 
       const dispose = () => {
-        // The store cannot cancel a booked trailing publish short of `destroy()`, which would forbid a restart.
+        // The store can't cancel a booked trailing publish without `destroy()`, which would forbid
+        // a restart.
         whilePublishing(() => store.flush());
         live = false;
-        // A queued counter write is now void: it would notify subscribers of
-        // an extension that is gone.
+        // It would notify subscribers of an extension that is gone.
         countsPending = false;
         monitor.stop();
         tail.stop();
@@ -812,16 +729,11 @@ export function createDiagnosticsRuntime(
   };
 }
 
-/* -------------------------------------------------------------------------- */
-/* Rendering — reads the redacted snapshot and nothing else                     */
-/* -------------------------------------------------------------------------- */
-
 export function renderJson(snapshot: DiagnosticSnapshot): string {
   try {
     return JSON.stringify(snapshot, null, 2);
   } catch (error) {
-    // Unreachable (every contribution was proved serialisable going in), but
-    // a copy button that throws is worse than one that reports a problem.
+    // Unreachable: every contribution was proved serialisable going in.
     return JSON.stringify(
       {
         generatedAt: snapshot.generatedAt,
@@ -833,12 +745,7 @@ export function renderJson(snapshot: DiagnosticSnapshot): string {
   }
 }
 
-/**
- * A fenced block needs more backticks than any run inside it, or the block
- * ends early and spills the rest of the snapshot into the surrounding prose
- * (e.g. a README contribution that itself escapes a fence). Measure instead of
- * guessing a fixed count.
- */
+/** A fence needs more backticks than any run inside it, or the block ends early. */
 const block = (body: string, language: string): string => {
   let longest = 0;
   for (const run of body.match(/`+/g) ?? []) {
@@ -858,11 +765,7 @@ const fence = (value: unknown): string => {
   return block(body, "json");
 };
 
-/**
- * One row of the Page table. Escaping cells isn't cosmetic — a raw `|` splits
- * the row and a newline ends the table, so an unusual value could push the
- * rest of the snapshot out of the table into loose text.
- */
+/** A raw `|` splits the row and a newline ends the table. */
 const cell = (value: unknown): string => {
   if (value === null || value === undefined) return "_unknown_";
   let text: string;
@@ -876,7 +779,7 @@ const cell = (value: unknown): string => {
 
 const row = (label: string, value: unknown): string => `| ${label} | ${cell(value)} |`;
 
-/** Markdown for pasting into a ticket. Built entirely from the already-redacted snapshot — no raw value ever reaches this function. */
+/** Markdown for pasting into a ticket, built from the already-redacted snapshot. */
 export function renderMarkdown(snapshot: DiagnosticSnapshot, mask: string = REDACTED): string {
   const lines: string[] = [];
   const total = snapshot.contributions.length;
@@ -890,7 +793,7 @@ export function renderMarkdown(snapshot: DiagnosticSnapshot, mask: string = REDA
   );
   lines.push("");
 
-  // Before the data, not after — a completeness warning at the bottom of a long paste goes unread.
+  // Before the data: a warning at the bottom of a long paste goes unread.
   if (snapshot.omissions.length > 0) {
     lines.push(
       `## Incomplete — ${snapshot.omissions.length} thing${snapshot.omissions.length === 1 ? "" : "s"} could not be included`,
@@ -984,13 +887,11 @@ export function renderMarkdown(snapshot: DiagnosticSnapshot, mask: string = REDA
   const events = responsiveness.interactions;
   lines.push(
     `- **Interactions:** ${events.count === null ? "_unknown_" : events.count}` +
-      // Grouped by `interactionId`, so the raw entry count is printed beside
-      // it: the two differing is the normal case, not a discrepancy.
+      // Grouped by `interactionId`, so the raw entry count differing is normal.
       (events.eventCount === null
         ? ""
         : ` (${events.eventCount} event ${events.eventCount === 1 ? "entry" : "entries"})`) +
-      // Avoids printing a stray `worst null ms (null)` for an empty window,
-      // which would read as a tool bug rather than an empty window.
+      // An empty window would otherwise print `worst null ms (null)`.
       (events.count === null || events.worstDurationMs === null
         ? ""
         : `, ${events.slowCount} slow, worst ${events.worstDurationMs} ms (${events.worstType})`),
@@ -1023,9 +924,7 @@ export function renderMarkdown(snapshot: DiagnosticSnapshot, mask: string = REDA
   for (const entry of tail.entries) {
     lines.push(
       `- **${entry.level}** \`${entry.source}\`${entry.count === 1 ? "" : ` ×${entry.count}`}: ` +
-        // The message is already masked; the fence guard is for Markdown, not
-        // for redaction — a message with a newline in it would otherwise end
-        // the list and spill the rest of the snapshot into loose text.
+        // A newline in the message would otherwise end the list.
         cell(entry.message),
     );
     if (entry.stack !== null) {
@@ -1070,15 +969,9 @@ export function renderMarkdown(snapshot: DiagnosticSnapshot, mask: string = REDA
   return lines.join("\n");
 }
 
-/* -------------------------------------------------------------------------- */
-/* Helpers                                                                     */
-/* -------------------------------------------------------------------------- */
-
 /**
- * How many values the mask replaced, counted once from the snapshot's JSON —
- * not the rendered Markdown, whose own footer mentions the mask and would
- * count itself. Also counts the URL-percent-encoded form, since a mask with a
- * URL delimiter or non-ASCII character gets encoded there.
+ * Counts how many values the mask replaced, from the snapshot's JSON: the rendered Markdown
+ * mentions the mask itself. Includes the percent-encoded form a mask takes inside a URL.
  */
 export function countMasked(snapshot: DiagnosticSnapshot, mask: string = REDACTED): number {
   let serialised: string;
@@ -1092,7 +985,7 @@ export function countMasked(snapshot: DiagnosticSnapshot, mask: string = REDACTE
   try {
     encoded = encodeURIComponent(mask);
   } catch {
-    // Lone surrogate in a custom mask — nothing to add.
+    // Lone surrogate in a custom mask.
     return total;
   }
   if (encoded !== mask) total += countOccurrences(serialised, encoded);
@@ -1111,10 +1004,8 @@ export function countOccurrences(haystack: string, needle: string): number {
 }
 
 /**
- * `String(value)` on a hostile object can itself throw. Only for the two
- * serialisation-failure notes below, which report the *engine's* own message
- * (`docs/architecture.md` §10) — a thrown value on its way into the snapshot
- * goes through `/runtime`'s `formatError()` instead.
+ * `String(value)` on a hostile object can throw. Only for the engine's own serialisation errors; a
+ * thrown value goes through `formatError()`.
  */
 function safeDescribe(value: unknown): string {
   try {
@@ -1125,11 +1016,9 @@ function safeDescribe(value: unknown): string {
 }
 
 /**
- * Starts a download and returns its revoker, or `null` when the environment
- * can't do it. The anchor is appended and removed synchronously (Firefox has
- * historically ignored `click()` on a detached anchor); the object URL is
- * *not* revoked synchronously, since several browsers cancel the download if
- * it is — revocation is deferred and handed back so teardown can run it early.
+ * Starts a download and returns its revoker, or `null` when the environment can't. The anchor is
+ * attached because Firefox has ignored `click()` on a detached one, and revocation is deferred
+ * because several browsers would cancel the download.
  */
 /** A revoker that can be asked whether it has already run. */
 export interface Revoker {
@@ -1169,8 +1058,7 @@ export function startDownload(text: string, name: string, mime: string): Revoker
   try {
     timer = setTimeout(revoke, 60_000);
   } catch {
-    // Must not throw out of the click that started a download. Without a
-    // timer the URL is revoked on teardown instead — later than intended.
+    // Without a timer the URL is revoked on teardown instead.
     timer = null;
   }
 

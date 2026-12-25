@@ -1,13 +1,8 @@
 /**
- * JS heap usage. [dev-toolbar/ext/metrics]
+ * JS heap usage from `performance.memory`, a non-standard Chromium API.
  *
- * `performance.memory` is a non-standard Chromium API; other browsers return
- * `unsupported`. It reports JS heap, not process memory.
- *
- * Outside a site-isolated desktop renderer, values are quantized and cached
- * for up to 20 minutes. Since that mode isn't exposed, a long run of
- * identical readings marks the source rate-limited instead of presenting
- * stale values as live.
+ * Outside a site-isolated renderer its values are quantized and cached for up to 20 minutes, which
+ * the page can't detect, so a long run of identical readings marks the source rate-limited.
  */
 import { createTimeSeries } from "../../../runtime";
 import { formatBytes, formatBytesDelta, formatPercent, NOT_AVAILABLE } from "../format";
@@ -38,7 +33,7 @@ export function readPerformanceMemory(
 }
 
 export interface MemoryCollectorOptions {
-  /** Poll interval. Default `2000` ms — a heap read is cheap but not free. */
+  /** Poll interval. Default `2000` ms. */
   sampleMs?: number;
   /** Samples kept for the sparkline. Default `90` (three minutes at 2 s). */
   historySize?: number;
@@ -82,12 +77,10 @@ export function createMemoryCollector(options: MemoryCollectorOptions = {}): Col
   let latest: PerformanceMemory | null = null;
   /** Length of the current run of identical `usedJSHeapSize` readings. */
   let identicalRun = 0;
-  /** Timestamp the current identical run started at. */
   let identicalSince = Number.NaN;
   /**
-   * Sticky once a run indicates browser rate limiting: the 20-minute cache
-   * turning over yields one changed value, which must not flip the panel back
-   * to "live" and re-enable growth detection over quantized numbers.
+   * Sticky: the cache turning over yields one changed value, which must not re-enable growth
+   * detection.
    */
   let rateLimited = false;
 
@@ -115,13 +108,9 @@ export function createMemoryCollector(options: MemoryCollectorOptions = {}): Col
     return -1;
   };
 
-  /**
-   * Detect a rising *floor* rather than a monotonic series: minor GCs make leaks
-   * sawtooth. Compare each bucket's minimum; require non-decreasing floors, rises
-   * in most buckets, and a material net gain.
-   */
+  /** A rising floor, not a rising series: minor GCs make a leak sawtooth. */
   const sustainedGrowth = (now: number): boolean => {
-    // A rate-limited source repeats one cached number; growth is undetectable.
+    // A rate-limited source repeats one cached number.
     if (rateLimited) return false;
     const since = now - growthWindowMs;
     const count = series.countSince(since);
@@ -209,8 +198,7 @@ export function createMemoryCollector(options: MemoryCollectorOptions = {}): Col
       const ratio = latest.usedJSHeapSize / latest.jsHeapSizeLimit;
       const growing = sustainedGrowth(now);
 
-      // Use the oldest retained sample to label the covered span; a young window has no sample at
-      // `now - growthWindowMs`.
+      // A young window has no sample at `now - growthWindowMs`.
       const baselineIndex = firstIndexSince(now - growthWindowMs);
       const baseline = baselineIndex < 0 ? Number.NaN : series.values.at(baselineIndex);
       const spanMs = baselineIndex < 0 ? Number.NaN : now - series.times.at(baselineIndex);

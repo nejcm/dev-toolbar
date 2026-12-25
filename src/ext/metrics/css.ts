@@ -1,28 +1,16 @@
-/**
- * `/ext/metrics` styles. [dev-toolbar/ext/metrics]
- *
- * Same rules as core: everything inside the `dev-toolbar` cascade layer,
- * scoped by `[data-dev-toolbar]`, colours from `--dtb-*` tokens. Part names
- * are namespaced (`metrics-*`) since `data-dtb-part` is shared with core and
- * other extensions.
- */
+/** Styles for `/ext/metrics`. */
 import { KIT_CSS, createStyleInjector, ensureKitStyles } from "@nejcm/dev-toolbar/kit";
 
 const METRICS_EXTENSION_CSS = String.raw`@layer dev-toolbar {
-  /* Several readouts in one slot. They are peers, not one label-value pair,
-     so they take the bar's inter-item gap rather than the tighter chip gap. */
+  /* Several readouts in one slot, so the bar's inter-item gap rather than the chip gap. */
   [data-dev-toolbar] [data-dtb-part="metrics-chips"] {
     display: inline-flex;
     align-items: center;
     gap: var(--dtb-item-gap);
   }
 
-  /* Five readouts in a row that has no dividers inside it, so the boundaries
-     have to come from binding rather than from more width — the bar cannot
-     afford more width or the whole extension collapses into the ⋮ sooner.
-     The dot belongs to the label after it, so it sits nearer that label than
-     the label sits to its own value, and the eye groups dot-label-value
-     before it groups value-dot. */
+  /* The dot sits nearer its label than the label to its value, so the eye groups dot, label
+     and value without wider gaps. */
   [data-dev-toolbar] [data-dtb-part="metrics-chip"] [data-dtb-part="metrics-dot"] {
     margin-inline-end: calc(var(--dtb-space-1) - var(--dtb-chip-gap));
   }
@@ -31,8 +19,6 @@ const METRICS_EXTENSION_CSS = String.raw`@layer dev-toolbar {
     font-variant-numeric: tabular-nums;
   }
 
-  /* Inside a ⋮ row, which supplies the padding — see core's
-     overflow-menu-item. */
   [data-dev-toolbar] [data-dtb-part="metrics-overflow-list"] {
     display: flex;
     flex-direction: column;
@@ -61,9 +47,7 @@ const METRICS_EXTENSION_CSS = String.raw`@layer dev-toolbar {
     min-height: 0;
   }
 
-  /* The tabs sit on the same rule the panel's footer closes with, and the
-     row is inset from it by a hair so a selected tab's ground does not touch
-     the rule. */
+  /* Inset a hair, so a selected tab's ground does not touch the rule. */
   [data-dev-toolbar] [data-dtb-part="metrics-tabs"] {
     display: flex;
     gap: var(--dtb-space-1);
@@ -186,7 +170,6 @@ const METRICS_EXTENSION_CSS = String.raw`@layer dev-toolbar {
     color: var(--dtb-warn);
   }
 
-  /* The panel's floor — same rule and same measure as the tabs above it. */
   [data-dev-toolbar] [data-dtb-part="metrics-actions"] {
     display: flex;
     align-items: center;
@@ -204,13 +187,12 @@ const METRICS_EXTENSION_CSS = String.raw`@layer dev-toolbar {
 }
 `;
 
-// Self-contained manual CSS deliberately repeats KIT_CSS; automatic injection deduplicates it.
+// Repeats KIT_CSS so the export stands alone; automatic injection deduplicates it.
 export const METRICS_CSS = `${KIT_CSS}\n${METRICS_EXTENSION_CSS}`;
 
 const METRICS_STYLE_ENTRY = "ext-metrics";
 const injectMetricsStyles = createStyleInjector(METRICS_STYLE_ENTRY, METRICS_EXTENSION_CSS);
 
-/** Injects the kit and extension sheets once per document. */
 export function ensureMetricsStyles(doc?: Document, nonce?: string): HTMLStyleElement | null {
   ensureKitStyles(doc, nonce);
   return injectMetricsStyles(doc, nonce);

@@ -36,43 +36,13 @@ import {
 import type { ThemeEditorBarView, TokenView } from "./types";
 import type { ThemeEditorRuntime } from "./runtime";
 
-/**
- * The rendered surface. [dev-toolbar/ext/theme-editor]
- *
- * Slot functions must be cheap, so they return these components, which
- * subscribe to the extension's own store. Everything rendered comes from the
- * snapshot, already redacted — no component here has access to a raw token
- * value.
- *
- * `presentation` arrives already resolved. A consumer's `render` supplies only
- * the chip's children — `Chip` still paints the dot and the state attributes
- * `data-dtb-edited`/`data-dtb-preview` above them, since this chip colours its
- * own dot from those two rather than from a `severity` (invariant 2).
- */
-
-/* -------------------------------------------------------------------------- */
-/* Bar                                                                         */
-/* -------------------------------------------------------------------------- */
-
-/** The short bar word. `label` stays the accessible-name identity; presets operate on this one. */
 const SHORT_LABEL = "theme";
 
-/**
- * Today's tree, expressed as parts. Handed to `resolveCompactControl` for
- * `"default"`, since that means whatever this extension renders today, which
- * differs per extension. Unlike three of the four Group A chips, this one
- * paints the same short word in both bar and `⋮` row.
- */
 const DEFAULTS: CompactDefaults = {
   bar: { icon: false, text: "short", value: true },
   overflow: { icon: false, text: "short", value: true },
 };
 
-/**
- * The icon and the text, as the chip's children rather than `Chip`'s
- * `icon`/`label`/`value` slots (ADR-004). `Chip` renders children right after
- * the dot, so output position is unchanged.
- */
 function iconAndText(label: string, parts: CompactParts, icon: ReactNode): ReactNode {
   return renderCompactParts({
     parts,
@@ -80,8 +50,7 @@ function iconAndText(label: string, parts: CompactParts, icon: ReactNode): React
     iconProps: { "data-dtb-part": "thm-icon" },
     short: SHORT_LABEL,
     full: label,
-    // data-dtb-part only, no kind: this chip has never been tinted by the
-    // kit's [data-dtb-kind="label"] rule, and that stays a visual decision.
+    // No kind: the kit would tint a chip that has never been tinted.
     textProps: { "data-dtb-part": "thm-label" },
   });
 }
@@ -89,7 +58,6 @@ function iconAndText(label: string, parts: CompactParts, icon: ReactNode): React
 export interface ChipProps {
   runtime: ThemeEditorRuntime;
   label: string;
-  /** Already through `resolvePresentation`, in the factory closure. */
   presentation: ResolvedCompactPresentation<ThemeEditorBarView>;
   isOverflowed: boolean;
   isPanelOpen: boolean;
@@ -134,7 +102,6 @@ export function ThemeChip({
     : "Design tokens: none supplied to themeEditor()";
   const accessibleLabel = edited ? `${label}, ${snapshot.overriddenCount} edited` : label;
 
-  // The narrow view the consumer's knobs see. See ThemeEditorBarView.
   const view: ThemeEditorBarView = {
     tokenCount: snapshot.tokens.length,
     overriddenCount: snapshot.overriddenCount,
@@ -146,8 +113,8 @@ export function ThemeChip({
   const fallback = (
     <>
       {iconAndText(label, control.parts, control.icon)}
-      {/* Unstyled, as Chip's value slot was before (kit's value kind opted out) —
-          this chip's colour comes from data-dtb-edited/-preview, not severity. */}
+      {/* Unstyled: this chip's colour comes from data-dtb-edited and data-dtb-preview, not
+         severity. */}
       {control.parts.value ? <span data-dtb-part="thm-count">{summary}</span> : null}
     </>
   );
@@ -161,9 +128,6 @@ export function ThemeChip({
       onClick={onToggle}
       title={title}
     >
-      {/* The chip colours its own dot from data-dtb-edited/-preview; those state
-          attributes are written on Chip itself, above whatever children a
-          preset or render callback supplies (invariant 2). */}
       <Chip
         data-dtb-part="thm-chip"
         data-dtb-edited={edited ? "true" : "false"}
@@ -181,10 +145,6 @@ export function ThemeChip({
   );
 }
 
-/* -------------------------------------------------------------------------- */
-/* Panel                                                                       */
-/* -------------------------------------------------------------------------- */
-
 // `<input type="color">` has no alpha channel, so a picked colour keeps the old one's.
 function alphaOf(value: string | null): string {
   const hex = value?.trim() ?? "";
@@ -194,10 +154,7 @@ function alphaOf(value: string | null): string {
 }
 
 /**
- * The native colour input, holding its own draft. A colour input fires
- * `change` on every step of a drag, so committing each one would write and
- * publish a hundred overrides for one colour choice — the draft commits on
- * blur instead, like the text field commits on Enter.
+ * Holds its own draft and commits on blur: a colour input fires `change` on every step of a drag.
  */
 function ColourPicker({
   view,
@@ -236,8 +193,7 @@ function Editor({
   runtime: ThemeEditorRuntime;
   writable: boolean;
 }): ReactNode {
-  // Uncontrolled between commits on purpose: the store republishes while you
-  // type, and a controlled input fed from it would fight the caret.
+  // Uncontrolled between commits: the store republishes while you type and would fight the caret.
   const [draft, setDraft] = useState("");
   const [rejected, setRejected] = useState<string | null>(null);
 
@@ -277,17 +233,15 @@ function Editor({
   };
 
   if (view.orphaned) {
-    // Nothing to edit against — the catalogue does not declare it any more —
-    // but the page is still receiving it, so there is something to remove.
+    // The catalogue no longer declares it, but the page still receives it.
     return clear;
   }
 
   return (
     <>
       {view.type === "color" && !view.masked && isHexColor(view.effective) ? (
-        // Keyed on `writable`: Chrome fires no blur when a focused element
-        // becomes disabled, so remounting is what discards a held draft when
-        // the surface goes away.
+        // Keyed on `writable`: Chrome fires no blur when a focused element becomes disabled, so
+        // remounting discards the draft.
         <ColourPicker
           key={writable ? "writable" : "locked"}
           view={view}
@@ -299,9 +253,7 @@ function Editor({
         <span
           data-dtb-part="thm-swatch"
           aria-hidden="true"
-          // The one inline style in this file, unavoidably: a swatch paints an
-          // arbitrary value no stylesheet can enumerate. Our own element,
-          // inside the toolbar root — never a host node.
+          // Inline, because no stylesheet can enumerate an arbitrary colour.
           style={{ background: view.effective }}
         />
       ) : null}
@@ -313,9 +265,7 @@ function Editor({
         aria-invalid={rejected !== null}
         data-dtb-invalid={rejected === null ? "false" : "true"}
         disabled={!writable}
-        // A masked value never round-trips through the editor: seeding the
-        // input with it is the one place a redacted value could leak back
-        // onto the screen and out again through the next copy.
+        // A masked value must not leak back out through the editor.
         placeholder={view.masked ? "masked — type a new value" : (view.effectiveText ?? "")}
         title={rejected ?? `Edit ${view.name}`}
         value={draft}
@@ -393,8 +343,6 @@ function Row({
         <Editor view={view} runtime={runtime} writable={writable} />
       </div>
 
-      {/* Before/after, per row: now, the app's own value, and the design
-          system's default, side by side. */}
       <div data-dtb-part="thm-values">
         <span>
           now{" "}
@@ -439,7 +387,7 @@ export interface PanelProps {
   label: string;
   injectStyles: boolean;
   styleNonce?: string;
-  /** Kill-switch param. `null` hides the reset-link row. */
+  /** `null` hides the reset link. */
   themeParam: string | null;
 }
 
@@ -472,8 +420,7 @@ export function ThemePanel({
     [snapshot.groups, query],
   );
 
-  // Export re-serialises the whole catalogue, so it's memoised on `revision`
-  // rather than re-run on every keystroke in the search/import boxes.
+  // Re-serialises the whole catalogue, so not on every keystroke.
   const output = useMemo(
     () =>
       format === "css"
@@ -496,8 +443,8 @@ export function ThemePanel({
       data-dtb-preview={snapshot.preview ? "true" : "false"}
       aria-label={label}
     >
-      {/* This masthead deliberately omits data-dtb-bleed: the panel caps itself at 860px,
-          so its rule must stop at the same measure as the content below it. */}
+      {/* No data-dtb-bleed: the panel caps itself at 860px, so this rule stops at the same
+         measure. */}
       <div data-dtb-part="thm-toolbar" data-dtb-kind="toolbar">
         <SearchField
           data-dtb-part="thm-search"
@@ -583,8 +530,7 @@ export function ThemePanel({
         </Banner>
       )}
 
-      {/* No per-token error here, deliberately: a surface missing for one
-          render would otherwise mark every row failed. */}
+      {/* A surface missing for one render would otherwise mark every row failed. */}
       {!snapshot.writable && snapshot.overriddenCount > 0 ? (
         <Banner
           data-dtb-part="thm-banner"
@@ -648,8 +594,6 @@ export function ThemePanel({
         </div>
       ) : null}
 
-      {/* The panel's largest element is the payload itself — the exact string
-          the buttons copy, not a summary of it. */}
       <div data-dtb-part="thm-actions" data-dtb-role="export">
         <Field label="export" data-dtb-part="thm-note">
           <Select
@@ -708,8 +652,6 @@ export function ThemePanel({
         </Action>
       </div>
 
-      {/* What was left out, and what leaving it out costs, stated next to the
-          thing itself. */}
       <Note data-dtb-part="thm-note" data-dtb-role="limits">
         Edits are written as inline custom properties on <code>{snapshot.surface.selector}</code>,
         so an application rule marked <code>!important</code> still wins and this panel will show an
@@ -726,7 +668,6 @@ export function ThemePanel({
   );
 }
 
-/** Footer line: the kill-switch URL for this page, omitted when the param is disabled. */
 function ResetLink({
   themeParam,
   overridden,
