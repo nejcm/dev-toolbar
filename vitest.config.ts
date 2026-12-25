@@ -1,7 +1,27 @@
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 const resolve = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+
+const include = ["src/**/*.test.ts", "src/**/*.test.tsx", "docs/.vitepress/theme/*.test.ts"];
+
+/**
+ * Files that redefine `window`, `location` or a Node global. In `vmThreads`
+ * jsdom's window *is* the global, where those are not configurable, so such a
+ * test fails there ("Cannot redefine property"): add its file here.
+ */
+const needsForks = [
+  "src/ext/diagnostics/__tests__/console.test.tsx",
+  "src/ext/environment/__tests__/runtime.test.ts",
+  "src/ext/flags/__tests__/flags.test.tsx",
+  "src/ext/flags/__tests__/runtime.test.ts",
+  "src/ext/metrics/__tests__/curl.test.ts",
+  "src/ext/metrics/__tests__/examples.test.ts",
+  "src/ext/theme-editor/__tests__/runtime.test.ts",
+  "src/ext/theme-editor/__tests__/theme-editor.test.tsx",
+  "src/kit/__tests__/preference.test.ts",
+  "src/testing/__tests__/reactTestingLibrary.test.ts",
+];
 
 export default defineConfig({
   resolve: {
@@ -35,8 +55,21 @@ export default defineConfig({
     globals: true,
     environment: "jsdom",
     environmentOptions: { jsdom: { url: "http://localhost:3000/" } },
-    include: ["src/**/*.test.ts", "src/**/*.test.tsx", "docs/.vitepress/theme/*.test.ts"],
     setupFiles: ["./vitest.setup.ts"],
+    // Both pools isolate every file; `vmThreads` reuses the worker, and building
+    // jsdom in a fresh process per file was over a third of the run.
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "vm",
+          pool: "vmThreads",
+          include,
+          exclude: [...configDefaults.exclude, ...needsForks],
+        },
+      },
+      { extends: true, test: { name: "forks", pool: "forks", include: needsForks } },
+    ],
     coverage: {
       provider: "v8",
       // `text` for the CI log, `json-summary` for the job-summary table, `lcov`
