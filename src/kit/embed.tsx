@@ -1,13 +1,6 @@
 /**
- * `embed()` — the frame around a third-party devtool panel. [dev-toolbar/kit]
- * Core supplies the trigger, single-panel rule and error boundary; this adds
- * only the fiddly parts — a native-looking chip when asked for one, panel
- * height, deferred `render()`, `keepMounted` — and deliberately does not
- * scope, reset or restyle the embedded subtree (the frame carries
- * `data-dtb-embed`, core's opt-out). See docs/embedding.md.
- *
- * Without `value` or `compact` there is no compact slot: core's trigger, no
- * kit hook on the bar.
+ * The frame around a third-party devtool panel. It deliberately does not scope, reset or restyle
+ * the embedded subtree. See docs/embedding.md.
  */
 import { useEffect } from "react";
 import type { CSSProperties, ReactNode } from "react";
@@ -21,11 +14,9 @@ import { Chip } from "./controls";
 import { resolveStyleNonce } from "./nonce";
 import { ensureKitStyles } from "./styles";
 
-/** The frame's default `min-height`, in pixels. */
 const DEFAULT_MIN_HEIGHT = 240;
 
-// Literal, not core's `CONTRACT_VERSION` — the kit never value-imports core
-// (boundary suite enforces it); embed.test.tsx asserts the two stay equal.
+// A copy, because the kit may not value-import core; embed.test.tsx asserts the two stay equal.
 const TARGET_CONTRACT_VERSION = 2;
 
 export interface EmbedOptions {
@@ -34,15 +25,13 @@ export interface EmbedOptions {
   /** Bar label. The default chip reads it; the panel region is named by it. */
   label: string;
   /**
-   * The third-party panel. Called with live `PanelSlotProps` — `height` is
-   * the panel's current height in pixels, `close()` closes it — and **not
-   * before the panel first opens**.
+   * The third-party panel. Not called before the panel first opens. `height` is the panel's current
+   * height in pixels.
    */
   render: (props: PanelSlotProps) => ReactNode;
   /**
-   * Something for the kit's chip to show beside the label — a count, a status
-   * word. Giving it opts into that chip; without it (and without `compact`)
-   * core renders its plain labelled trigger. Ignored when `compact` is supplied.
+   * Shown beside the label, e.g. a count. Setting it opts into the kit's chip; otherwise core
+   * renders its plain labelled trigger. Ignored when `compact` is supplied.
    */
   value?: ReactNode;
   /** Replace the trigger — core's, or the kit's chip — with your own compact slot. */
@@ -55,18 +44,15 @@ export interface EmbedOptions {
   /** Show core's close button. Default `true`; set `false` if the tool has its own. */
   closeButton?: boolean;
   /**
-   * The frame's `min-height` in pixels. Default `240`. Without it, a tool that
-   * sizes itself from an auto-height container collapses to nothing.
+   * The frame's `min-height` in pixels. Default `240`. Stops a tool that sizes itself from its
+   * container collapsing to nothing.
    */
   minHeight?: number;
   align?: ToolbarAlign;
   order?: number;
   priority?: number;
   hidden?: boolean;
-  /**
-   * Ensure the kit stylesheet for the chip `value` opts into. Default `true`.
-   * Injected only for that chip — never for core's trigger or the embedded tool.
-   */
+  /** Inject the kit stylesheet for the chip `value` opts into. Default `true`. */
   injectStyles?: boolean;
   /** CSP nonce for that sheet. Wins over the `styleNonce` slot prop core forwards. */
   styleNonce?: string;
@@ -111,11 +97,7 @@ interface EmbedFrameProps {
   style: CSSProperties;
 }
 
-/**
- * A component, not a call inside the slot function, so `render()` runs when the
- * frame *mounts* — which core only does once the panel opens — and never while
- * core is merely deciding what to mount.
- */
+/** A component, not a call inside the slot, so `render()` runs only when the frame mounts. */
 function EmbedFrame({ render, slot, style }: EmbedFrameProps): ReactNode {
   return (
     <div data-dtb-part="embed-frame" data-dtb-embed="" style={style}>
@@ -125,21 +107,22 @@ function EmbedFrame({ render, slot, style }: EmbedFrameProps): ReactNode {
 }
 
 /**
- * Builds an extension that hosts a third-party panel. Call it once, at module
- * scope, like every other factory — the object identity is the lifecycle.
+ * Builds an extension that hosts a third-party panel. Call it once, at module scope.
  *
  * ```tsx
- * import { embed } from "@nejcm/dev-toolbar/kit";
- * import { ReactQueryDevtoolsPanel } from "@tanstack/react-query-devtools";
  *
  * const queryDevtools = embed({
- *   id: "tanstack-query",
- *   label: "Query",
- *   keepMounted: true,
- *   render: ({ close }) => (
- *     <ReactQueryDevtoolsPanel client={queryClient} style={{ height: "100%" }} onClose={close} />
- *   ),
+ *
+ * id: "tanstack-query",
+ *
+ * label: "Query",
+ *
+ * keepMounted: true,
+ *
+ * render: ({ close }) => <ReactQueryDevtoolsPanel client={queryClient} onClose={close} />,
+ *
  * });
+ *
  * ```
  */
 export function embed(options: EmbedOptions): DevToolbarExtension {
@@ -160,8 +143,7 @@ export function embed(options: EmbedOptions): DevToolbarExtension {
     styleNonce: optionNonce,
   } = options;
 
-  // `height: 100%` resolves against the panel body, whose height core owns, so
-  // a tool that fills the frame tracks the resizer without measuring anything.
+  // The panel body's height is core's, so a tool that fills the frame tracks the resizer.
   const frameStyle: CSSProperties = { height: "100%", minHeight: `${minHeight}px` };
 
   return {
@@ -175,8 +157,8 @@ export function embed(options: EmbedOptions): DevToolbarExtension {
     closeButton,
     ...(hidden === undefined ? {} : { hidden }),
 
-    // Absent, not `undefined`: core renders its own trigger for an extension
-    // with no `compact`, and that trigger is what the no-`value` case wants.
+    // Omitted, not `undefined`: core renders its own trigger only for an extension with no
+    // `compact`.
     ...(compact !== undefined
       ? { compact }
       : value !== undefined

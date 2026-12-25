@@ -1,22 +1,8 @@
 /**
- * A named, validated, persisted preference — the one guarded interface over
- * `api.storage` that every first-party extension reads and writes through.
- * Read returns the fallback when nothing valid is stored; write removes the
- * key instead of storing the fallback, so storage only holds what differs
- * from default.
- *
- * A throwing `getItem` becomes fallback in `readPreference`/`readJson`, or
- * unreadable in `readPreferenceIfReadable`.
- * Write failures are swallowed; no adapter failure escapes into a panel or handler.
- *
- * Encodings: `"string"` stores byte-for-byte so a pre-existing raw value
- * (e.g. a persisted `tab`) still reads back; `"json"` runs it through `JSON`.
+ * Guarded, validated access to `api.storage`. No adapter failure escapes: reads fall back and write
+ * failures are swallowed.
  */
 import type { ToolbarStorage } from "../core/contract";
-
-/* ------------------------------------------------------------------ */
-/* Parsers over a raw string                                            */
-/* ------------------------------------------------------------------ */
 
 const emptyRecord = <T>(): Record<string, T> => Object.create(null) as Record<string, T>;
 
@@ -65,28 +51,15 @@ export function parseList<T>(
   return limit === undefined ? values : values.slice(0, Math.max(0, Math.trunc(limit)));
 }
 
-/* ------------------------------------------------------------------ */
-/* The preference                                                       */
-/* ------------------------------------------------------------------ */
-
 /** How a preference's value is laid down in storage. */
 export type PreferenceEncoding = "string" | "json";
 
 /**
- * A named, validated, persisted preference.
+ * A named, validated, persisted preference. A read returns `fallback` when nothing stored passes
+ * `isValue`; writing `fallback` removes the key.
  *
- * `fallback` is both what a read returns when nothing valid is stored and
- * what a write treats as "nothing to store" (removes the key instead).
- * `isValue` vets what comes back out of storage; a failing value reads as the
- * fallback. `encoding: "string"` is only available when `T` is a string (or
- * `null`); the conditional is tuple-wrapped so it doesn't distribute over a
- * union — `Preference<string | number>` must resolve to `"json"`.
- *
- * Two edges worth knowing: a `"string"` preference removes on `null`
- * regardless of `fallback`, so write/read aren't inverses when `fallback` is
- * non-null; a `"json"` preference compares `JSON.stringify` output, which is
- * key-order sensitive (`{a:1,b:2}` and `{b:2,a:1}` are not equal). Neither
- * edge is hit by any first-party preference today.
+ * `"string"` stores the value as-is and needs `T` to be a string or `null`; writing `null` always
+ * removes the key. `"json"` compares `JSON.stringify` output, which is key-order sensitive.
  */
 export interface Preference<T> {
   readonly key: string;
@@ -151,12 +124,7 @@ export function readPreference<T>(storage: Reader, preference: Preference<T>): T
   return result.readable ? result.value : preference.fallback;
 }
 
-/**
- * Stores `value`, or removes the key when `value` equals the fallback — so a
- * preference put back to its default leaves nothing behind. Never throws.
- * "Equals" is `===` for `"string"` and identical `JSON.stringify` output for
- * `"json"` (key-order sensitive; see `Preference`).
- */
+/** Stores `value`, or removes the key when `value` equals the fallback. Never throws. */
 export function writePreference<T>(
   storage: Writer,
   preference: Preference<T>,
@@ -165,12 +133,10 @@ export function writePreference<T>(
   if (storage === null || storage === undefined) return;
   try {
     if (preference.encoding === "string") {
-      // `null` is "nothing chosen": there is no byte string to store for it,
-      // so it removes even when `fallback` is a real string (see `Preference`).
+      // `null` has no string to store, so it removes the key even when `fallback` is a real string.
       if (value === null || value === preference.fallback) storage.removeItem(preference.key);
-      // `encoding === "string"` is only admitted when `[T] extends [string | null]`
-      // and `null` was handled above, so `value` is a string here. TS cannot
-      // narrow a type parameter through a sibling discriminant, hence the cast.
+      // A string here: `null` was handled above. TS cannot narrow a type parameter through a
+      // sibling discriminant.
       else storage.setItem(preference.key, value as string);
       return;
     }
@@ -181,8 +147,7 @@ export function writePreference<T>(
       storage.setItem(preference.key, encoded);
     }
   } catch {
-    // A custom adapter is consumer code. Losing persistence is survivable;
-    // throwing out of a click handler is not.
+    // Losing persistence is survivable; throwing out of a click handler is not.
   }
 }
 
@@ -190,14 +155,8 @@ export function writePreference<T>(
 export function removePreference(storage: Remover, preference: { readonly key: string }): void {
   try {
     storage?.removeItem(preference.key);
-  } catch {
-    /* see writePreference */
-  }
+  } catch {}
 }
-
-/* ------------------------------------------------------------------ */
-/* The un-named forms, kept for callers that hold only a key            */
-/* ------------------------------------------------------------------ */
 
 /** Read guarded JSON from storage, returning the fallback on any failure. */
 export function readJson<T>(
@@ -210,7 +169,6 @@ export function readJson<T>(
   return result.readable ? result.value : fallback;
 }
 
-/** Write JSON to storage without letting serialization or adapter failures escape. */
 export function writeJson(
   storage: Pick<ToolbarStorage, "setItem">,
   key: string,
@@ -224,40 +182,27 @@ export function writeJson(
   }
 }
 
-/* ------------------------------------------------------------------ */
-/* Reading before mount                                                 */
-/* ------------------------------------------------------------------ */
-
 /**
- * Core's key prefix, hand-maintained because the kit may value-import nothing
- * from core. `__tests__/preference.test.ts` asserts it equals core's
- * `STORAGE_PREFIX`, the same way `src/ext/__tests__/contract-version.test.ts`
- * closes the contract number.
+ * A copy, because the kit may not value-import core; preference.test.ts asserts the two stay equal.
  */
 export const STORAGE_PREFIX = "dtb:v1";
 
 /**
- * The full storage key core hands an extension for `key`:
- * `dtb:v1:<instanceId>:ext:<extensionId>:<key>`. For code that has to reach a
- * preference *before* the toolbar mounts, when there is no `api.storage` yet.
+ * The full key core uses for an extension's `key`, for code that reads a preference before the
+ * toolbar mounts.
  */
 export function extensionStorageKey(instanceId: string, extensionId: string, key: string): string {
   return `${STORAGE_PREFIX}:${instanceId}:ext:${extensionId}:${key}`;
 }
 
-/** A kill-switch value. A shared recipe on the same param is anything else. */
+/** A shared recipe on the same param is anything else. */
 function isResetValue(value: string | null): boolean {
   return value === "reset" || value === "clear" || value === "off";
 }
 
 /**
- * True when the URL asks for a persisted map to be dropped:
- * `?<param>=reset`, `=clear` or `=off`. `null` disables the switch.
- *
- * Exists because overrides persist and mutate the app: one that breaks the
- * page badly enough also breaks the toolbar you'd use to remove it, and
- * "clear your localStorage" isn't an escape hatch you can talk someone
- * through over chat.
+ * True when the URL asks to drop a persisted map: `?<param>=reset`, `=clear` or `=off`. `null`
+ * disables it. An escape hatch for an override that breaks the page, and the toolbar with it.
  */
 export function resetRequested(param: string | null | undefined): boolean {
   if (param === null || param === undefined) return false;
@@ -272,10 +217,8 @@ export function resetRequested(param: string | null | undefined): boolean {
 }
 
 /**
- * Removes `?<param>=reset` (also `=clear` and `=off`) in a microtask after
- * the switch has been honoured. Rechecks the URL before changing it.
- * Every other query param, the hash and `history.state` stay. `null` is a
- * disabled switch. Never throws — a sandboxed iframe's `replaceState` can.
+ * Removes `?<param>=reset` (also `=clear` and `=off`) in a microtask, keeping the rest of the URL
+ * and `history.state`. Never throws.
  */
 export function stripResetParam(param: string | null | undefined): void {
   if (param === null || param === undefined || param === "") return;
@@ -296,10 +239,8 @@ export function stripResetParam(param: string | null | undefined): void {
 }
 
 /**
- * The current page's origin and path with only `?<param>=reset`, for a panel's
- * copy row. The rest of the query and the hash are dropped: the switch works on
- * any page, and a link meant to be pasted must not carry a `?token=` along.
- * `null` when the switch is disabled or there is no URL to read.
+ * The current origin and path with only `?<param>=reset`. The rest of the query is dropped so a
+ * pasted link carries no `?token=`. `null` when disabled or without a URL.
  */
 export function resetUrl(param: string | null | undefined): string | null {
   if (param === null || param === undefined || param === "") return null;
@@ -318,28 +259,19 @@ export function resetUrl(param: string | null | undefined): string | null {
 export interface StoredRecordOptions {
   /** The `instanceId` the toolbar mounts with. Default `"default"`. */
   instanceId?: string;
-  /** The extension's `id`. */
   extensionId: string;
   /** The preference's own key inside the extension's scope. */
   key: string;
   /** Where to read. Default: `localStorage` when there is one, else nothing. */
   storage?: Pick<ToolbarStorage, "getItem"> | null;
-  /**
-   * Query parameter of the kill switch; see `resetRequested`. Default `null`
-   * (off) — pass one to opt in, as the flags and theme-editor factories do.
-   */
+  /** Query parameter of the kill switch; see `resetRequested`. Default `null` (off). */
   resetParam?: string | null;
 }
 
 /**
- * Reads a persisted map **without mounting anything** — for an app that has
- * to agree with the panel on first paint, before `start()` has run.
- *
- * `isEntry` should be the same validator the mounted runtime uses, so seeded
- * state is exactly what the panel will accept; failing entries are dropped,
- * not the whole map. Returns a plain object (not the null-prototype map the
- * parsers build) since this crosses a public API where `.hasOwnProperty()`
- * must not throw. The `?…=reset` kill switch is off unless `resetParam` is passed.
+ * Reads a persisted map without mounting anything, for an app that must agree with the panel on
+ * first paint. Entries that fail `isEntry` are dropped, so pass the validator the mounted runtime
+ * uses.
  */
 export function readStoredRecord<T>(
   options: StoredRecordOptions,
