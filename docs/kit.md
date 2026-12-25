@@ -1086,8 +1086,7 @@ the wheel, and silently discarding your output in one of the two places is a wor
 surprise than a documented edge. The cost is real — a menu row painting no text is
 announced by its `title` alone where the row is named by its content, as `/ext/metrics`'
 per-metric rows are — so branch on `ctx.isOverflowed` and paint a word.
-[ADR-004](./adr/ADR-004-per-extension-bar-presentation.md) records the deviation and
-what reversing it would cost.
+[ADR-004](./adr/ADR-004-per-extension-bar-presentation.md) records the deviation.
 
 `name` overrides the control's `aria-label`; a whitespace-only return is ignored, so no
 override can leave an icon-only control unnamed. `title` is **not** overridable — it

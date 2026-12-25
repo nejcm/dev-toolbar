@@ -10,7 +10,7 @@ only changes the preset of `metrics`, `flags`, `overlays` and `a11y`. The icons
 are inline `<svg>`s it owns itself (`examples/playground/src/barIcons.tsx`), which
 is the proof no icon library is bundled, vendored or peer-depended, and on
 `agent` with the icon half of the narrowed two-knob option — no preset, because
-that chip has no value and no short word of its own (ADR-004, "Group C").
+that chip has no value and no short word of its own (ADR-004).
 `overlays` is the one that carries its icon **at rest**, in every mode — the
 standing demo, so the option is visible without first finding the header
 toggle. Five

@@ -236,7 +236,7 @@ const documents = [
   { name: "testing.md", href: withBase("/testing.html"), body: "renderWithToolbar, makeExtension(), the fake layout, the mock bus and the Jest caveats" },
   { name: "ssr.md", href: withBase("/ssr.html"), body: "Why the bar cannot mismatch on hydration, and the one Next.js app-router rule" },
   { name: "architecture.md", href: withBase("/architecture.html"), body: "What the shell guarantees, why the boundaries sit where they do, and the known gaps" },
-  { name: "adr/", href: withBase("/adr/"), body: "Decision records: plain-object extensions, light DOM, contract-version policy, per-extension bar presentation" },
+  { name: "adr/", href: withBase("/adr/"), body: "Decision records: plain-object extensions, light DOM, contract-version policy, per-extension bar presentation, viewer settings" },
 ];
 </script>
 
