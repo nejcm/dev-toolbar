@@ -33,12 +33,16 @@ Each extension factory takes one `presentation` option with four parts: `preset`
   `presentation: "icon"`.
 - A closed set of presets, not an `{ icon, label, value }` record: most of the record's
   combinations are meaningless, and each would need an answer.
+- Not a preset-or-callback union: "custom when severity is bad, the preset otherwise"
+  needs both, and a union leaves nowhere for `icon`.
 - Not a consumer-wide default on `<DevToolbar>`: it would need a contract change.
   [ADR-006](./ADR-006-viewer-settings.md) passes only the Viewer's preset through core.
 - Not exposing `runtime` for consumers to render from: a far larger published surface.
 
 The accepted cost is that a view type passed to a callback is contravariant, so renaming
-one of its fields breaks consumers. Pass a type built for display, not internal state.
+one of its fields breaks consumers. Pass a type built for display, not internal state. The
+option bags are published API: a PR that changes one says so, even though
+`CONTRACT_VERSION` does not move.
 
 ## Left open
 
